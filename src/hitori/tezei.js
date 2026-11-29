@@ -116,6 +116,9 @@ export function 手勢を組む(b, 隊id, 一人) {
   }
   if (!取る.length) return null;
   親.squads = 親.squads.filter((q) => !取る.includes(q));
+  /* 上司の隊の兵をみな手勢に分けたなら（五十人長から上の山賊退治。上司から単独で出される：hitori/shumei.js 山賊の盤を組む）、
+     手勢は上司の隊に属さない一つの隊として立てる（空になった上司の隊は盤から除く。手勢を親に付ける は付き従わない） */
+  const 単独 = !親.squads.some((q) => q.men > 0);
   const x = 取る.reduce((a, q) => a + q.x, 0) / 取る.length, y = 取る.reduce((a, q) => a + q.y, 0) / 取る.length;
   const 名 = (一人 && 一人.名) || "与平";
   const 将 = { ...親.gen, id: `${親.gen.id}#手勢`, name: 名, lord: false,
@@ -127,7 +130,7 @@ export function 手勢を組む(b, 隊id, 一人) {
     lastSeen: { x, y, t: b.t || 0 }, seen: false, loss: { 直属: 0, 地域: 0 }, feats: [],
     fatigue: 親.fatigue || 0, chargeT: 0, reformT: 0, faceTo: null, 陣向き: 親.陣向き != null ? 親.陣向き : 親.facing,
     pending: null, pinch: 0, northStart: 親.northStart, bank0: 親.bank0,
-    auto: false, detach: false, parentId: 親.id, task: null, autonomous: false, boxed: false, 手勢: 数, 導き: null,
+    auto: false, detach: false, parentId: 単独 ? null : 親.id, task: null, autonomous: false, boxed: false, 手勢: 数, 導き: null, 単独,
     /* 身分の定めの人数（名簿に欠員があれば 数 より多い）。馬上か（hitori/senaka.js）・組頭を立てるか（battle/shinga.js
        組頭の番）は、今の人数でなく身分で決める */
     手勢の定め: Math.max(数, (一人 && 一人.手勢の定め) || 0),
@@ -144,6 +147,14 @@ export function 手勢を組む(b, 隊id, 一人) {
      （hitori/senaka.js 手勢の突き合い 武勇の攻め・武勇の守り） */
   c.手勢の武勇 = 一人 && Number.isFinite(一人.手勢の武勇) ? 一人.手勢の武勇 : null;
   placeSquads(c, true);
+  if (単独) {
+    b.corps = b.corps.filter((x) => x !== 親);
+    b.corps.push(c);
+    b.手勢 = c;
+    b.手勢を付ける = 手勢を親に付ける;
+    if (b.log) b.log.push({ t: b.t || 0, text: `${名}が手勢${数}人を率いる（上司の隊を離れ、単独で）。` });
+    return c;
+  }
   placeSquads(親, false);
   /* はじめの座：上司の隊のいちばん前の組の前へ出す。分けた兵は上司の組と同じ所に立つので、そのままでは兵の列が
      上司の兵の列と重なり、どれが手勢か見分けられない。手勢のいちばん後ろの兵の列が、上司のいちばん前の兵の列より
@@ -412,7 +423,9 @@ export function 手勢を親に付ける(b, c) {
   const 下 = 下知の控え(c);
   if (!親 || 親.dead || 親.destroyed || 親.routed || 親.withdraw) {
     c.従い = false;
-    if (!(c.率い刻比 > 0 && b.t - (c.率い盤t == null ? -1e9 : c.率い盤t) < 0.25)) c.auto = true;
+    /* 率いていなければ諸将の采配に任せ、背中越しに率いているあいだは任せない（盤の視点から戻ったときも、采配の下知が
+       遊ぶ人の下知に割り込まないように） */
+    c.auto = !(c.率い刻比 > 0 && b.t - (c.率い盤t == null ? -1e9 : c.率い盤t) < 0.25);
     return;
   }
   const 向 = 親.陣向き != null ? 親.陣向き : 親.facing, fx = Math.cos(向), fy = Math.sin(向);

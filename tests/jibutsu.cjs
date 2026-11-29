@@ -228,5 +228,27 @@ console.log('\n── 四　踏み込んだ地が、地物の芯で正しく読�
     `${全}ヶ所のうち ${良}（${Math.round((良 / 全) * 100)}%）`);
 }
 
+console.log('\n── 四　街道は山を越えない（山の裾を回る）');
+{
+  /* 遊ぶ人の申し出：「山にでかい道が通っているのは変なので修正してください」。街道を引くとき、山の裾（半径に道の半幅と二十四歩を
+     足した円）に掛かる所は、裾を回る（battle/field.js 山の裾を回る）。直す前は、山道の野の四割、難所の野の六割で街道が山の芯の
+     八割のうちを通った（頂を越えて登った） */
+  const 隔 = (節, x, y) => { let m = 1e12; for (let i = 0; i + 1 < 節.length; i++) { const a = 節[i], b = 節[i + 1], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)); m = Math.min(m, Math.hypot(a.x + dx * t - x, a.y + dy * t - y)); } return m; };
+  let 山の野 = 0, 越える = 0, 曲がり過ぎ = 0;
+  for (let i = 0; i < 90; i++) {
+    A.setFieldKind(i % 2 === 0 ? '山道' : '難所');
+    A.genTerrain(3000 + i * 7919);
+    if (!A.MOUNTAINS.length) continue;
+    山の野++;
+    const 節 = A.ROAD.節;
+    if (A.MOUNTAINS.some((m) => 隔(節, m.x, m.y) < m.r * 0.8)) 越える++;
+    /* 道は南から北へ進み続ける（回っても後戻りしない） */
+    for (let k = 0; k + 1 < 節.length; k++) if (節[k + 1].y > 節[k].y + 1e-6) { 曲がり過ぎ++; break; }
+  }
+  確('山道・難所の野で、街道が山の芯の八割のうちを通る（頂を越える）野は百に二つより少ない', 山の野 >= 60 && 越える / 山の野 < 0.02, `山のある野${山の野}のうち${越える}`);
+  確('裾を回っても、街道は南から北へ進み続ける（後戻りしない）', 曲がり過ぎ === 0, `後戻りする野 ${曲がり過ぎ}`);
+}
+
 console.log(`\nエラー: ${咎.length ? 咎.join(' / ') : 'なし'}`);
 process.exit(咎.length ? 1 : 0);
