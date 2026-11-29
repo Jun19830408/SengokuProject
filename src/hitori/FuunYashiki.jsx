@@ -1,17 +1,18 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { U } from "../core/util.js";
 import { 風雲の段, 段の番, 次の段, 月の行い一覧, 月の行いの数, 月の体力の戻り, 養生の戻り, 武将の段か, 主人公の禄高, 主人公の次の身分,
-  主人公の城, 城の政務, 城の政務を行う, 城の預けの月分, 名乗りを定める, 名乗りの限り, 主人公の齢, 城主の段か, 仕官の物語 } from "./fuun.js";
+  主人公の城, 城の政務, 城の政務を行う, 城の預けの月分, 名乗りを定める, 名乗りの限り, 主人公の齢, 城主の段か, 仕官の物語, 月の行いを見る } from "./fuun.js";
 import { 組織の図 } from "./Soshiki.jsx";
 import { 主人公の妻, 縁談に答える, 元服させる, 元服を待つ子 } from "./kazoku.js";
 import { 妻子の欄, 縁談の問い, 元服の問い } from "./Kazoku.jsx";
 import { 家の城主ら, 誼を通じる, 城主を調略する, 下剋上の構え, 独立の構え, 当主の城, 誼の費え, 調略の費え, 調略の見込み } from "./daimyo.js";
 import { 姓 } from "../core/util.js";
-import { 主命の重さ, 働きかけの見込み, 予定を見る, 月番を年月に, 山賊の月か, 偵察の月か, 偵察の的を選ぶ, 今の月番 } from "./shumei.js";
+import { 主命の重さ, 働きかけの見込み, 予定を見る, 月番を年月に, 山賊の月か, 偵察の月か, 偵察の的を選ぶ, 今の月番,
+  山賊退治を任せるか, 任せる隊, 任せた隊の名, 任せた報せを見る } from "./shumei.js";
 import { TOWNS } from "../data/castles.js";
 import { 住まいの絵 } from "./sumai_e.jsx";
 import { 名簿の形を見る, 手勢の名簿を整える, 雇えるか, 手勢を雇う, 暇を出す, 今の統率, 名簿の扶持, 手勢の統率を量る,
-  補充できるか, 補充する, みな補充する, 欠けの数, 欠けの和, 新参の値 } from "./tezei_meibo.js";
+  補充できるか, 補充する, みな補充する, 欠けの数, 欠けの和, 新参の値, 扶持の枠, 雇える範囲, 支度金, 長の呼び名, 内政の身分か } from "./tezei_meibo.js";
 import { 実効の統率 } from "./tezei.js";
 
 /* ==========================================================================
@@ -72,8 +73,12 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
   const 命 = f.主命;
   const 命の上 = 命 && g.generals.find((x) => x.id === 命.上司);
   const 命の町 = 命 && 命.町 && TOWNS.find((x) => x.id === 命.町);
-  const 行い一覧 = 命 ? [...月の行い一覧, { 名: "主命に励む", 説: 命.種 === "山賊退治" ? "山賊を討ちに出る（月を送る前に、盤で合戦になる）"
-    : `${命の町 ? 命の町.name : "町"}へ使いする（まとまる見込み およそ${Math.round(働きかけの見込み(f) * 10)}割）` }] : 月の行い一覧;
+  /* 五十人長から上は、開墾・商いが開墾と商業に分かれ、百人長から上は訓練が加わる（hitori/fuun.js 月の行いを見る） */
+  const 今の行い一覧 = 月の行いを見る(f);
+  const 行い一覧 = 命 ? [...今の行い一覧, { 名: "主命に励む", 説: 命.種 === "山賊退治" ? "山賊を討ちに出る（月を送る前に、盤で合戦になる）"
+    : `${命の町 ? 命の町.name : "町"}へ使いする（まとまる見込み およそ${Math.round(働きかけの見込み(f) * 10)}割）` }] : 今の行い一覧;
+  /* 身分が変わって選べなくなった行い（取り立てで開墾・商いが開墾と商業に分かれたなど）は、選びから外す */
+  useEffect(() => { set行い((v) => v.filter((x) => 行い一覧.some((y) => y.名 === x))); }, [f.身分]); // eslint-disable-line
   useEffect(() => { if (!命) set行い((v) => v.filter((x) => x !== "主命に励む")); }, [!!命]); // eslint-disable-line
   const 山賊に出る = !!命 && 命.種 === "山賊退治" && 行い.includes("主命に励む");
   /* 務めの予定（三か月ごとの山賊退治・半年ごとの威力偵察。hitori/shumei.js）。偵察の的は月ごとに一度だけ見立てる */
@@ -83,6 +88,10 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
   const 年月の文 = (n) => { const x = 月番を年月に(n); return `${x.年}年${x.月}月`; };
   const 重く見る城 = f.偵察の的 && 今の月番(g) <= f.偵察の的.迄 ? g.castles.find((c) => c.id === f.偵察の的.城 && c.faction !== g.player) : null;
   const 出る務め = 偵察の今 && 偵の的 && 偵の的.城 ? "威力偵察" : 山賊の今 || 山賊に出る ? "山賊退治" : null;
+  /* 百人長から上：山賊退治は手勢の隊（五十人長）の一つを行かせる（hitori/shumei.js 任せた山賊退治）。盤は開かず、跡は次の月に報せる */
+  const 任せる = 山賊退治を任せるか(f) && !f.討死;
+  const 任せる今の隊 = 任せる ? 任せる隊(f) : null;
+  const 任せた報せ = 任せた報せを見る(g);
   const 記 = [...(f.記 || [])].reverse().slice(0, 14);
   /* 手勢（五人長から三百人長。hitori/tezei_meibo.js。案の②）。名簿が無いか、身分や月が改まっていれば整える */
   const 形 = 名簿の形を見る(f.身分), 月の鍵 = `${g.year}-${g.month}`;
@@ -151,6 +160,12 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
       ・武勇 <b className="num">{m.武勇}</b>・扶持 <b className="num">{m.扶持}</b>
     </span>
   );
+  /* 名簿と候補の札の名：隊なら長の呼び名と名（遊ぶ人の申し出「長の名前がわかるように」）、五十人長から上は出の郡（郷）も */
+  const 札の名 = (m) => (m.頭 && !m.継ぎ
+    ? <><span style={{ fontSize: 11, color: U.dim }}>{長の呼び名(m.定 || m.人)}</span> <b>{m.頭}</b>
+      <span style={{ fontSize: 11, color: U.dim, marginLeft: 5 }}>{m.名}{m.郷 ? `・${m.郷}` : ""}</span></>
+    : <>{m.名}{m.郷 && <span style={{ fontSize: 11, color: U.dim, marginLeft: 5 }}>{m.郷}</span>}</>);
+  const 内政 = 内政の身分か(f.身分), 枠 = 扶持の枠(f), 範囲 = 内政 ? 雇える範囲(f) : null;
   const 手統 = 手 ? 手勢の統率を量る(手.名簿) : null, 扶持 = 手 ? 名簿の扶持(手.名簿) : 0;
   const 今の人 = 手 ? 手.名簿.reduce((a, m) => a + m.人, 0) : 0, 欠け = 手 ? 欠けの和(手.名簿) : 0;
   /* 城の政務（家老から上で城主のとき。hitori/fuun.js 城主の政務）。城の様子と預かった金、城にいる将ごとの下知の釦 */
@@ -269,7 +284,16 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
         {欠け > 0 && <span style={{ color: "#B0483C", marginLeft: 6 }}>欠員 {欠け}人</span>}
         {欠け > 0 && <button className="btn sm" style={{ marginLeft: 8 }} onClick={() => 改める((ff) => みな補充する(ff))}>みな新参で埋める</button>}
       </div>
-      <div style={{ fontSize: 12, marginTop: 4 }}>扶持 <b className="num">{扶持}</b><span style={{ color: U.dim }}> ／ 枠 {形.枠}</span>{棒(扶持, 形.枠, "#8A6A3A")}</div>
+      <div style={{ fontSize: 12, marginTop: 4 }}>扶持 <b className="num">{扶持}</b><span style={{ color: U.dim }}> ／ 枠 {枠}{内政 && 枠 > 形.枠 ? `（身分の枠${形.枠}に、開墾で${枠 - 形.枠}を足す）` : ""}</span>{棒(扶持, 枠, "#8A6A3A")}</div>
+      {範囲 && (
+        /* 内政（五十人長から上。hitori/tezei_meibo.js 内政）：開墾の度・雇える範囲・手もとの金 */
+        <div style={{ fontSize: 11.5, lineHeight: 1.75, marginTop: 5, border: `1px solid ${U.line2}`, borderRadius: 6, padding: "5px 8px" }}>
+          <div>開墾の度 <b className="num">{f.開墾 || 0}</b>・雇える範囲 <b>{範囲.名}</b>
+            <span style={{ color: U.dim }}>（{範囲.説}{範囲.郡名ら.length ? `：${範囲.郡名ら.slice(0, 8).join("・")}${範囲.郡名ら.length > 8 ? ` ほか${範囲.郡名ら.length - 8}郡` : ""}・村${範囲.村}` : ""}）</span></div>
+          <div style={{ color: U.dim }}>{範囲.次 ? `開墾をあと${範囲.次.あと}度進めれば、雇える範囲が${範囲.次.名}に広がる（候補が増え、素質と武勇の高い者が来やすくなる）。` : "雇える範囲はいちばん広い。"}
+            候補を雇うには支度金が要る（手もとに <b className="num" style={{ color: U.ink }}>{f.金}</b> 貫。商業で得る）。</div>
+        </div>
+      )}
       <div style={{ fontSize: 11.5, color: U.dim, letterSpacing: ".12em", marginTop: 10 }}>名簿</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
         {手.名簿.map((m) => {
@@ -284,7 +308,7 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
                   </>
                 ) : (
                   <>
-                    <div style={{ fontSize: 12.5 }}>{m.名}{m.新参 && !/^新参/.test(m.名) && <span style={{ fontSize: 10.5, color: U.dim, marginLeft: 6 }}>新参</span>}
+                    <div style={{ fontSize: 12.5 }}>{札の名(m)}{m.新参 && !/^新参/.test(m.名) && <span style={{ fontSize: 10.5, color: U.dim, marginLeft: 6 }}>新参</span>}
                       {m.継ぎ && <span style={{ fontSize: 10.5, color: U.dim, marginLeft: 6 }}>引き継ぎ</span>}
                       {欠 > 0 && <span style={{ fontSize: 10.5, color: "#B0483C", marginLeft: 6 }}>{欠}人欠け</span>}</div>
                     {札の値(m)}
@@ -301,12 +325,12 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
       <div style={{ fontSize: 11.5, color: U.dim, letterSpacing: ".12em", marginTop: 12 }}>今月の候補（{手.候補.length}{形.人 > 1 ? "隊" : "人"}・月ごとに入れ替わる）</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
         {手.候補.filter((c) => !(手.雇った || []).includes(c.id)).map((c) => {
-          const 訳 = 雇えるか(f, c.id);
+          const 訳 = 雇えるか(f, c.id), 金 = 支度金(f, c);
           return (
             <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 6, borderBottom: `1px solid ${U.line2}`, padding: "3px 0" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12.5 }}>{c.名}</div>
-                {札の値(c)}
+                <div style={{ fontSize: 12.5 }}>{札の名(c)}</div>
+                {札の値(c)}{金 > 0 && <span style={{ fontSize: 11.5 }}>・支度金 <b className="num">{金}</b>貫</span>}
                 {訳 && <div style={{ fontSize: 10.5, color: U.dim }}>{訳}</div>}
               </div>
               <button className="btn sm" disabled={!!訳} onClick={() => 改める((ff) => 手勢を雇う(ff, c.id))}>雇う</button>
@@ -316,6 +340,7 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
       </div>
       <div style={{ fontSize: 11, color: U.dim, marginTop: 6, lineHeight: 1.7 }}>
         雇えば、欠員の枠（無ければ新参の枠）に入る。空きが無ければ、先に暇を出す（暇を出した枠は欠員になる）。
+        {内政 && "五十人長から上は、雇うときに支度金を払う（新参で埋めるのには要らない）。開墾で扶持の枠と雇える範囲が広がる。"}
         合戦で討たれた兵の跡は欠員になり、そのぶん扶持が下がる。欠員は新参（素質・練れが低く、扶持は一人に一）で埋めるか、
         候補を雇って埋める。隊の欠けは新参で埋め、そのぶん隊の素質・練れ・武勇が下がる。埋めなければ、手勢はその人数のまま合戦に出る。
         今の統率は素質と練れを掛けたもので、練れは合戦に出るたびに上がる（威力偵察と山賊退治では伸びが少ない）。
@@ -327,7 +352,7 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
     <div className="card" style={{ maxWidth: "none", maxHeight: "none", padding: 11 }}>
       {予 && !終わり && (
         <div style={{ border: `1px solid ${U.line2}`, borderRadius: 8, padding: "9px 11px", marginBottom: 12 }}>
-          <div style={{ fontSize: 11, color: U.dim, letterSpacing: ".12em" }}>務めの予定（上司の手の者として出る）</div>
+          <div style={{ fontSize: 11, color: U.dim, letterSpacing: ".12em" }}>務めの予定（{任せる ? "山賊退治は手勢の隊を行かせる" : "上司の手の者として出る"}）</div>
           <div style={{ fontSize: 12.5, lineHeight: 1.85, marginTop: 4 }}>
             山賊退治（三か月ごと）：<b className="num">{山賊の今 ? "今月" : 年月の文(予.山賊)}</b>
             <br />威力偵察（半年ごと）：<b className="num">{偵察の今 ? "今月" : 年月の文(予.偵察)}</b>
@@ -335,9 +360,43 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
               : 偵の的 && 偵の的.訳 === "上司が出陣中" ? "　（上司が出陣中）" : "　（いまは的が無い）"}</span>
             {重く見る城 && <><br /><span style={{ color: U.dim }}>威力偵察で兵を減らした{重く見る城.name}を、家中では攻める的として重く見ている。</span></>}
           </div>
+          {任せる && (
+            /* 百人長から上：山賊退治に行かせる隊（hitori/shumei.js 任せる隊。選ばなければ、人数×（統率＋武勇）のいちばん大きな隊） */
+            <div style={{ marginTop: 6 }}>
+              <div style={{ fontSize: 11.5, color: U.dim }}>山賊退治に行かせる隊（盤は開かず、勝ち負けと隊の伸びは次の月に報せが来る）</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4 }}>
+                {(手 ? 手.名簿 : []).filter((m) => !m.欠 && m.人 > 0).map((m) => (
+                  <button key={m.id} className={`btn sm ${任せる今の隊 && 任せる今の隊.id === m.id ? "on" : ""}`}
+                    onClick={() => on風雲を改める && on風雲を改める((ff) => { ff.任せる = m.id; })}>
+                    {任せた隊の名(f, m)}<span className="num" style={{ fontSize: 10.5, opacity: 0.8, marginLeft: 4 }}>{m.人}人・統率{今の統率(m)}・武勇{m.武勇}</span>
+                  </button>
+                ))}
+              </div>
+              {!任せる今の隊 && <div style={{ fontSize: 11.5, color: "#B0483C", marginTop: 3 }}>行かせる隊が無い（手勢がみな欠員）。このままでは務めを果たせない。</div>}
+            </div>
+          )}
           <div style={{ fontSize: 11, color: U.dim, lineHeight: 1.7, marginTop: 3 }}>
-            務めの月に「月を送る」と、盤で戦ってから月が送られる。山賊退治に勝てば褒美を得る。威力偵察で討たれた兵は、敵も味方も実際に減る。
+            {任せる ? "務めの月に「月を送る」と、山賊退治は行かせた隊が戦い（盤は開かない）、威力偵察は盤で戦ってから月が送られる。"
+              : "務めの月に「月を送る」と、盤で戦ってから月が送られる。"}山賊退治に勝てば褒美を得る。威力偵察で討たれた兵は、敵も味方も実際に減る。
           </div>
+        </div>
+      )}
+      {任せた報せ && !終わり && (
+        /* 先月の任せた山賊退治の報せ（hitori/shumei.js 任せた山賊退治の果て。次の月のあいだだけ出す） */
+        <div style={{ border: `1px solid ${任せた報せ.勝 ? "#4F7A52" : "#B0483C"}`, background: 任せた報せ.勝 ? "rgba(79,122,82,0.08)" : "rgba(176,72,60,0.07)",
+          borderRadius: 8, padding: "9px 11px", marginBottom: 12 }}>
+          <div style={{ fontSize: 11, color: U.dim, letterSpacing: ".12em" }}>山賊退治の報せ（{任せた報せ.年}年{任せた報せ.月}月）</div>
+          {任せた報せ.無し ? (
+            <div style={{ fontSize: 12.5, lineHeight: 1.75, marginTop: 4 }}>行かせる隊が無く、務めを果たせなかった。覚えが5下がった。</div>
+          ) : (
+            <div style={{ fontSize: 12.5, lineHeight: 1.8, marginTop: 4 }}>
+              <b>{任せた報せ.隊}</b>が山賊（およそ{任せた報せ.賊}人）{任せた報せ.勝 ? "を討ち払った" : "に敗れた"}。
+              討ち取り <b className="num">{任せた報せ.討}</b>・隊の損 <b className="num">{任せた報せ.損}</b>人
+              {任せた報せ.全滅 ? "（隊は討ち尽くされ、欠員となった）" : `（残り${任せた報せ.残}人）`}
+              {任せた報せ.統 && <><br />統率 <b className="num">{任せた報せ.統[0]}→{任せた報せ.統[1]}</b>・武勇 <b className="num">{任せた報せ.武[0]}→{任せた報せ.武[1]}</b></>}
+              <br /><span style={{ color: U.dim }}>{任せた報せ.勝 ? `褒美：勲功${任せた報せ.勲功}・覚え${任せた報せ.覚え}・金${任せた報せ.金}貫` : "務めを果たせず、覚えが5下がった"}{任せた報せ.討ちの勲功 ? `・隊の討ち取りの勲功${任せた報せ.討ちの勲功}` : ""}</span>
+            </div>
+          )}
         </div>
       )}
       {命 && (
@@ -361,7 +420,7 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
         ))}
       </div>
       <div style={{ fontSize: 11, color: U.dim, marginTop: 6, lineHeight: 1.7 }}>
-        金の要る行いは、金が足りなければ行えない（開墾・商いで得た金は、同じ月に使える）。月を越せば体力は{月の体力の戻り}戻り、養生を選べば、さらに{養生の戻り}戻る。
+        金の要る行いは、金が足りなければ行えない（{内政の身分か(f.身分) ? "商業" : "開墾・商い"}で得た金は、同じ月に使える）。月を越せば体力は{月の体力の戻り}戻り、養生を選べば、さらに{養生の戻り}戻る。
       </div>
       <div className="sec">{f.名}の記</div>
       <div style={{ fontSize: 12, lineHeight: 1.75 }}>
@@ -398,7 +457,7 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
         <div style={{ position: "sticky", bottom: -18, background: U.paper, padding: "8px 0 18px", marginTop: 6 }}>
           <button className="btn dark" style={{ width: "100%", padding: 12 }}
             disabled={!!終わり || 待つ戦 || !!月を送っている} onClick={() => on月送り(行い)}>
-            {月を送っている ? `月を送っている…（${g.year}年${g.month}月）` : 待つ戦 ? "合戦の始末を待っている…" : 出る務め ? `${出る務め}に出て、月を送る（${g.year}年${g.month}月）` : `月を送る（${g.year}年${g.month}月）`}
+            {月を送っている ? `月を送っている…（${g.year}年${g.month}月）` : 待つ戦 ? "合戦の始末を待っている…" : 出る務め === "山賊退治" && 任せる ? `山賊退治に${任せる今の隊 ? 任せた隊の名(f, 任せる今の隊) : "隊"}を行かせて、月を送る（${g.year}年${g.month}月）` : 出る務め ? `${出る務め}に出て、月を送る（${g.year}年${g.month}月）` : `月を送る（${g.year}年${g.month}月）`}
             <span style={{ fontSize: 11, opacity: 0.8, marginLeft: 8 }}>行い {行い.length}／{月の行いの数}</span>
           </button>
         </div>

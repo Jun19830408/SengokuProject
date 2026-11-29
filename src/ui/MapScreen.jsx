@@ -47,6 +47,7 @@ import { FuunYashiki, 風雲の帯 } from "../hitori/FuunYashiki.jsx";
 import { 組織の図, 身の上の図 } from "../hitori/Soshiki.jsx";
 /* 風雲モードの主命（上司から下される務め。山賊退治は盤の小さな戦。hitori/shumei.js） */
 import { 主命の月の初め, 主命の月が明けた, 山賊の盤を組む, 山賊退治の果て, 主命の組, 偵察の組, 山賊の月か, 偵察の月か, 山賊の務めを決める,
+  山賊退治を任せるか, 任せた山賊退治を裁く, 任せた山賊退治の果て,
   偵察の的を選ぶ, 偵察の盤を組む, 偵察の果て, 偵察を見合わせる } from "../hitori/shumei.js";
 import { SeaScreen, 海戦を仕立てる } from "./SeaScreen.jsx";
 import { CastleSheet } from "./CastleSheet.jsx";
@@ -1193,6 +1194,14 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     /* 三か月ごとの山賊退治（務め）。前の記録の主命（山賊退治）は、これまでどおり「主命に励む」で出る */
     const 務め = f && !f.討死 && 山賊の月か(g) ? 山賊の務めを決める(g) : null;
     const 古い主命 = !務め && (行い || []).includes("主命に励む") && f && f.主命 && f.主命.種 === "山賊退治";
+    /* 百人長から上：山賊退治は手勢の隊（五十人長）の一つを行かせ、盤を開かずに裁く（遊ぶ人の申し出：「山賊退治に配下の50人長の
+       いずれかを行かせる(自分が指揮せず、自動で勝ち負けや能力変化の結果だけ次月報告)」。hitori/shumei.js 任せた山賊退治）。
+       裁き（盤の理を回す）は月送りの外で一度だけ行い、跡を移すのは月送りの先に */
+    if (務め && 山賊退治を任せるか(f)) {
+      const 果 = 任せた山賊退治を裁く(g, 務め);
+      風雲の月を送る(行い, (s) => 任せた山賊退治の果て(s, 務め, 果));
+      return;
+    }
     if (務め || 古い主命) {
       setBattle({
         出陣前: false, mode: "主命", b: 山賊の盤を組む(g, 務め), armyId: `shumei-${g.year}-${g.month}`, castleId: f.城,
