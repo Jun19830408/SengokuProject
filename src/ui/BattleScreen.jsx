@@ -23,6 +23,7 @@ import "../hitori/tsunagi.js";
 import { 背中を始める, 背中を描く, 与平の今, 背中の速さ, 与平の組を選ぶ, 寄った所の組, 歩の尺, 寄りで動ける境 } from "../hitori/senaka.js";
 import SenakaFuda from "../hitori/SenakaFuda.jsx";
 import { 手勢を組む } from "../hitori/tezei.js";
+import { 組を組む, 組を出す, 組を出せるか, 組の兵, 組をみな納める } from "../hitori/kumishita.js";
 
 /* 早送り（GDD 8.1・9.3）。
 
@@ -104,6 +105,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
     let 隊id = 選 ? 選.隊.id : null;
     /* 五人長から三百人長は、上司の隊から手勢を分けて率いる（hitori/tezei.js）。与平は手勢の組に立つ */
     if (身分 === "足軽" && ctx.一人 && ctx.一人.手勢 > 0 && 隊id) { const 手 = 手勢を組む(bRef.current, 隊id, ctx.一人); if (手) 隊id = 手.id; }
+    /* 物頭・侍大将は、預かる隊の内に組頭ごとの組を持ち、右の欄の「組を出す」で組を隊にして組ごとに下知する（hitori/kumishita.js。
+       遊ぶ人の答え：物頭の案は「いったんその提案内容で実装してみてください」）。山賊退治・威力偵察では、預かる隊の兵をみな組に入れる */
+    if (身分 === "物頭" && ctx.一人 && ctx.一人.組下 && 隊id) 組を組む(bRef.current, 隊id, ctx.一人, ctx.mode === "主命" || ctx.mode === "偵察");
     一人Ref.current = { 身分, 隊id, 態: null };
   }
   /* 地に降りきって、自分の身で戦っている（足軽・物頭）か。ふだんの合戦の見物は含めない（見るだけで、
@@ -132,7 +136,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const pickCorps = (v) => {
     /* 一人働き：足軽は隊を選べない（見るだけ）。物頭は預かる隊だけを、選んだままにする */
     if (身分 === "足軽") return;
-    if (身分 === "物頭" && v !== (一人Ref.current && 一人Ref.current.隊id)) return;
+    /* 預かる隊から出した組下の組（hitori/kumishita.js 組を出す）も選べる */
+    const 出した組か = (id) => !!(bRef.current.組下 && bRef.current.組下.組ら.some((m) => m.隊 === id));
+    if (身分 === "物頭" && v !== (一人Ref.current && 一人Ref.current.隊id) && !出した組か(v)) return;
     selRef.current = v; setSel(v); if (v) { allRef.current = false; setSelAll(false); 効果を鳴らす("自軍を選ぶ"); }
   };
   const setFace = (v) => { faceRef.current = v; setFaceMode(v); };
@@ -146,6 +152,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     const 訳 = 指図の縛り(bb, c);
     if (訳) { set咎め(訳); return false; }
     issueOrder(bb, c, patch);
+    if (c && c.組下の組 != null) { c.組の任せ = false; c.auto = false; }   // 組下の組（hitori/kumishita.js）：下知すれば、任せ（上司について戦う）をやめて下知のまま
     下知の音(bb, c, patch && patch.order);     // 前進・後退・転回・移動は陣太鼓、射撃は鉄砲か弓（合戦の最中だけ）
     return true;
   };
@@ -439,6 +446,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
         /* 早送り（上の 早送りの速さ）は、一コマを幾つかの刻みに割って踏む */
         const 回 = Math.max(1, Math.ceil(sp / 一歩の上限 - 1e-9));
         for (let i = 0; i < 回 && b.phase === "fight"; i++) stepBattle(b, (dt * sp) / 回);
+        /* 選んでいた組下の組が預かる隊へ戻ったなら（hitori/kumishita.js 組を戻す）、預かる隊を選び直す */
+        if (身分 === "物頭" && b.組下 && selRef.current && 一人Ref.current && selRef.current !== 一人Ref.current.隊id
+          && !b.corps.some((c) => c.id === selRef.current)) pickCorps(一人Ref.current.隊id);
       }
       /* 一人働き（足軽・物頭）の城攻めの夜：翌日も強攻するか兵糧攻めに移るかは総大将の判断なので、
          委ねたときと同じ采配の思案で夜を越す（朝の布陣も経ない。遊ぶ人の申し出の C：城攻め・籠城に出る） */
@@ -1421,6 +1431,30 @@ export function BattleScreen({ ctx, land, onEnd }) {
           <button className="btn" onClick={委ねる} disabled={委ね中}>
             {委ね中 ? "委ねている…" : "委ねて結果を見る"}
           </button>
+          {/* 組下の組（物頭・侍大将。hitori/kumishita.js）：組ははじめ預かる隊の内にいる。組の釦で組を預かる隊から出して選び、右の欄の
+             下知はその組へ（出した組は下知を待つ）。出した組を委任に戻せば、預かる隊へ帰って隊の内に戻る */}
+          {身分 === "物頭" && 一人Ref.current && b.組下 && b.組下.組ら.length > 0 && (() => {
+            const 親id = 一人Ref.current.隊id, 親 = b.corps.find((x) => x.id === 親id);
+            const 親の人 = 親 ? Math.round(親.squads.reduce((a, q) => a + Math.max(0, q.men), 0)) : 0;
+            return (
+              <div>
+                <div style={{ fontSize: 10.5, letterSpacing: ".14em", color: U.dim }}>組を出す（組ごとに下知する）</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
+                  <button className={`btn sm ${sel === 親id ? "on" : ""}`} disabled={!親 || 親.dead || 親.destroyed} onClick={() => pickCorps(親id)}>
+                    預かる隊<span className="num" style={{ fontSize: 10.5, opacity: 0.8, marginLeft: 4 }}>{親 && !親.destroyed ? `${親の人}人` : "討たれた"}</span></button>
+                  {b.組下.組ら.map((m) => {
+                    const c = m.隊 ? b.corps.find((x) => x.id === m.隊) : null;
+                    const 人 = 組の兵(b, m.k), 生き = 人 > 0 && !(c && (c.dead || c.destroyed));
+                    const 様 = !生き ? "討たれた" : c ? (c.routed ? "崩れ" : c.組の任せ || c.auto ? "帰る" : "下知") : m.崩れ ? "崩れ" : "隊の内";
+                    const 出せぬ訳 = c ? null : 組を出せるか(b, m.k);      // 預かる隊を空にはしない（山賊退治・威力偵察の終いの一組）
+                    return <button key={m.k} className={`btn sm ${c && sel === c.id ? "on" : ""}`} title={出せぬ訳 || ""} disabled={!生き || (!c && (m.崩れ || !親 || 親.routed || !!出せぬ訳))}
+                      onClick={() => { const c2 = c || 組を出す(b, m.k); if (c2) pickCorps(c2.id); }}>
+                      {m.名}の組<span className="num" style={{ fontSize: 10.5, opacity: 0.8, marginLeft: 4 }}>{生き ? `${人}人・${様}` : 様}</span></button>;
+                  })}
+                </div>
+              </div>
+            );
+          })()}
           {/* 一括命令は全軍への下知なので、総大将だけ（一人働きの物頭には出さない） */}
           {!身分 && <>
           <div style={{ fontSize: 10.5, letterSpacing: ".14em", color: U.dim }}>一括命令</div>
@@ -1881,7 +1915,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
             損害　直属 {fmt(b.corps.filter((c) => c.side === "P").reduce((a, c) => a + c.loss["直属"], 0))}人／
             地域 {fmt(b.corps.filter((c) => c.side === "P").reduce((a, c) => a + c.loss["地域"], 0))}人
           </span>
-          <button className="btn dark" onClick={() => onEnd(b)}>戦場を離れる</button>
+          <button className="btn dark" onClick={() => { 組をみな納める(b); onEnd(b); }}>戦場を離れる</button>
         </div>
       )}
     </>

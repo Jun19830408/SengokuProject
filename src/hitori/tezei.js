@@ -255,7 +255,7 @@ export const 陣の回り = (c) => {
    残って敵に討ち尽くされた。いまは兵と兵とが間近か（槍の間合いの少し外まで）で見る。値は仮 */
 export const 静まりの秒 = 1.5;
 /* 上司の隊の中での前後・左右のずれ（上司の隊の向きで測る。下の 手勢を親に付ける の座と同じ形） */
-const 座のずれ = (親, c) => {
+export const 座のずれ = (親, c) => {
   const 向 = 親.陣向き != null ? 親.陣向き : 親.facing, fx = Math.cos(向), fy = Math.sin(向);
   const 元x = 親.席x != null ? 親.席x : 親.x, 元y = 親.席y != null ? 親.席y : 親.y, dx = c.x - 元x, dy = c.y - 元y;
   return { 前: dx * fx + dy * fy, 横: -dx * fy + dy * fx };
@@ -424,7 +424,7 @@ export const 遠い追い付きの隔 = 40, 遠い追い付きの倍 = 2.4;     
    淵を跨ぐかは、三歩ごとに見る（battle/route.js 淵をかすめる）。もとは筋を八つに割って九つの点だけを見たので、
    橋の袂の脇の細い淵の角を拾ったり拾わなかったりして、道を引いたり捨てたりを一刻みごとに繰り返した */
 const 淵を跨ぐ = (x0, y0, x1, y1) => 淵をかすめる(x0, y0, x1, y1);
-function 従う道(c, 親, tx, ty) {
+export function 従う道(c, 親, tx, ty) {
   const T = 親.trail || [];
   let k0 = -1, bd = 1e9;
   for (let k = 0; k < T.length; k++) { const d = Math.hypot(T[k].x - c.x, T[k].y - c.y); if (d < bd) { bd = d; k0 = k; } }
@@ -442,7 +442,7 @@ function 従う道(c, 親, tx, ty) {
 }
 /* 座が淵の中なら（上司の隊が岸に立ち、手勢の座がその前の水の上に来たとき）、座から上司の隊のほうへ戻って、淵でない
    いちばん近い所を行き先とする（淵の中の座へは行き着けず、水際で「上司の隊に付く」のまま立ち尽くしていた） */
-function 淵でない座(tx, ty, 元x, 元y) {
+export function 淵でない座(tx, ty, 元x, 元y) {
   if (terrainAt(tx, ty) !== "deep") return [tx, ty];
   const L = Math.hypot(元x - tx, 元y - ty), n = Math.ceil(L / 4);
   for (let s = 1; s <= n; s++) { const x = tx + (元x - tx) * s / n, y = ty + (元y - ty) * s / n; if (terrainAt(x, y) !== "deep") return [x, y]; }

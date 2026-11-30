@@ -43,6 +43,7 @@ import { 架空の上役 } from "./kakuu.js";
 import { 手勢の数 } from "./tezei.js";
 import { 手勢の名簿を整える, 手勢の統率を量る, 手勢の武勇を量る, 戦の損を名簿に移す, 名簿の形を見る, 名簿の素質, 練れを伸ばす, 統率の伸びを量る,
   統率に足す, 伸びの倍を見る, 勲功の足しを量る, 内政の身分か, 扶持の枠, 雇える範囲, 範囲の段を見る, 訓練の身分か, 手勢を訓練する, 隊の呼び名, 手勢の兵科 } from "./tezei_meibo.js";
+import { 組下の身分か, 組下を整える, 組下の月の初め, 組下の戦の跡, 組の人数 } from "./kumishita.js";
 
 /* 身分の梯子。勲功の目安は、遊ぶ人の申し出（「AもBも入れましょう。勲功は上がりにくいほうが長く遊べる」のB）により、
    五・十二・二十・三十・四十五・六十 から引き上げた。五人長を足して三十人長を外したとき（上の頭書き）、目安と住まいは段の並びの
@@ -113,7 +114,12 @@ export function 風雲の一人(s) {
     雑兵の端: f.雑兵の端 || 0, 手勢の討ちの端: f.手勢の討ちの端 || 0, 段: f.身分, 手勢: 名簿 ? 名簿.reduce((a, m) => a + Math.max(0, m.人 || 0), 0) : (手勢の数[f.身分] || 0),
     手勢の定め: 手勢の数[f.身分] || 0,     // 身分の定めの人数（欠員があっても、馬上か・組頭を立てるかはこれで決める）
     手勢の統率: 名簿 ? 手勢の統率を量る(名簿) : undefined, 手勢の武勇: 名簿 ? 手勢の武勇を量る(名簿) : undefined,
-    兵科: 手勢の兵科(f) };     // 手勢の兵科（百人長から選べる。hitori/tezei_meibo.js 兵科。hitori/tezei.js 手勢を組む）
+    兵科: 手勢の兵科(f),       // 手勢の兵科（百人長から選べる。hitori/tezei_meibo.js 兵科。hitori/tezei.js 手勢を組む）
+    /* 組下（物頭・侍大将。hitori/kumishita.js）：合戦で預かる隊から組頭ごとの組を分ける（ui/BattleScreen.jsx）。組頭がまだ
+       いなければ（取り立てられた月）渡さず、これまでどおり預かる隊ひとつを率いる */
+    組下: 組下の身分か(f.身分) && f.組下 && (f.組下.組頭ら || []).length
+      ? { 組頭ら: f.組下.組頭ら.map((x) => ({ id: x.id, 名: x.名, 統率: x.統率, 武勇: x.武勇, 忠誠: x.忠誠, 兵科: x.兵科 })), 組の人数: 組の人数[f.身分] }
+      : null };
 }
 
 /* 月の行い（以前の検討の「月の行い」のうち、この段で作るもの。武具・郎党・主命はのちの段）。
@@ -247,6 +253,9 @@ export function 風雲の月の初め(s) {
     else if (名 === "養生") f.体力 = 限(f.体力 + 養生の戻り, 0, 100);
   }
   if (内政の文.length) 記す(s, `内政：${内政の文.join("。")}。`);
+  /* 組下（物頭・侍大将。hitori/kumishita.js）：組頭を迎え、忠誠の移りと逐電を見る */
+  組下を整える(s);
+  for (const 文 of 組下の月の初め(s)) 記す(s, 文);
   f.体力 = 限(f.体力 + 月の体力の戻り, 0, 100);                  // 月をまたげば手傷は癒える（養生を選べば、上でさらに戻る）
   /* 陣借り：この月（月送りで起こる戦）に一度だけ、家の他の将の戦に加わる。次の月の初めまで */
   f.陣借り = 選んだ.has("陣借り") ? { 済: false } : null;
@@ -457,9 +466,11 @@ function 手勢の損と伸び(s, b, 働, 種, 勲功 = 0) {
    伸びは 統率の伸び.基、預かる隊が損を受けた（槍を合わせた）戦なら 統率の伸び.戦 を足す（鈍り・上限・種の倍は手勢と同じ） */
 function 預かる隊の伸び(s, b, 隊id, 種, 勲功 = 0) {
   const f = s.風雲;
-  const c = (b.corps || []).find((x) => x.id === 隊id);
-  if (!c) return;
-  const 損 = Object.values(c.loss || {}).reduce((a, v) => a + (Number(v) || 0), 0);
+  const 隊ら = 預かる隊ら(b, 隊id);
+  if (!隊ら.length) return;
+  const 組下の文 = 組下の戦の跡(s, b);              // 組頭の手柄と忠誠（hitori/kumishita.js）
+  if (組下の文) 記す(s, 組下の文);
+  const 損 = 隊ら.reduce((a, x) => a + Object.values(x.loss || {}).reduce((a2, v) => a2 + (Number(v) || 0), 0), 0);
   const 戦った = 損 > 0.5;
   const 前 = f.統率, 上げ = 統率に足す(f, 統率の伸びを量る(前, 戦った, 0, 伸びの倍を見る(種), 勲功));
   const 足しの文 = 勲功の足しを量る(前, 勲功) > 0 ? `。この戦の勲功${勲功}のぶんの上乗せを含む` : "";
@@ -546,20 +557,29 @@ export function 論功行賞を見る(s) {
      勝ち戦 … 預かる隊が損を受けたか組を破っていれば「槍を合わせた勝ち」
      城攻め … 城が落ちれば 落城、預かる隊が門を破っていれば さらに 門を破る。籠城で守り切れば 守り切る
    返すのは { 勲功, 文 } */
+/* 預かる隊と、そこから出した組下の組（物頭・侍大将。hitori/kumishita.js 組を出す）。合戦が終われば出した組は預かる隊へ戻す
+   （組をみな納める）ので、ふつうは預かる隊ひとつ */
+export const 預かる隊ら = (b, 隊id) => {
+  const 全 = (b && b.corps) || [], c = 全.find((x) => x.id === 隊id);
+  const 組ら = b && b.組下 && b.組下.親 === 隊id ? 全.filter((x) => x.組下の組 != null && x.parentId === 隊id) : [];
+  return [...(c ? [c] : []), ...組ら];
+};
 export function 預かる隊の勲功(b, 隊id, 添 = {}) {
-  const c = ((b && b.corps) || []).find((x) => x.id === 隊id);
+  const 隊ら = 預かる隊ら(b, 隊id), c = 隊ら[0];
   if (!c) return { 勲功: 0, 文: "" };
+  /* 預かる隊へ戻した組の隊が潰した敵の隊も、預かる隊の手柄（組の隊の id は 預かる隊の id#組N。hitori/kumishita.js） */
+  const ids = new Set([...隊ら.map((x) => x.id), ...(b.組下 && b.組下.親 === 隊id ? b.組下.組ら.map((m) => `${隊id}#組${m.k}`) : [])]);
   const W = 武将の勲功, 功 = b.武功 || {};
-  const 鍵ら = new Set((c.squads || []).map((q) => 組の鍵(q.src)).filter(Boolean));
+  const 鍵ら = new Set(隊ら.flatMap((x) => (x.squads || []).map((q) => 組の鍵(q.src))).filter(Boolean));
   const 組 = [...鍵ら].reduce((a, k) => a + (功[k] || 0), 0);
-  const 損 = Object.values(c.loss || {}).reduce((a, v) => a + (Number(v) || 0), 0);
-  const 潰 = Object.entries(b.隊を潰した || {}).filter(([, by]) => by === c.id)
+  const 損 = 隊ら.reduce((a, x) => a + Object.values(x.loss || {}).reduce((a2, v) => a2 + (Number(v) || 0), 0), 0);
+  const 潰 = Object.entries(b.隊を潰した || {}).filter(([, by]) => ids.has(by))
     .map(([id]) => (b.corps || []).find((x) => x.id === id)).filter(Boolean);
   const 総 = 潰.filter((e) => 総大将か(b, e)).length, 他 = 潰.length - 総;
   const 勝 = b.result === c.side, 槍 = 損 > 0.5 || 組 > 0;
   const 落ちた = 添.城攻め === "攻め" && (!!b.captured || 勝);
   const 守った = 添.城攻め === "守り" && 勝 && !b.captured;
-  const 破った = 落ちた && (b.門を破った || []).some((x) => x.隊 === c.id);
+  const 破った = 落ちた && (b.門を破った || []).some((x) => ids.has(x.隊));
   const 項 = [];
   if (組) 項.push([`敵の組を${組}つ破り`, 組 * W.組]);
   if (他) 項.push([`敵の隊を${他}つ潰し`, 他 * W.隊を潰す]);

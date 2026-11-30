@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { U } from "../core/util.js";
 import { 風雲の段, 段の番, 次の段, 月の行い一覧, 月の行いの数, 月の体力の戻り, 養生の戻り, 武将の段か, 主人公の禄高, 主人公の次の身分,
-  主人公の城, 城の政務, 城の政務を行う, 城の預けの月分, 名乗りを定める, 名乗りの限り, 主人公の齢, 城主の段か, 仕官の物語, 月の行いを見る } from "./fuun.js";
+  主人公の城, 城の政務, 城の政務を行う, 城の預けの月分, 名乗りを定める, 名乗りの限り, 主人公の齢, 城主の段か, 仕官の物語, 月の行いを見る, 記す } from "./fuun.js";
 import { 組織の図 } from "./Soshiki.jsx";
 import { 主人公の妻, 縁談に答える, 元服させる, 元服を待つ子 } from "./kazoku.js";
 import { 妻子の欄, 縁談の問い, 元服の問い } from "./Kazoku.jsx";
@@ -15,6 +15,8 @@ import { 名簿の形を見る, 手勢の名簿を整える, 雇えるか, 手�
   補充できるか, 補充する, みな補充する, 欠けの数, 欠けの和, 新参の値, 扶持の枠, 雇える範囲, 支度金, 長の呼び名, 内政の身分か,
   兵科の身分か, 兵科の並び, 兵科の名, 兵科の得物, 手勢の兵科, 得物の数, 兵科に要る数, 得物の値, 得物を買い足す, 兵科を替えられるか, 兵科を替える, 兵科替えの練れ } from "./tezei_meibo.js";
 import { 実効の統率 } from "./tezei.js";
+import { 組下の身分か, 組下を整える, 組の人数, 組頭の数, 目をかけられるか, 目をかける, 目をかける費え, 目をかける上げ, 推挙できるか, 推挙する, 推挙の手柄, 推挙の覚え,
+  組の兵科を替えられるか, 組の兵科を替える, 組下の得物の数, 組下の得物の値, 組下の得物を買い足す, 組下の得物の上, 逐電の境, 崩れの忠誠 } from "./kumishita.js";
 
 /* ==========================================================================
    風雲モードの屋敷の画面（五の三の骨組み）
@@ -99,6 +101,9 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
   const 整え要る = !!形 && !f.討死 && (!f.手勢 || f.手勢.身分 !== f.身分 || f.手勢.候補の月 !== 月の鍵);
   useEffect(() => { if (整え要る && on風雲を改める) on風雲を改める((ff, gg) => 手勢の名簿を整える(ff, gg.year, gg.month)); }, [整え要る, f.身分, 月の鍵]); // eslint-disable-line
   const 手 = 形 && f.手勢 && f.手勢.身分 === f.身分 ? f.手勢 : null;
+  /* 組下（物頭・侍大将。hitori/kumishita.js）：まだ組頭がいなければ迎える */
+  const 組下要る = 組下の身分か(f.身分) && !f.討死 && (!f.組下 || (f.組下.組頭ら || []).length < 組頭の数);
+  useEffect(() => { if (組下要る && on風雲を改める) on風雲を改める((ff, gg) => { 組下を整える(gg); }); }, [組下要る, f.身分]); // eslint-disable-line
   const 家中 = (g.monthEvents || []).slice(0, 8);
   /* 妻子（hitori/kazoku.js）：家老から上か、妻か子があれば欄を出す。縁談・元服の問いは、名乗りの問いのあとに出す */
   const 妻子を出す = !f.討死 && (城主の段か(f.身分) || !!主人公の妻(g) || (f.子ら || []).length > 0);
@@ -380,6 +385,52 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
     </div>
   );
 
+  /* 組下の欄（物頭・侍大将。遊ぶ人の答え：物頭の案は「いったんその提案内容で実装してみてください」。内二・戦二・内三） */
+  const 組下の欄 = 組下の身分か(f.身分) && f.組下 && !終わり && (
+    <div className="card" style={{ maxWidth: "none", maxHeight: "none", padding: 11 }}>
+      <div className="sec" style={{ marginTop: 0 }}>組下（組頭{f.組下.組頭ら.length}人・一組{組の人数[f.身分]}人）</div>
+      <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.7 }}>
+        家から預かった組頭。合戦では組は預かる隊の内にいて、盤の右の欄の「組を出す」で組を隊にすれば、組ごとに下知できる（委任に
+        戻せば預かる隊へ帰る）。出した組は組頭の忠誠で士気が上下し、忠誠が{崩れの忠誠}を下回る組は、預かる隊が押されると隊を離れて
+        崩れる。忠誠が{逐電の境}を下回れば逐電することがある。目をかけない月は忠誠が一下がる。
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+        {f.組下.組頭ら.map((x) => {
+          const 目訳 = 目をかけられるか(g, x.id), 推訳 = 推挙できるか(g, x.id);
+          return (
+            <div key={x.id} style={{ borderBottom: `1px solid ${U.line2}`, paddingBottom: 5 }}>
+              <div style={{ fontSize: 12.5 }}><span style={{ fontSize: 11, color: U.dim }}>組頭</span> <b>{x.名}</b>
+                <span style={{ fontSize: 11, color: U.dim, marginLeft: 6 }}>{兵科の名[x.兵科] || "槍"}の組</span></div>
+              <div className="num" style={{ fontSize: 11.5 }}>統率 <b>{x.統率}</b>・武勇 <b>{x.武勇}</b>・忠誠 <b style={{ color: x.忠誠 < 逐電の境 ? "#B0483C" : undefined }}>{x.忠誠}</b>・手柄 <b>{x.手柄}</b></div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
+                <button className="btn sm" disabled={!!目訳} title={目訳 || ""} onClick={() => on風雲を改める && on風雲を改める((ff, gg) => { 目をかける(gg, x.id); })}>
+                  目をかける（{目をかける費え}貫・忠誠+{目をかける上げ}）</button>
+                <button className="btn sm" disabled={!!推訳} title={推訳 || ""} onClick={() => on風雲を改める && on風雲を改める((ff, gg) => { 推挙する(gg, x.id, 記す); })}>
+                  推挙（手柄{推挙の手柄}から・覚え+{推挙の覚え}）</button>
+                {兵科の並び.map((k) => {
+                  const 訳 = 組の兵科を替えられるか(f, x.id, k);
+                  return <button key={k} className={`btn sm ${x.兵科 === k ? "on" : ""}`} disabled={!!訳 && x.兵科 !== k} title={訳 || `${兵科の名[k]}の組にする`}
+                    onClick={() => { if (!訳) on風雲を改める && on風雲を改める((ff) => { 組の兵科を替える(ff, x.id, k); }); }}>{兵科の名[k]}</button>;
+                })}
+              </div>
+              {目訳 && 目訳 !== "今月はもう目をかけた" && <div style={{ fontSize: 10.5, color: U.dim }}>{目訳}</div>}
+            </div>
+          );
+        })}
+      </div>
+      {["teppo", "kiba"].map((k) => {
+        const 得 = 兵科の得物[k], 有 = 組下の得物の数(f, k), 上 = 組下の得物の上(f), 値 = 組下の得物の値(g, k);
+        const 足りぬ = Math.max(0, 上 - 有), 買える = Math.min(足りぬ, Math.floor((f.金 || 0) / Math.max(1e-9, 値) + 1e-9));
+        return (
+          <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, fontSize: 11.5 }}>
+            <span style={{ flex: 1 }}>{得.名} <b className="num">{有}</b>／{上}{得.単位}<span style={{ color: U.dim }}>（一{得.単位} {値.toFixed(1)}貫。組の人数ぶんずつ組に割り当てる）</span></span>
+            {足りぬ > 0 && <button className="btn sm" disabled={!買える} onClick={() => on風雲を改める && on風雲を改める((ff, gg) => { 組下の得物を買い足す(gg, k); })}>
+              {買える ? `${買える}${得.単位}買い足す` : "金が足りない"}</button>}
+          </div>
+        );
+      })}
+    </div>
+  );
   const 行いの欄 = (
     <div className="card" style={{ maxWidth: "none", maxHeight: "none", padding: 11 }}>
       {予 && !終わり && (
@@ -480,6 +531,7 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {身の欄}
           {手勢の欄}
+          {組下の欄}
           {城の欄}
           {下準備の欄}
           {妻子を出す && <妻子の欄 g={g} />}

@@ -530,7 +530,7 @@ function 出城に当てる(b, alive) {
   const 出 = MAP.出城;
   const 守 = alive.filter((c) => c.side !== b.attacker && !c.routed && 出城の内か(MAP, c.x, c.y, 8));
   if (!守.length) return;
-  const 寄 = alive.filter((c) => c.side === b.attacker && !c.routed && !c.withdraw && !c.detach && delegated(b, c));
+  const 寄 = alive.filter((c) => c.side === b.attacker && !c.routed && !c.withdraw && !c.detach && delegated(b, c) && !c.上司に付く);
   if (!寄.length) return;
   const 要る = Math.max(1, Math.round(寄.length / 3));
   const 今 = 寄.filter((c) => c.出城攻め).length;
@@ -706,7 +706,7 @@ export function battleAI(b) {
          采配に任せるのは、全軍委任（あるいは委ねて結果を見る）と命じたときだけ。 */
       if (side === "P" && !b.委ねた) continue;
       if (!伏兵の策士(b, side)) { b.伏兵図[side] = "策士なし"; continue; }
-      const 候補 = alive.filter((c) => c.side === side && delegated(b, c)
+      const 候補 = alive.filter((c) => c.side === side && delegated(b, c) && !c.上司に付く
         && !c.detach && !c.routed && !c.withdraw && !c.ambush && !c.伏せ場 && !c.伏兵無用
         && !c.squads.some((q) => q.engaged));
       const 手勢 = alive.filter((c) => c.side === side && !c.detach);
@@ -755,7 +755,7 @@ export function battleAI(b) {
   const 分遣の限り = (side) => clamp(Math.round(alive.filter((o) => !o.detach && o.side === side).length / 5), 1, 4);
   for (const c of alive) {
     if (!delegated(b, c) || c.detach || c.routed || c.withdraw) continue;
-    if (c.守備隊 || c.不戦 || c.控え || c.縛り) continue;   // 動かぬ隊は兵を割かない
+    if (c.守備隊 || c.不戦 || c.控え || c.縛り || c.上司に付く) continue;   // 動かぬ隊は兵を割かない（預かる隊へ帰る組下の組も：hitori/kumishita.js）
     if (c.morale < 55 || corpsMen(c) < corpsMax(c) * 0.5) continue;
     if (b.t < 3) continue;                       // 布陣直後は様子を見る
     if (b.t < (c.分遣を検めた || 0) + 5) continue;
@@ -837,6 +837,9 @@ export function battleAI(b) {
     /* 動かぬと決めている隊には、采配も何も企てない。
        戦わぬ島津に「木立へ回って伏せよ」と命じては、動かぬと決めた意味がない。 */
     if (c.不戦 || c.控え || c.縛り) continue;
+    /* 主人公（物頭・侍大将）が預かる隊から出し、委任に戻した組下の組（hitori/kumishita.js 出した組を見る）は、預かる隊へ帰る
+       途中なので、采配は下知しない（采配の下知と、帰る歩みとが打ち消し合い、組が盤の上をさまよった） */
+    if (c.上司に付く) continue;
     /* 戦場を退いている隊（engine.js の「支えきれず、戦場を退いた」）には下知を出さない。下知（issueOrder）は
        撤退のほかを命じると退きの印を降ろすので、退いた後詰に接戦を命じ直すと、退いては戻り、戻っては
        また退いて、そのたびに「戦場を退いた」と報せが重なった */
@@ -888,7 +891,10 @@ export function battleAI(b) {
        片軍が三隊に満たないときは掛けない――二隊しかいない戦で大将が下がれば、
        残る一隊で戦うことになる。 */
     if (c.gen.lord && !MAP && !b.筋書き && !c.withdraw) {
-      const 味方 = alive.filter((o) => o.side === mySide && o !== c && !o.detach && !o.routed);
+      /* 預かる隊へ帰る組下の組（hitori/kumishita.js 出した組を見る）は戦列に数えない。数えると、大将は組のうしろに構え、組は
+         大将の隊へ帰ろうとするので、互いに待って寄せなかった（組をみな別の隊にして大将の隊について歩ませていたころ、千二百の
+         大将の隊から組を三つ分けると、九百の敵に寄せずに攻めあぐねた） */
+      const 味方 = alive.filter((o) => o.side === mySide && o !== c && !o.detach && !o.routed && !o.上司に付く);
       if (味方.length >= 2) {
         const 敵気 = foes.length ? foes.reduce((a, o) => a + o.morale, 0) / foes.length : 0;
         const 敵兵 = foes.reduce((a, o) => a + corpsMen(o), 0);
