@@ -178,7 +178,8 @@ export function 山賊の盤を組む(s, 務め = null, 任せ = null) {
   E.山賊 = true;   // 山賊の頭の首は大将首に数えない（hitori/fuun.js 首の値）
   const b = createBattle([P], [E], "P");
   b.mode = "field"; b.face = "S"; b.myFar = false;
-  b.notices = [{ t: 0, kind: "info", text: `${務め ? "務め" : "主命"}：${m.文}` }];
+  /* 始めの報せ（「務め：…」「主命：…」）は出さない（遊ぶ人の申し出：威力偵察の報せと同じく「いずれもなくしてください」）。
+     務めの中身は、屋敷の務めの予定と記に出ている */
   return b;
 }
 

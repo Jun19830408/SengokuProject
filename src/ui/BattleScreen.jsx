@@ -66,6 +66,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const 下欄Ref = useRef(null), 下欄の丈Ref = useRef(0), 指の始めRef = useRef(new Map());
   const [下欄の丈, set下欄の丈] = useState(0);
   const [説明を開く, set説明を開く] = useState(false);   // 一人の欄の操作の説明（下の 一人の欄）
+  /* 開戦を待っているか（下の 開戦する）。風雲の背中越しで始まる足軽から三百人長の合戦は、止めたまま方向キーの手引きと開戦の釦を出し、
+     開戦の釦を押すまで始めない（遊ぶ人の申し出：「開戦ボタンを作って、そのボタンが押されるまで表示、押したら消すかたちにしましょう」） */
+  const [開戦待ち, set開戦待ち] = useState(false);
+  const 開戦待ちRef = useRef(false);
   const [selAll, setSelAll] = useState(false);
   const [wide, setWide] = useState(false);
   const [faceMode, setFaceMode] = useState(false);
@@ -102,6 +106,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const 撮りの速さRef = useRef(null);                  // 撮る道具が盤の速さを決めているあいだ（window.__速さ）は、背中越しの速さに戻さない
   /* 風雲モードでは、預かる隊は上司の隊（ctx.一人.隊id）で、主人公の体力・武勇を盤へ持ち込む（hitori/fuun.js 風雲の一人） */
   const 一人の備え = ctx.一人 && ctx.一人.風雲 ? ctx.一人 : null;
+  /* 開戦の釦を押すまで待つ身か（上の 開戦待ち）：風雲の、背中越しで始まる足軽から三百人長の合戦（自ら率いる戦は盤から始まるので除く） */
+  const 開戦を待つ身か = !!(身分 === "足軽" && 一人の備え && !一人の備え.自ら);
   if (身分 && !一人Ref.current) {
     const 選 = 与平の組を選ぶ(bRef.current, (ctx.一人 && ctx.一人.隊id) || null);
     let 隊id = 選 ? 選.隊.id : null;
@@ -399,12 +405,13 @@ export function BattleScreen({ ctx, land, onEnd }) {
   /* 一人働きの合戦は、布陣を待たずに始まる。足軽も物頭も、布陣と合戦開始は総大将の役で、遊ぶ人には
      押せない（総大将は諸将の采配に任せる。隊ははじめ委任で戦う：battle/corps.js）。速さは微速から。
      物頭は預かる隊を選んだ形で始める（右の欄にその隊の下知が出る） */
-  const 合戦を始める = () => {
+  /* 鳴らす … 法螺貝を鳴らすか（開戦を待つ合戦は、開戦の釦で鳴らす。下の 開戦する） */
+  const 合戦を始める = (鳴らす = true) => {
     const b2 = bRef.current;
     if (b2.phase === "deploy") {
       /* 城攻め（風雲モードの城攻め・籠城）の朝の布陣も、総大将の役なので、合戦開始の釦と同じに据えて始める */
       if (b2.朝の布陣) { if (b2.attacker !== "P") 朝の受け持ちを決める(b2, MAP, "P"); b2.朝の布陣 = false; }
-      b2.phase = "fight"; setPhase("fight"); 効果を鳴らす("法螺貝");
+      b2.phase = "fight"; setPhase("fight"); if (鳴らす) 効果を鳴らす("法螺貝");
     }
     if (b2.phase === "fight") setSpeed(速さ縛り ? 背中の今の速さ() : 0.12);
     if (身分 === "物頭" && 一人Ref.current && 一人Ref.current.隊id) pickCorps(一人Ref.current.隊id);
@@ -417,8 +424,22 @@ export function BattleScreen({ ctx, land, onEnd }) {
       if (一人Ref.current.隊id) pickCorps(一人Ref.current.隊id);
       return;
     }
-    合戦を始める();
+    合戦を始める(!開戦を待つ身か);
   }, []);
+  /* 開戦の釦を押した（背中越しの手引きの釦か、盤の視点の一人の欄の釦）。手引きを消し、法螺貝を鳴らして、微速で合戦を始める */
+  const 開戦する = () => {
+    if (!開戦待ちRef.current) return;
+    開戦待ちRef.current = false; set開戦待ち(false);
+    if (bRef.current.phase !== "fight") return;
+    効果を鳴らす("法螺貝");
+    setSpeed(速さ縛り ? 背中の今の速さ() : 0.12);
+  };
+  /* 開戦の釦を押さずに、上の速さの釦（微速など）や委ねて結果を見るで合戦を進めたときも、開戦したことにする（手引きを消す） */
+  useEffect(() => {
+    if (!開戦待ちRef.current || !(speed > 0 || 委ね中)) return;
+    開戦待ちRef.current = false; set開戦待ち(false);
+    効果を鳴らす("法螺貝");
+  }, [speed, 委ね中]);
   /* 軍議を終える。持ち場か策が容れられれば、主人公は組下の隊を率いて出るので、預かる隊をその隊に替え、地の眺めも組下の隊へ
      移す（hitori/gungi.js 軍議を決める）。それから合戦を始める */
   const 軍議を終える = () => {
@@ -751,14 +772,21 @@ export function BattleScreen({ ctx, land, onEnd }) {
   /* 軍議（物頭・侍大将の風雲の野戦）を開いたときは、合戦が始まるのは軍議を終えてからなので、そこで降りる（上の 軍議を終える） */
   const 始めの降り = () => {
     /* 家老から上で自ら率いる戦（ctx.一人.自ら。総大将の下知で戦う）は、ふだんの合戦と同じく盤から始める */
-    if (!一人の備え || 一人の備え.自ら || !降りられるか()) return;
-    const 態 = 地の態を据える(); if (!態) return;
+    if (!一人の備え || 一人の備え.自ら || !降りられるか()) return false;
+    const 態 = 地の態を据える(); if (!態) return false;
     const cam = camRef.current, 所 = 与平の今(態);
     ({ x: cam.x, y: cam.y } = 真ん中に据える(所.x, 所.y)); cam.s = 寄りの限り();
     降りRef.current = { u: 1, 的: null, 盤: 盤の写し() };
     降りの段を合わせる();
+    return true;
   };
-  useEffect(() => { 始めの降り(); }, []); // eslint-disable-line
+  /* 背中越しで始まれば、足軽から三百人長は開戦の釦を押すまで止めて待つ（上の 開戦待ち）。降りられなければ、これまでどおり始める */
+  useEffect(() => {
+    const 降りた = 始めの降り();
+    if (!開戦を待つ身か) return;
+    if (降りた && bRef.current.phase === "fight") { 開戦待ちRef.current = true; set開戦待ち(true); setSpeed(0); }
+    else 効果を鳴らす("法螺貝");
+  }, []); // eslint-disable-line
   const zoomAt = (k, clientX, clientY) => {
     const cam = camRef.current;
     /* 降りている途中と地にいるあいだは、寄せれば降り、引けば昇る */
@@ -1352,6 +1380,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
      使える（一人視点の速さは、固定か委ねるか）。報せの一行は下知でないので、ふだんの欄と同じく出す */
   const 一人の欄 = (
     <div style={{ display: "flex", flexDirection: "column", gap: 7, width: "100%" }}>
+      {開戦待ち && <button className="btn dark" onClick={開戦する}>開戦</button>}
       <button className="btn" onClick={委ねる} disabled={委ね中}>{委ね中 ? "委ねている…" : "委ねて結果を見る"}</button>
       {/* 手勢を率いる身の説明は長いので、はじめの一文（身分でできないこと）だけを出し、操作の説明は押せば開く（遊ぶ人の申し出：
           「今は説明も長いし、隠せもしないので操作しづらいです」） */}
@@ -2458,7 +2487,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
             {降り段 && 背中Ref.current && (
               <div style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "calc(var(--sheet-h, 0px) + var(--tab-h, 0px))", zIndex: 4, transition: "bottom .25s ease" }}>
                 <SenakaFuda 態={背中Ref.current} b={bRef.current} 段={寄りで動ける ? "地" : 降り段} 止め={bRef.current.phase !== "fight" ? "段" : speed === 0 ? "停止" : ""}
-                  報せら={報せを左上に ? 今の報せ : null} on寄り={(k) => zoomAt(k)} onLeave={釦で昇る} />
+                  報せら={報せを左上に ? 今の報せ : null} 開戦待ち={開戦待ち} on開戦={開戦する} on寄り={(k) => zoomAt(k)} onLeave={釦で昇る} />
               </div>
             )}
             {wide && (
