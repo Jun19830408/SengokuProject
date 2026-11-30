@@ -12,6 +12,9 @@
      五、手勢を率いる身の説明は、はじめの一文だけを出し、操作の説明は押せば開く
      六、ふだんの合戦（総大将）は、欄を出して始める（布陣と下知の欄）
      七、横に持った画面は、これまでどおり盤の右に欄を並べる（下の欄は出さない）
+     八、報せ（「務め：…」など）は下の釦に重ねない（遊ぶ人の答え：重なる件は「直してください」）。盤では左下の視点の釦の右から
+         並べる。背中越しで突く・受けるなどの釦が出ているとき、縦に持った画面なら釦の上の右の半ば（左の半ばは方向キーの手引き）、
+         横に持った画面なら釦の左まで。字は切らずに折り返す
    を確かめる。
    ============================================================ */
 const path = require('path');
@@ -158,6 +161,36 @@ const 仕立てる = (種名) => {
   await 指('pointerdown', 9, 200, 300, 画布()); await 指('pointermove', 9, 260, 300, 画布()); await 指('pointerup', 9, 200, 300, 画布()); await flush();
   確('横に持った画面では、盤をなぞっても右の欄はしまわない', !!document.querySelector('.bpanel'));
   await act(async () => { root.unmount(); }); await flush();
+
+  console.log('\n── 八　報せは下の釦に重ねない');
+  {
+    const 報せの場 = () => { const n = [...document.querySelectorAll('.mn')].find((x) => x.textContent === '務め：試しの報せ。山の山賊を討て'); return n ? n.parentElement : null; };
+    const b8 = 仕立てる('shitaran8');
+    b8.notices = [{ t: 0, kind: 'info', text: '務め：試しの報せ。山の山賊を討て' }];
+    const ctx8 = { b: b8, pName: '織田家', eName: '今川家', pColor: '#2F5D8C', eColor: '#B0483C', place: '桶狭間', mode: 'field', 一人: { 身分: '足軽' } };
+    root = await 描く(ctx8, false);
+    const 視点の釦 = [...document.querySelectorAll('.mbtn')].find((x) => /背中の視点/.test(x.textContent));
+    let 場 = 報せの場();
+    確('盤では、報せを左下の視点の釦（人）の右から並べる', !!視点の釦 && !!場 && /74px/.test(場.style.left) && /16px/.test(場.style.bottom) && 場.style.right === '4%', 場 && `${場.style.left}／${場.style.bottom}`);
+    確('報せの字は切らずに折り返す（一行に切り詰めない）', !!場 && 場.firstChild.style.whiteSpace !== 'nowrap' && 場.firstChild.style.textOverflow !== 'ellipsis');
+    await act(async () => { window.__降り(1); }); await flush();
+    場 = 報せの場();
+    確('背中越し（縦）では、突く・受ける・駆けるの釦の上の、右の半ばに置く', !!場 && 場.style.left === '46%' && /218px/.test(場.style.bottom), 場 && `${場.style.left}／${場.style.bottom}`);
+    await act(async () => { root.unmount(); }); await flush();
+    const b9 = 仕立てる('shitaran9');
+    b9.notices = [{ t: 0, kind: 'info', text: '務め：試しの報せ。山の山賊を討て' }];
+    root = await 描く({ ...ctx8, b: b9 }, true);
+    await act(async () => { window.__降り(1); }); await flush();
+    場 = 報せの場();
+    確('背中越し（横）では、下に置いたまま、左の視点の釦の右から右の釦の左まで', !!場 && /74px/.test(場.style.left) && /212px/.test(場.style.right) && /16px/.test(場.style.bottom), 場 && `${場.style.left}／${場.style.right}`);
+    await act(async () => { root.unmount(); }); await flush();
+    const b10 = 仕立てる('shitaran10');
+    b10.notices = [{ t: 0, kind: 'info', text: '務め：試しの報せ。山の山賊を討て' }];
+    root = await 描く({ ...ctx8, b: b10, 一人: null }, false);
+    場 = 報せの場();
+    確('ふだんの合戦（視点の釦が無い）は、これまでどおり盤の幅に置く', !!場 && 場.style.left === '4%' && 場.style.right === '4%', 場 && `${場.style.left}／${場.style.right}`);
+    await act(async () => { root.unmount(); }); await flush();
+  }
 
   console.log('');
   const 本の咎 = errs.filter((e) => !/not wrapped in act|Warning/.test(e));

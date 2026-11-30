@@ -2350,20 +2350,43 @@ export function BattleScreen({ ctx, land, onEnd }) {
                 </button>
               </div>
             )}
-            {(b.notices || []).filter((n) => b.t - n.t < 6).slice(-3).map((n, i) => (
-              <div key={`${n.t}-${i}`} className="mn"
-                /* 報せは盤の下に出す。上に出していたころは、縦に持った携帯で
-                   左上の道具立て（拡大・縮小・全体・収納・広く）と重なって、
-                   釦が読めなくなっていた。下は空いている。 */
-                style={{ position: "absolute", left: "50%", transform: "translateX(-50%)",
-                  /* 縦に持った画面では、下の欄とつまみの上へ持ち上げる（上の 下の欄） */
-                  bottom: `calc(${16 + i * 34}px + var(--sheet-h, 0px) + var(--tab-h, 0px))`, padding: "7px 16px", borderRadius: 8, fontSize: 15,
-                  maxWidth: "92%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                  background: n.kind === "bad" ? "rgba(176,72,60,0.93)" : n.kind === "good" ? "rgba(62,122,58,0.93)" : "rgba(40,40,36,0.9)",
-                  color: "#fff", boxShadow: "0 2px 8px rgba(0,0,0,0.25)", pointerEvents: "none", zIndex: 5 }}>
-                {n.text}
-              </div>
-            ))}
+            {(() => {
+              const 報せら = (b.notices || []).filter((n) => b.t - n.t < 6).slice(-3);
+              if (!報せら.length) return null;
+              /* 報せは盤の下に出す。上に出していたころは、縦に持った携帯で
+                 左上の道具立て（拡大・縮小・全体・収納・広く）と重なって、
+                 釦が読めなくなっていた。下は空いている。
+                 縦に持った画面では、下の欄とつまみの上へ持ち上げる（上の 下の欄）。
+                 下の釦とは重ねない（遊ぶ人の答え：「務め：…」の報せが「人」の釦と重なる件は「直してください」）。
+                   ・左下の視点の釦（人・盤。下の 視点の釦）が出ていれば、報せはその右から並べる
+                   ・背中越しで突く・受ける・駆ける・一騎駆けの釦（hitori/SenakaFuda.jsx。右下の、下から二百あまりまで）が
+                     出ているとき（足軽から三百人長）は、横に持った画面なら釦の左までに収め、縦に持った画面（幅が足りない）
+                     なら釦の上へ持ち上げて、右の半ばに置く（左の半ばには、与平が動き出すまで方向キーの手引き（.snk-hint。
+                     左六分から四割四分）が出ているので、真ん中に置くと手引きの字に重なった）
+                 字が釦のあいだに収まらなければ、切らずに折り返す（もとは一行に切り詰めて「…」で終わり、務めの文が読めなかった）。
+                 重ねる段は、折り返した高さに合わせて積む */
+              const 視点の釦が出る = !!(身分 && (bRef.current.phase === "fight" || 降り段));
+              const 丸釦が出る = !!(降り段 && 身分 === "足軽");
+              /* 視点の釦の幅は五十四（指で触れる画面では六十六。ui/css.js .mbtn）。広いほうに八の間を足す */
+              const 釦の右 = "calc(max(12px, env(safe-area-inset-left)) + 74px)";
+              const 上げる = 丸釦が出る && !land;
+              return (
+                <div style={{ position: "absolute", zIndex: 5, pointerEvents: "none", display: "flex", flexDirection: "column-reverse", alignItems: "center", gap: 6,
+                  left: 上げる ? "46%" : 視点の釦が出る ? 釦の右 : "4%",
+                  right: 丸釦が出る && !上げる ? "calc(max(12px, env(safe-area-inset-right)) + 212px)" : "4%",
+                  bottom: 上げる ? "calc(max(10px, env(safe-area-inset-bottom)) + 218px + var(--sheet-h, 0px) + var(--tab-h, 0px))"
+                    : "calc(16px + var(--sheet-h, 0px) + var(--tab-h, 0px))" }}>
+                  {報せら.map((n, i) => (
+                    <div key={`${n.t}-${i}`} className="mn"
+                      style={{ padding: "7px 16px", borderRadius: 8, fontSize: 15, lineHeight: 1.45, maxWidth: "100%", textAlign: "center",
+                        background: n.kind === "bad" ? "rgba(176,72,60,0.93)" : n.kind === "good" ? "rgba(62,122,58,0.93)" : "rgba(40,40,36,0.9)",
+                        color: "#fff", boxShadow: "0 2px 8px rgba(0,0,0,0.25)" }}>
+                      {n.text}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
             {/* しまったときの要約。盤の上に浮かせるので、盤は狭まらない。
                 縦に持った携帯では幅が足りぬので、字も間合いも詰める。 */}
             {wide && (
