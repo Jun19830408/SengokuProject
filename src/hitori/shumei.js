@@ -352,14 +352,20 @@ export function 偵察の的を選ぶ(s) {
    しましょう」）。上司の手勢の六割が三百に満たなければ三百人で出る（四百五十まで）。
    百人長から上は、遊ぶ人の申し出（「威力偵察は50人長と同じですが、自分の持ち場となる部隊が大きくなります」）のとおり、与平の
    手勢（百人長は百人・三百人長は三百人）が持ち場になる。手勢が偵察の兵のほとんどを占めないように、偵察の兵は少なくとも
-   手勢の数に 偵察の上司の兵 を足した数とする（三百人長なら四百五十人。四百五十を超えれば、その数まで） */
+   手勢の数に 偵察の上司の兵 を足した数とする（四百五十を超えれば、その数まで）。
+   三百人長は、遊ぶ人の申し出（「300人長からは威力偵察も単独で行うように上司から指示されるのがいいですね」）により、上司の兵を
+   足さず、手勢（三百人）だけで出る（山賊退治の単独と同じ形。主命の組は手勢の人数ちょうどの槍の組で、盤で手勢を組めばみな
+   手勢に分かれ、上司の兵は立たない：hitori/tezei.js 手勢を組む） */
 export const 大きな偵察の数 = 300, 偵察の上司の兵 = 150;
 export const 大きな偵察か = (f) => !!f && 段の番(f.身分) >= 段の番("五十人長");
+export const 単独の偵察か = (f) => !!f && 段の番(f.身分) >= 段の番("三百人長") && !!名簿の形を見る(f.身分);
 export function 偵察の盤を組む(s, 的, 乱 = Math.random) {
-  const 上 = 的.上, 敵家 = s.factions[的.家] || {}, 家 = s.factions[s.player] || {};
+  const 上 = 的.上, 敵家 = s.factions[的.家] || {}, 家 = s.factions[s.player] || {}, f = s.風雲;
   const 六割 = Math.round((上.retinue || 300) * 0.6);
-  const 手勢 = 大きな偵察か(s.風雲) ? Math.max(0, (風雲の一人(s) || {}).手勢 || 0) : 0;
-  const 我の数 = 大きな偵察か(s.風雲) ? 限(Math.max(大きな偵察の数, 六割, 手勢 + 偵察の上司の兵), 大きな偵察の数, Math.max(450, 手勢 + 偵察の上司の兵))
+  const 手勢 = 大きな偵察か(f) ? Math.max(0, (風雲の一人(s) || {}).手勢 || 0) : 0;
+  const 単独 = 単独の偵察か(f) && 手勢 > 0;
+  const 我の数 = 単独 ? 手勢
+    : 大きな偵察か(f) ? 限(Math.max(大きな偵察の数, 六割, 手勢 + 偵察の上司の兵), 大きな偵察の数, Math.max(450, 手勢 + 偵察の上司の兵))
     : 限(六割, 150, 450);
   const 敵の数 = 限(Math.round(我の数 * (0.8 + 乱() * 0.4)), 100, Math.max(100, Math.round(的.兵 * 0.35)));
   setBattleMap(null);
@@ -367,8 +373,8 @@ export function 偵察の盤を組む(s, 的, 乱 = Math.random) {
   setFieldKind("街道");
   layoutField(我の数 + 敵の数, 2, null);
   const W = FIELD.w, Hh = FIELD.h;
-  const 我将 = { id: 偵察の組, name: `${上.name}の手勢`, lead: 上.lead, valor: 上.valor, wit: 上.wit, gov: 上.gov,
-    retinue: 我の数, retTrain: 64, rost: 名簿(我の数, ["yari", "yari", "yumi"], "ts") };
+  const 我将 = { id: 偵察の組, name: 単独 ? `${f.名}の手勢` : `${上.name}の手勢`, lead: 上.lead, valor: 上.valor, wit: 上.wit, gov: 上.gov,
+    retinue: 我の数, retTrain: 64, rost: 名簿(我の数, 単独 ? ["yari"] : ["yari", "yari", "yumi"], "ts") };
   const 敵将 = { id: 偵察の敵, name: `${敵家.name || ""}の物見`, lead: 52, valor: 56, wit: 48, gov: 40,
     retinue: 敵の数, retTrain: 58, rost: 名簿(敵の数, ["yari", "yumi", "yari"], "mm") };
   const P = makeCorps("P", 我将, 我の数, 0, 64, 60, W * 0.5, Hh * 0.7, -Math.PI / 2, 家.color || "#2F5D8C");
@@ -377,8 +383,8 @@ export function 偵察の盤を組む(s, 的, 乱 = Math.random) {
   E.物見 = true;
   const b = createBattle([P], [E], "P");
   b.mode = "field"; b.face = "S"; b.myFar = false;
-  b.偵察 = { 城: 的.城.id, 家: 的.家, 我の数, 敵の数 };
-  b.notices = [{ t: 0, kind: "info", text: `威力偵察：${的.城.name}（${敵家.name || ""}）の兵と小競り合い` }];
+  b.偵察 = { 城: 的.城.id, 家: 的.家, 我の数, 敵の数, 単独 };
+  b.notices = [{ t: 0, kind: "info", text: `威力偵察：${的.城.name}（${敵家.name || ""}）の兵と小競り合い${単独 ? "（上司の命で、手勢だけで出る）" : ""}` }];
   return b;
 }
 /* 城の兵を減らす（地の兵から。足りなければ城にいる将の手勢から） */

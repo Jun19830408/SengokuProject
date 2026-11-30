@@ -8,7 +8,7 @@ import { 妻子の欄, 縁談の問い, 元服の問い } from "./Kazoku.jsx";
 import { 家の城主ら, 誼を通じる, 城主を調略する, 下剋上の構え, 独立の構え, 当主の城, 誼の費え, 調略の費え, 調略の見込み } from "./daimyo.js";
 import { 姓 } from "../core/util.js";
 import { 主命の重さ, 働きかけの見込み, 予定を見る, 月番を年月に, 山賊の月か, 偵察の月か, 偵察の的を選ぶ, 今の月番,
-  山賊退治を任せるか, 任せる隊, 任せた隊の名, 任せた報せを見る } from "./shumei.js";
+  山賊退治を任せるか, 任せる隊, 任せた隊の名, 任せた報せを見る, 単独の偵察か } from "./shumei.js";
 import { TOWNS } from "../data/castles.js";
 import { 住まいの絵 } from "./sumai_e.jsx";
 import { 名簿の形を見る, 手勢の名簿を整える, 雇えるか, 手勢を雇う, 暇を出す, 今の統率, 名簿の扶持, 手勢の統率を量る,
@@ -352,7 +352,7 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
     <div className="card" style={{ maxWidth: "none", maxHeight: "none", padding: 11 }}>
       {予 && !終わり && (
         <div style={{ border: `1px solid ${U.line2}`, borderRadius: 8, padding: "9px 11px", marginBottom: 12 }}>
-          <div style={{ fontSize: 11, color: U.dim, letterSpacing: ".12em" }}>務めの予定（{任せる ? "山賊退治は手勢の隊を行かせる" : "上司の手の者として出る"}）</div>
+          <div style={{ fontSize: 11, color: U.dim, letterSpacing: ".12em" }}>務めの予定（{任せる ? `山賊退治は手勢の隊を行かせる${単独の偵察か(f) ? "・威力偵察は手勢だけで出る" : ""}` : "上司の手の者として出る"}）</div>
           <div style={{ fontSize: 12.5, lineHeight: 1.85, marginTop: 4 }}>
             山賊退治（三か月ごと）：<b className="num">{山賊の今 ? "今月" : 年月の文(予.山賊)}</b>
             <br />威力偵察（半年ごと）：<b className="num">{偵察の今 ? "今月" : 年月の文(予.偵察)}</b>
