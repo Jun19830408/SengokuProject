@@ -4,14 +4,17 @@ import { 組織の木, 身の上を見る } from "./soshiki.js";
 
 /* ==========================================================================
    風雲：大名家の組織の図（地図の左の「組織」と、屋敷の画面の「家中の組織」から開く。木の組み方は hitori/soshiki.js）
-     大名・旗頭・国主・城主は家の者をみな並べ、自分の城の城主の下に自分の筋（上司の武将・物頭から五人長までの上役・自分）を
-     出す。自分の下には手勢（足軽なら同じ組の足軽を自分と並べて）を出す。大名から自分までの筋は太字、自分の行は色を付ける
+     大名・旗頭・国主・城主は家の者をみな並べ、それぞれの下にその城の家臣（後見・宿老・家老）を出す。自分の住む城では、城の
+     家臣に代えて自分の筋（上司より上の身分の者・上司・物頭から五人長までの上役・自分）を出す。自分の下には手勢（足軽なら同じ
+     組の足軽を自分と並べて）を出す。大名から自分までの筋は太字、自分の行は色を付ける。字下げは身分ごとにそろえる（節の 段。
+     一段は 一段の幅。親と子のあいだに飛ばした身分があれば、そのぶん子を下げる）
    身の上の図（地図の左の「身の上」から開く。中身は hitori/soshiki.js 身の上を見る）：自分の能力と自隊の様子を一つの窓に
    ========================================================================== */
 
-function 節の行({ n, 深さ, 自分の行 }) {
+const 一段の幅 = 15;                         // 字下げ一段（子の枠の marginLeft 7・borderLeft 1・paddingLeft 7）
+function 節の行({ n, 深さ, 下げ = 0, 自分の行 }) {
   return (
-    <div>
+    <div style={下げ > 0 ? { paddingLeft: 下げ * 一段の幅 } : undefined}>
       <div ref={n.自分 ? 自分の行 : null} style={{
         display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "0 6px", padding: "3px 6px", borderRadius: 5,
         background: n.自分 ? "rgba(164,70,46,.14)" : "transparent",
@@ -24,7 +27,7 @@ function 節の行({ n, 深さ, 自分の行 }) {
       </div>
       {n.子.length > 0 && (
         <div style={{ marginLeft: 7, paddingLeft: 7, borderLeft: `1px solid ${n.筋 ? "#A4462E" : U.line2}` }}>
-          {n.子.map((k, i) => <節の行 key={i} n={k} 深さ={深さ + 1} 自分の行={自分の行} />)}
+          {n.子.map((k, i) => <節の行 key={i} n={k} 深さ={深さ + 1} 下げ={Math.max(0, (k.段 ?? n.段 + 1) - (n.段 ?? 0) - 1)} 自分の行={自分の行} />)}
         </div>
       )}
     </div>
@@ -49,8 +52,8 @@ export function 組織の図({ g, on閉じる }) {
         <div style={{ fontSize: 12, color: U.dim, letterSpacing: ".3em", textAlign: "center" }}>家中の組織</div>
         <div className="mn" style={{ fontSize: 20, margin: "6px 0 4px", textAlign: "center" }}>{家.name}</div>
         <div style={{ fontSize: 11, color: U.dim, lineHeight: 1.7 }}>
-          大名の下に旗頭・国主・城主をみな並べ（旗頭・国主の寄騎はその下）、自分の住む城の城主の下に自分の筋を出す。
-          物頭から五人長までの上役と同じ組の者は、武将の帳に載らない家中の者。
+          {"大名・旗頭・国主・城主の下に、まずその城の宿老・家老（自分の住む城なら上司たちと自分）を出す。"
+            + "字下げは身分ごとにそろえ、いない身分は飛ばす。物頭から五人長までの上役と同じ組の者は、武将の帳に載らない家中の者。"}
         </div>
         <div ref={枠} style={{ maxHeight: "58vh", overflowY: "auto", marginTop: 8, border: `1px solid ${U.line2}`, borderRadius: 8, padding: "6px 4px" }}>
           <節の行 n={木} 深さ={0} 自分の行={自分の行} />
