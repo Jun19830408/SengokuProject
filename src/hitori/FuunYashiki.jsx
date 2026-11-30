@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { U } from "../core/util.js";
-import { 風雲の段, 段の番, 次の段, 月の行い一覧, 月の行いの数, 月の体力の戻り, 養生の戻り, 武将の段か, 主人公の禄高, 主人公の次の身分,
+import { 風雲の段, 段の番, 次の段, 取り立ての要件を見る, 月の行い一覧, 月の行いの数, 月の体力の戻り, 養生の戻り, 武将の段か, 主人公の禄高, 主人公の次の身分,
   主人公の城, 城の政務, 城の政務を行う, 城の預けの月分, 名乗りを定める, 名乗りの限り, 主人公の齢, 城主の段か, 仕官の物語, 月の行いを見る, 記す } from "./fuun.js";
 import { 組織の図 } from "./Soshiki.jsx";
 import { 主人公の妻, 縁談に答える, 元服させる, 元服を待つ子 } from "./kazoku.js";
@@ -54,6 +54,8 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
   const 上の居所 = 上 ? (上.at ? (g.castles.find((c) => c.id === 上.at) || {}).name || "" : "出陣中") : "";
   const 今の段 = 風雲の段[段の番(f.身分)] || 風雲の段[0];
   const 次 = 次の段(f.身分);
+  /* 次の身分の能力の要件（hitori/fuun.js 取り立ての要件。百人長から物頭）。足りないものを赤で出す */
+  const 要件 = 次 && 次.要 != null ? 取り立ての要件を見る(f, 次.名) : [];
   /* 物頭から上：禄高・次の身分・まだ賞されていない勲功（hitori/fuun.js 武将の段） */
   const 武将 = 武将の段か(f.身分) && f.知行 != null;
   const 禄 = 武将 ? 主人公の禄高(g) : 0, 禄の次 = 武将 ? 主人公の次の身分(g) : null;
@@ -146,6 +148,19 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
           勲功 <b className="num">{f.勲功}</b>
           <span style={{ color: U.dim }}>{次 && 次.要 != null ? `（${次.名}まで ${Math.max(0, 次.要 - f.勲功)}）` : ""}</span>
           {棒(次 && 次.要 != null ? f.勲功 - 今の段.要 : 1, 次 && 次.要 != null ? 次.要 - 今の段.要 : 1, "#A4462E")}
+          {要件.length > 0 && (
+            <div className="youken" style={{ fontSize: 11.5, marginTop: 4, lineHeight: 1.7 }}>
+              <span style={{ color: U.dim }}>{次.名}の要件：</span>
+              {要件.map((x, i) => (
+                <span key={i} style={{ color: x.足りる ? "#3E7A3A" : "#B0483C", marginRight: 8, whiteSpace: "nowrap" }}>
+                  {x.足りる ? "○" : "×"}{x.名}{x.要}<span className="num">（いま{x.添 || x.今}）</span>
+                </span>
+              ))}
+              {f.勲功 >= 次.要 && 要件.some((x) => !x.足りる) && (
+                <div style={{ color: "#B0483C" }}>勲功は届いている。要件がそろえば、月の初めに取り立てられる</div>
+              )}
+            </div>
+          )}
         </div>
       )}
       <div className="g2" style={{ marginTop: 8, gap: 10 }}>

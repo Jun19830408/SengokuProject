@@ -24,11 +24,20 @@ const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
 const { createRoot, act, React, initState } = H;
 const 咎 = [];
 const 確 = (名, 可, 添 = '') => { console.log(`  ${可 ? '○' : '★'} ${名}${添 ? '　' + 添 : ''}`); if (!可) 咎.push(名); };
+/* 物頭の能力の要件（hitori/fuun.js 取り立ての要件：合戦での統率・武勇・知略か政務が八十）をそろえて取り立て、能力と手勢は元に戻す
+   （この試しで見たいのは物頭からの事なので） */
+const 要件をそろえて取り立てる = (s) => {
+  const f = s.風雲, 元 = { 統率: f.統率, 武勇: f.武勇, 知略: f.知略, 政務: f.政務, 手勢: f.手勢 };
+  Object.assign(f, { 統率: 90, 武勇: 90, 知略: 90, 手勢: null });
+  H.取り立てを見る(s);
+  Object.assign(f, 元);
+  return s;
+};
 let 種 = 0x7B21;
 Math.random = () => { 種 |= 0; 種 = (種 + 0x6D2B79F5) | 0; let t = Math.imul(種 ^ (種 >>> 15), 1 | 種); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const 新しい風雲 = (身分 = '三百人長', 勲功 = 200) => { const s = initState('oda'); H.風雲を始める(s); s.風雲.身分 = 身分; s.風雲.勲功 = 勲功; return s; };
 /* 物頭にしたばかりの風雲 */
-const 物頭の風雲 = () => { const s = 新しい風雲('三百人長', 270); H.取り立てを見る(s); return s; };
+const 物頭の風雲 = () => { const s = 新しい風雲('三百人長', 270); 要件をそろえて取り立てる(s); return s; };
 
 (async () => {
   console.log('── 一　物頭に取り立てられれば知行を賜り、上司は住む城の城主になる');

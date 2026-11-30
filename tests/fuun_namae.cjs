@@ -23,6 +23,15 @@ const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
 const { createRoot, act, React, initState } = H;
 const 咎 = [];
 const 確 = (名, 可, 添 = '') => { console.log(`  ${可 ? '○' : '★'} ${名}${添 ? '　' + 添 : ''}`); if (!可) 咎.push(名); };
+/* 物頭の能力の要件（hitori/fuun.js 取り立ての要件：合戦での統率・武勇・知略か政務が八十）をそろえて取り立て、能力と手勢は元に戻す
+   （この試しで見たいのは物頭からの事なので） */
+const 要件をそろえて取り立てる = (s) => {
+  const f = s.風雲, 元 = { 統率: f.統率, 武勇: f.武勇, 知略: f.知略, 政務: f.政務, 手勢: f.手勢 };
+  Object.assign(f, { 統率: 90, 武勇: 90, 知略: 90, 手勢: null });
+  H.取り立てを見る(s);
+  Object.assign(f, 元);
+  return s;
+};
 let 種 = 0x2B17;
 Math.random = () => { 種 |= 0; 種 = (種 + 0x6D2B79F5) | 0; let t = Math.imul(種 ^ (種 >>> 15), 1 | 種); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const 物頭の手前 = (名 = '与平') => { const s = initState('oda'); H.風雲を始める(s, 名); s.風雲.身分 = '三百人長'; s.風雲.勲功 = 270; return s; };
@@ -41,7 +50,7 @@ const 物頭の手前 = (名 = '与平') => { const s = initState('oda'); H.風�
   console.log('\n── 二　物頭に取り立てられれば、名乗りを待つ（自動の候補は偏諱を添えて四つ）');
   {
     const s = 物頭の手前(), f = s.風雲;
-    H.取り立てを見る(s);
+    要件をそろえて取り立てる(s);
     const 当主 = s.generals.find((x) => x.faction === s.player && x.lord);
     const 待 = f.名乗りを待つ;
     確('物頭に取り立てられた', f.身分 === '物頭');
@@ -53,7 +62,7 @@ const 物頭の手前 = (名 = '与平') => { const s = initState('oda'); H.風�
 
   console.log('\n── 三　自分で決める');
   {
-    const s = 物頭の手前(); H.取り立てを見る(s); const f = s.風雲;
+    const s = 物頭の手前(); 要件をそろえて取り立てる(s); const f = s.風雲;
     確('姓が無ければ定められない', !H.名乗りを定める(s, '', '藤吉郎').ok && f.名 === '与平');
     確(`それぞれ${H.名乗りの限り}字を超えれば定められない`, !H.名乗りを定める(s, '木下木下木', '藤吉郎').ok && f.名 === '与平');
     const r = H.名乗りを定める(s, ' 木下 ', '藤吉郎');
@@ -63,7 +72,7 @@ const 物頭の手前 = (名 = '与平') => { const s = initState('oda'); H.風�
 
   console.log('\n── 四　自動で決める（候補から選ぶ）');
   {
-    const s = 物頭の手前('孫六'); H.取り立てを見る(s); const f = s.風雲;
+    const s = 物頭の手前('孫六'); 要件をそろえて取り立てる(s); const f = s.風雲;
     const x = f.名乗りを待つ.候補[2];
     確('候補の名乗りに定める', H.名乗りを定める(s, x.姓, x.名).ok && f.名 === x.姓 + x.名 && f.通称 === '孫六', f.名);
     確('一度定めれば、もう名乗りを待たない（物頭の支度をし直しても）', (H.名乗りの支度(s), !s.風雲.名乗りを待つ));
@@ -74,7 +83,7 @@ const 物頭の手前 = (名 = '与平') => { const s = initState('oda'); H.風�
     const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 6)); }); };
     const 押す = async (字) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 字 || x.textContent.includes(字)); if (b) await act(async () => { b.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); }); return !!b; };
     const 入れる = async (el, v) => { const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set; await act(async () => { set.call(el, v); el.dispatchEvent(new dom.window.Event('input', { bubbles: true })); }); };
-    let s = 物頭の手前(); H.取り立てを見る(s); s.風雲.知らせ = [];
+    let s = 物頭の手前(); 要件をそろえて取り立てる(s); s.風雲.知らせ = [];
     let 改 = null;
     const root = createRoot(document.getElementById('r'));
     const 描く = async () => { await act(async () => { root.render(React.createElement(H.FuunYashiki, { g: s, land: true, onTitle: () => {}, on月送り: () => {}, on知らせを閉じる: () => {},
@@ -96,7 +105,7 @@ const 物頭の手前 = (名 = '与平') => { const s = initState('oda'); H.風�
 
   console.log('\n── 六　家老になって武将の帳に入れば、帳の名も名乗りになる');
   {
-    const s = 物頭の手前(); H.取り立てを見る(s); H.名乗りを定める(s, '木下', '藤吉郎');
+    const s = 物頭の手前(); 要件をそろえて取り立てる(s); H.名乗りを定める(s, '木下', '藤吉郎');
     const f = s.風雲, 境 = H.身分の境(s, H.主人公の仮の武将(s));
     f.知行 = 境.侍大将; H.禄高の身分を見る(s); f.知行 = 境.家老; H.禄高の身分を見る(s);
     const g = H.主人公の武将(s);

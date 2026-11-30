@@ -96,7 +96,16 @@ export function 身の上の図({ g, on閉じる }) {
                 <span className="k">勲功</span><span className="v num">{我.勲功}（まだ賞されていない {我.禄.未賞}）</span>
               </>
             ) : (
-              <><span className="k">勲功</span><span className="v num">{我.勲功}{我.次 ? `（${我.次.名}まで あと${我.次.あと}）` : ""}</span></>
+              <>
+                <span className="k">勲功</span><span className="v num">{我.勲功}{我.次 ? `（${我.次.名}まで あと${我.次.あと}）` : ""}</span>
+                {/* 次の身分の能力の要件（hitori/fuun.js 取り立ての要件。百人長から物頭） */}
+                {我.次 && 我.次.要件 && 我.次.要件.length > 0 && <>
+                  <span className="k">{我.次.名}の要件</span>
+                  <span className="v num">{我.次.要件.map((x, i) => (
+                    <span key={i} style={{ color: x.足りる ? "#3E7A3A" : "#B0483C", marginRight: 8, whiteSpace: "nowrap" }}>{x.足りる ? "○" : "×"}{x.名}{x.要}（いま{x.添 || x.今}）</span>
+                  ))}</span>
+                </>}
+              </>
             )}
             <span className="k">能力</span><span className="v num">武勇 {我.武勇}・統率 {我.統率}・知略 {我.知略}・政務 {我.政務}</span>
             <span className="k">金</span><span className="v num">{我.金} 貫</span>
