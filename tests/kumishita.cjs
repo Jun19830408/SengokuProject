@@ -288,6 +288,10 @@ const 回す = (b, 秒, dt = 0.25, 止め = null) => { const 終 = b.t + 秒; wh
     const ctx = { b, pName: '織田家', eName: '今川家', pColor: '#2F5D8C', eColor: '#B0483C', place: '那古野', mode: 'field', 一人 };
     const root = createRoot(document.getElementById('r'));
     await act(async () => { root.render(React.createElement(H.BattleScreen, { ctx, land: true, onEnd: () => {} })); }); await flush();
+    /* 風雲の野戦では、合戦の前に軍議の札が出る（hitori/gungi.js。試しは tests/gungi.cjs）。上司に任せて閉じる */
+    const 議 = [...document.querySelectorAll('.modal button')].find((x) => x.textContent === '軍議を終えて合戦へ');
+    確('合戦の前に軍議の札が出る（上司に任せて閉じれば、組は預かる隊の内のまま）', !!議);
+    if (議) await 押(議);
     const 名ら = s.風雲.組下.組頭ら.map((x) => x.名);
     確('物頭の合戦の右の欄に「組を出す」と、預かる隊・組ごとの釦が出る（組は隊の内）', /組を出す（組ごとに下知する）/.test(欄()) && !!釦(/^預かる隊/) && 名ら.every((n) => !!釦(new RegExp(`^${n}の組150人・隊の内`))), 欄().slice(0, 160));
     確('はじめは預かる隊を選んでいる', /の命令/.test(欄()) && 欄().includes(`${P[0].name} の命令`));

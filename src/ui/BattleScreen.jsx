@@ -24,6 +24,7 @@ import { 背中を始める, 背中を描く, 与平の今, 背中の速さ, 与
 import SenakaFuda from "../hitori/SenakaFuda.jsx";
 import { 手勢を組む } from "../hitori/tezei.js";
 import { 組を組む, 組を出す, 組を出せるか, 組の兵, 組をみな納める } from "../hitori/kumishita.js";
+import { 軍議を開けるか, 軍議を決める, 軍議の持ち場, 持ち場の並び, 軍議の策, 策の並び, 策の見込み, 策の所, 策の功 } from "../hitori/gungi.js";
 
 /* 早送り（GDD 8.1・9.3）。
 
@@ -70,6 +71,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const [faceMode, setFaceMode] = useState(false);
   const [foeSel, setFoeSel] = useState(null);        // 押した敵の隊（帳面を見る／名指しで狙う）
   const [退き確認, set退き確認] = useState(null);     // 撤退の念押し
+  const [軍議選び, set軍議選び] = useState(null);     // 軍議の札（物頭・侍大将。hitori/gungi.js）：{ 持ち場, 策 }。開いていなければ null
   const [咎め, set咎め] = useState(null);            // 「いま下知できぬ」訳を束の間出す
   const [, 問い直し] = useState(0);                  // 筋書きの問いに答えたら描き直す
   const [覚え開く, set覚え開く] = useState(false);    // 筋書きの覚え（分岐の条件）
@@ -108,7 +110,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
     /* 物頭・侍大将は、預かる隊の内に組頭ごとの組を持ち、右の欄の「組を出す」で組を隊にして組ごとに下知する（hitori/kumishita.js。
        遊ぶ人の答え：物頭の案は「いったんその提案内容で実装してみてください」）。山賊退治・威力偵察では、預かる隊の兵をみな組に入れる */
     if (身分 === "物頭" && ctx.一人 && ctx.一人.組下 && 隊id) 組を組む(bRef.current, 隊id, ctx.一人, ctx.mode === "主命" || ctx.mode === "偵察");
-    一人Ref.current = { 身分, 隊id, 態: null };
+    /* 風雲の野戦では、合戦の前に軍議を開く（hitori/gungi.js。案の 戦一） */
+    const 軍議 = 身分 === "物頭" && !軍議を開けるか(bRef.current, ctx.一人, ctx.mode);
+    一人Ref.current = { 身分, 隊id, 態: null, 軍議 };
   }
   /* 地に降りきって、自分の身で戦っている（足軽・物頭）か。ふだんの合戦の見物は含めない（見るだけで、
      速さも下知もふだんどおり）。撮る道具の覗き口（window.__背中）で、ふだんの合戦に与平を立てたときも含める */
@@ -395,8 +399,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   /* 一人働きの合戦は、布陣を待たずに始まる。足軽も物頭も、布陣と合戦開始は総大将の役で、遊ぶ人には
      押せない（総大将は諸将の采配に任せる。隊ははじめ委任で戦う：battle/corps.js）。速さは微速から。
      物頭は預かる隊を選んだ形で始める（右の欄にその隊の下知が出る） */
-  useEffect(() => {
-    if (!身分) return;
+  const 合戦を始める = () => {
     const b2 = bRef.current;
     if (b2.phase === "deploy") {
       /* 城攻め（風雲モードの城攻め・籠城）の朝の布陣も、総大将の役なので、合戦開始の釦と同じに据えて始める */
@@ -405,7 +408,36 @@ export function BattleScreen({ ctx, land, onEnd }) {
     }
     if (b2.phase === "fight") setSpeed(速さ縛り ? 背中の今の速さ() : 0.12);
     if (身分 === "物頭" && 一人Ref.current && 一人Ref.current.隊id) pickCorps(一人Ref.current.隊id);
+  };
+  useEffect(() => {
+    if (!身分) return;
+    /* 軍議（物頭・侍大将の風雲の野戦）を開くなら、軍議を終えるまで合戦は始めない（下の 軍議の札） */
+    if (一人Ref.current && 一人Ref.current.軍議) {
+      set軍議選び({ 持ち場: null, 策: null });
+      if (一人Ref.current.隊id) pickCorps(一人Ref.current.隊id);
+      return;
+    }
+    合戦を始める();
   }, []);
+  /* 軍議を終える。持ち場か策が容れられれば、主人公は組下の隊を率いて出るので、預かる隊をその隊に替え、地の眺めも組下の隊へ
+     移す（hitori/gungi.js 軍議を決める）。それから合戦を始める */
+  const 軍議を終える = () => {
+    const b2 = bRef.current, 果 = 軍議を決める(b2, ctx.一人, 軍議選び || {}, ctx.mode);
+    if (一人Ref.current) {
+      一人Ref.current.軍議 = false;
+      if (果.隊) {
+        一人Ref.current.隊id = 果.隊.id; 一人Ref.current.態 = null;
+        if (背中Ref.current) {
+          const 態 = 地の態を据える();
+          if (態) { const cam = camRef.current, 所 = 与平の今(態); ({ x: cam.x, y: cam.y } = 真ん中に据える(所.x, 所.y)); }
+        }
+      }
+    }
+    set軍議選び(null);
+    合戦を始める();
+    if (!背中Ref.current) 始めの降り();
+    force((n) => (n + 1) % 1000);
+  };
   useEffect(() => {
     if (!委ね中) return;
     let 止め = false;
@@ -716,7 +748,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
   /* 風雲モードの合戦は、始めから背中越しで始める（遊ぶ人の申し出：「風雲モードのみ最初から背中越しにしましょう」）。
      盤をいちばん寄せて与平を真ん中に据え、降りきった所から始める。盤へはピンチ・車・釦でこれまでどおり昇れる。
      関ヶ原の試し入り口とふだんの合戦は、これまでどおり盤から始める */
-  useEffect(() => {
+  /* 軍議（物頭・侍大将の風雲の野戦）を開いたときは、合戦が始まるのは軍議を終えてからなので、そこで降りる（上の 軍議を終える） */
+  const 始めの降り = () => {
     /* 家老から上で自ら率いる戦（ctx.一人.自ら。総大将の下知で戦う）は、ふだんの合戦と同じく盤から始める */
     if (!一人の備え || 一人の備え.自ら || !降りられるか()) return;
     const 態 = 地の態を据える(); if (!態) return;
@@ -724,7 +757,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
     ({ x: cam.x, y: cam.y } = 真ん中に据える(所.x, 所.y)); cam.s = 寄りの限り();
     降りRef.current = { u: 1, 的: null, 盤: 盤の写し() };
     降りの段を合わせる();
-  }, []); // eslint-disable-line
+  };
+  useEffect(() => { 始めの降り(); }, []); // eslint-disable-line
   const zoomAt = (k, clientX, clientY) => {
     const cam = camRef.current;
     /* 降りている途中と地にいるあいだは、寄せれば降り、引けば昇る */
@@ -1116,7 +1150,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
      合戦中の帳にも同じ釦を出す。 */
   const 伏兵の釦 = (c) => {
     if (!c || isCastle) return null;
-    const 策 = 伏兵の策士(b, c.side);
+    /* 軍議で伏兵の策を献じた主人公の組下の隊（hitori/gungi.js）は、献じた主人公が策士（伏せを解ける） */
+    const 策 = 伏兵の策士(b, c.side) || (c.組下の隊 && b.軍議 && b.軍議.策 === "伏兵" ? { name: c.gen.name } : null);
     const 伏せ中 = c.ambush && !c.revealed;
     const 向かい中 = !!c.伏せ場;
     const ここで置ける = 伏兵に置ける(b, c);
@@ -1441,7 +1476,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
                 <div style={{ fontSize: 10.5, letterSpacing: ".14em", color: U.dim }}>組を出す（組ごとに下知する）</div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
                   <button className={`btn sm ${sel === 親id ? "on" : ""}`} disabled={!親 || 親.dead || 親.destroyed} onClick={() => pickCorps(親id)}>
-                    預かる隊<span className="num" style={{ fontSize: 10.5, opacity: 0.8, marginLeft: 4 }}>{親 && !親.destroyed ? `${親の人}人` : "討たれた"}</span></button>
+                    {b.組下.預かる隊 ? "組下の隊" : "預かる隊"}<span className="num" style={{ fontSize: 10.5, opacity: 0.8, marginLeft: 4 }}>{親 && !親.destroyed ? `${親の人}人` : "討たれた"}</span></button>
                   {b.組下.組ら.map((m) => {
                     const c = m.隊 ? b.corps.find((x) => x.id === m.隊) : null;
                     const 人 = 組の兵(b, m.k), 生き = 人 > 0 && !(c && (c.dead || c.destroyed));
@@ -1961,6 +1996,51 @@ export function BattleScreen({ ctx, land, onEnd }) {
     }
     force((n) => (n + 1) % 1000);
   };
+  /* 軍議の札（物頭・侍大将の風雲の野戦。hitori/gungi.js。遊ぶ人への案の 戦一「軍議で持ち場を願い出る・策を献じる」）。
+     持ち場（先手・脇備え・後備え）は覚えで、策（伏兵・迂回）は知略で容れられる。どれも選ばなければ、これまでどおり預かる隊の内で
+     戦う。選び直せば外れる */
+  const 軍議の札 = 軍議選び && 一人Ref.current && (() => {
+    const 一人 = ctx.一人 || {}, 覚え = 一人.覚え == null ? 50 : 一人.覚え, 知略 = 一人.知略 == null ? 25 : 一人.知略, 選 = 軍議選び;
+    const 預 = b.corps.find((c) => c.id === 一人Ref.current.隊id);
+    const 割 = Math.round(策の見込み(知略) * 10);
+    const 小 = { fontSize: 10.5, opacity: 0.8, marginLeft: 4 };
+    return (
+      <div className="modal" onMouseDown={stop} onMouseUp={stop}>
+        <div className="card" style={{ maxWidth: 470 }}>
+          <div className="mn" style={{ fontSize: 20, marginBottom: 6 }}>軍議</div>
+          <div style={{ fontSize: 12.5, lineHeight: 1.9 }}>
+            合戦の前に軍議が開かれた。{預 ? `${預.name}の隊` : "預かる隊"}にいる物頭として、持ち場を願い出て、策を献じることができる。
+            容れられれば、組下（組頭の組をみな）を率いて隊を離れ、その所に立つ。
+          </div>
+          <div style={{ fontSize: 10.5, letterSpacing: ".14em", color: U.dim, marginTop: 9 }}>持ち場を願い出る（いまの覚え {覚え}）</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
+            {持ち場の並び.map((k) => {
+              const 定 = 軍議の持ち場[k], 通る = 覚え >= 定.覚え;
+              return <button key={k} className={`btn sm ${選.持ち場 === k ? "on" : ""}`} title={定.説}
+                onClick={() => set軍議選び({ ...選, 持ち場: 選.持ち場 === k ? null : k })}>
+                {k}<span className="num" style={小}>勲功{定.倍}倍・{定.覚え ? `覚え${定.覚え}から` : "いつでも"}{通る ? "" : "（覚えが足りない）"}</span></button>;
+            })}
+            <button className={`btn sm ${!選.持ち場 ? "on" : ""}`} onClick={() => set軍議選び({ ...選, 持ち場: null })}>上司に任せる</button>
+          </div>
+          <div style={{ fontSize: 10.5, letterSpacing: ".14em", color: U.dim, marginTop: 9 }}>策を献じる（いまの知略 {知略}・容れられる見込み {割}割）</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
+            {策の並び.map((k) => {
+              const 場 = 預 ? 策の所(b, k, 預) : null;
+              return <button key={k} className={`btn sm ${選.策 === k ? "on" : ""}`} disabled={!場} title={場 ? 軍議の策[k].説 : k === "伏兵" ? "自軍に近い半分に、伏せられる森・林・集落がない" : "回り込める地がない"}
+                onClick={() => set軍議選び({ ...選, 策: 選.策 === k ? null : k })}>
+                {k}<span className="num" style={小}>{場 ? 軍議の策[k].説 : "できない"}</span></button>;
+            })}
+            <button className={`btn sm ${!選.策 ? "on" : ""}`} onClick={() => set軍議選び({ ...選, 策: null })}>献じない</button>
+          </div>
+          <div style={{ margin: "10px 0", padding: "9px 11px", background: "rgba(47,93,140,0.08)", borderLeft: "3px solid #2F5D8C", fontSize: 11.5, lineHeight: 1.9 }}>
+            策が容れられれば、持ち場の代わりに策の所に立つ（容れられなければ持ち場を見る）。勲功は組下の隊の働きで量り、持ち場の倍を掛ける。
+            策が当たれば（勝ち戦で、伏兵は伏せが敵に現れ、迂回は槍を合わせれば）勲功を{策の功}足す。
+          </div>
+          <button className="btn dark" style={{ width: "100%" }} onClick={軍議を終える}>軍議を終えて合戦へ</button>
+        </div>
+      </div>
+    );
+  })();
   /* 引き鉦の念押し。この日の攻めをやめる（一日を費やすので、指の滑りでは打たせない） */
   const 引き鉦の札 = 退き確認 && 退き確認.引き鉦 && (() => {
     const 損 = Math.round(この日の損(b) * 100);
@@ -2130,6 +2210,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     <div className="sp" style={{ height: "100dvh", background: U.paper, overscrollBehavior: "none", position: "relative" }} onMouseDown={stop} onMouseUp={stop}>
       {退きの札}
       {引き鉦の札}
+      {軍議の札}
       {!地の身 && !身分 && 問いの札 /* 好機の問いは総大将の判断なので、自分の身で戦っているあいだと一人働きの合戦では出さない */}
       {咎めの帯}
       {!地の身 && 覚えの札 /* 自分の身で戦っているあいだは出さない（盤だけを広げたとき、右下の突くの釦に重なる） */}

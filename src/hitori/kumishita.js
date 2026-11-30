@@ -16,6 +16,8 @@
                    組頭のもの。士気は組頭の忠誠で上下する）、組ごとに下知でき、委任に戻せば預かる隊へ帰る（ui/BattleScreen.jsx）。
                    忠誠の低い組は、預かる隊が押されると隊を離れて崩れる（裏崩れ）。預かる隊には、組に入れない兵を 上司に残す割
                    残す（山賊退治・威力偵察では、みな組に入れる）
+     軍議（戦一） … 軍議で持ち場か策が容れられれば、組をみな一つの隊（組下の隊。主人公を将とする）にして、その所に立てる
+                   （下の 組下の隊を立てる。hitori/gungi.js）。組を出す・帰るの親は組下の隊になる
      合戦のあと … 組ごとに討ち・損を記し、組が敵の組を破るか、勝ち戦で槍を合わせれば手柄が一増える。勝てば忠誠が三上がり、
                    負ければ二下がり、組が崩れれば五下がる
      内三       … 組ごとに兵科（槍・弓・鉄砲・騎馬）を替える。鉄砲・馬は、手勢の兵科と同じく住む城の市の相場の一割で買い
@@ -269,10 +271,49 @@ export function 組を戻す(b, c, 終い = false) {
   if (!終い) { placeSquads(親, false); if (b.log) b.log.push({ t: b.t || 0, text: `${c.gen.name}の組が預かる隊に戻った。` }); }
   return true;
 }
-/* 合戦が終われば、出した組をみな預かる隊へ戻す（ui/BattleScreen.jsx 戦場を離れる） */
+/* 合戦が終われば、出した組をみな預かる隊へ戻す（ui/BattleScreen.jsx 戦場を離れる）。軍議で組下の隊を立てていれば
+   （下の 組下の隊を立てる）、組下の隊も、もとの隊へ戻す */
 export function 組をみな納める(b) {
   const 下 = b && b.組下; if (!下) return;
   for (const m of 下.組ら) { if (!m.隊) continue; const c = b.corps.find((x) => x.id === m.隊); if (c) 組を戻す(b, c, true); else m.隊 = null; }
+  if (!下.預かる隊) return;
+  const 組下の隊 = b.corps.find((x) => x.id === 下.親), 元 = b.corps.find((x) => x.id === 下.預かる隊);
+  if (!組下の隊 || !元) return;
+  if (b.軍議 && (組下の隊.feats || []).includes("伏兵成功")) b.軍議.伏せ成功 = true;   // 勲功の策の功（hitori/gungi.js 軍議の働き）
+  for (const q of 組下の隊.squads) { q.engaged = false; q.foe = null; q.link = null; 元.squads.push(q); }
+  for (const [鍵, v] of Object.entries(組下の隊.loss || {})) 元.loss[鍵] = (元.loss[鍵] || 0) + (Number(v) || 0);
+  b.corps = b.corps.filter((x) => x !== 組下の隊);
+  下.親 = 元.id; 下.預かる隊 = null;
+}
+/* 組下の隊を立てる（軍議で持ち場か策が容れられたとき。hitori/gungi.js 軍議を決める）。預かる隊の内の組（組頭の組をみな）を、
+   主人公を将とする一つの隊にして 所 { x, y, 向 } に置く。統率・武勇・知略は主人公のもの。これからは組下の隊が組の親（組を出す・
+   帰る先）で、もとの隊（b.組下.預かる隊）は采配に任せる。返すのはその隊（立てられなければ null） */
+export function 組下の隊を立てる(b, 一人, 所) {
+  const 下 = b && b.組下; if (!下 || 下.預かる隊 || !所) return null;
+  const 元 = b.corps.find((x) => x.id === 下.親 && !x.dead && !x.destroyed); if (!元) return null;
+  for (const m of 下.組ら) { if (!m.隊) continue; const c = b.corps.find((x) => x.id === m.隊); if (c) 組を戻す(b, c, true); else m.隊 = null; }
+  const 取る = 元.squads.filter((q) => q.組下 != null && q.men > 0);
+  if (!取る.length || !元.squads.some((q) => q.組下 == null && q.men > 0)) return null;
+  元.squads = 元.squads.filter((q) => !取る.includes(q));
+  for (const q of 取る) { q.engaged = false; q.foe = null; q.link = null; }
+  const 向 = 所.向 != null ? 所.向 : 元.facing, 名 = (一人 && 一人.名) || "主人公";
+  const c = {
+    id: `${元.id}#組下`, side: 元.side, color: 元.color, name: `${名}の組下`,
+    gen: { ...元.gen, id: `${元.gen.id}#組下`, name: 名, lord: false,
+      lead: 一人 && 一人.統率 != null ? 一人.統率 : 50, valor: 一人 && 一人.武勇 != null ? 一人.武勇 : 50, wit: 一人 && 一人.知略 != null ? 一人.知略 : 50 },
+    x: 所.x, y: 所.y, facing: 向, order: "待機", tx: 所.x, ty: 所.y, morale: 元.morale == null ? 70 : 元.morale, squads: 取る,
+    formation: "横陣", routed: false, dead: false, destroyed: false, ambush: false, revealed: true,
+    lastSeen: { x: 所.x, y: 所.y, t: b.t || 0 }, seen: false, loss: { 直属: 0, 地域: 0 }, feats: [],
+    fatigue: 元.fatigue || 0, chargeT: 0, reformT: 0, faceTo: null, 陣向き: 向, pending: null, pinch: 0,
+    northStart: 元.northStart, bank0: 元.bank0, auto: true, detach: false, parentId: null, task: null,
+    autonomous: false, boxed: false, 組下の隊: true,
+  };
+  placeSquads(c, true);
+  placeSquads(元, true);
+  b.corps.push(c);
+  下.預かる隊 = 元.id; 下.親 = c.id;
+  if (b.log) b.log.push({ t: b.t || 0, text: `${名}が組下（${Math.round(取る.reduce((a, q) => a + q.men, 0))}人）を率いて${元.name}を離れた。` });
+  return c;
 }
 /* ---- 盤の刻みごと（battle/engine.js stepBattle が b.組を付ける として呼ぶ） ----
    出した組 … 遊ぶ人が下知しているあいだは、その下知のまま。委任に戻せば（組の任せ）、預かる隊へ帰り、預かる隊の組から 組の戻りの隔
