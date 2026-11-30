@@ -2182,6 +2182,13 @@ export function BattleScreen({ ctx, land, onEnd }) {
        ・欄が出ているあいだは、盤の下に置いた物（視点の釦・報せ・背中越しの方向キーと釦）を欄の上へ持ち上げる（隠れない）
      横に持った画面は、これまでどおり盤の右に欄を並べる */
   const 縦の欄 = !land && !wide;
+  /* 報せ（b.notices）の置き場（下の 報せら）。背中越しで突く・受ける・駆ける・一騎駆けの釦（hitori/SenakaFuda.jsx）が出ている縦の
+     画面では、盤の上に置かず、左上の札の列（名札・「合戦を止めている」などの下）に積む（遊ぶ人の申し出：「この威力偵察の記載不要
+     です。邪魔ですよね？…書くとしたら上か下かこれまでのところに記載してください」。もとは釦の上の右の半ばに持ち上げていて、盤の
+     真ん中にかかっていた） */
+  const 今の報せ = (b.notices || []).filter((n) => b.t - n.t < 6).slice(-3);
+  const 丸釦が出る = !!(降り段 && 身分 === "足軽");
+  const 報せを左上に = 丸釦が出る && !land && (降り段 === "地" || 寄りで動ける);
   const 欄の内か = (t) => !!(t && t.closest && t.closest(".bsheet, button, .mbtn, .grip"));
   const 下欄をしまう = () => { if (縦の欄) set下欄(false); };
   const 指の手当て = {
@@ -2351,8 +2358,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
               </div>
             )}
             {(() => {
-              const 報せら = (b.notices || []).filter((n) => b.t - n.t < 6).slice(-3);
-              if (!報せら.length) return null;
+              const 報せら = 今の報せ;
+              if (!報せら.length || 報せを左上に) return null;           // 背中越しの縦の画面では左上の札の列に出す（上の 報せを左上に）
               /* 報せは盤の下に出す。上に出していたころは、縦に持った携帯で
                  左上の道具立て（拡大・縮小・全体・収納・広く）と重なって、
                  釦が読めなくなっていた。下は空いている。
@@ -2360,22 +2367,20 @@ export function BattleScreen({ ctx, land, onEnd }) {
                  下の釦とは重ねない（遊ぶ人の答え：「務め：…」の報せが「人」の釦と重なる件は「直してください」）。
                    ・左下の視点の釦（人・盤。下の 視点の釦）が出ていれば、報せはその右から並べる
                    ・背中越しで突く・受ける・駆ける・一騎駆けの釦（hitori/SenakaFuda.jsx。右下の、下から二百あまりまで）が
-                     出ているとき（足軽から三百人長）は、横に持った画面なら釦の左までに収め、縦に持った画面（幅が足りない）
-                     なら釦の上へ持ち上げて、右の半ばに置く（左の半ばには、与平が動き出すまで方向キーの手引き（.snk-hint。
-                     左六分から四割四分）が出ているので、真ん中に置くと手引きの字に重なった）
+                     出ているとき（足軽から三百人長）は、横に持った画面なら釦の左までに収める。縦に持った画面（幅が足りない）
+                     では盤の下に置かず、左上の札の列に積む（上の 報せを左上に。hitori/SenakaFuda.jsx 報せら）。もとは釦の上へ
+                     持ち上げて右の半ばに置いていたが、盤の真ん中にかかって邪魔だった（遊ぶ人の申し出：「邪魔ですよね？…書くと
+                     したら上か下かこれまでのところに」）
                  字が釦のあいだに収まらなければ、切らずに折り返す（もとは一行に切り詰めて「…」で終わり、務めの文が読めなかった）。
                  重ねる段は、折り返した高さに合わせて積む */
               const 視点の釦が出る = !!(身分 && (bRef.current.phase === "fight" || 降り段));
-              const 丸釦が出る = !!(降り段 && 身分 === "足軽");
               /* 視点の釦の幅は五十四（指で触れる画面では六十六。ui/css.js .mbtn）。広いほうに八の間を足す */
               const 釦の右 = "calc(max(12px, env(safe-area-inset-left)) + 74px)";
-              const 上げる = 丸釦が出る && !land;
               return (
                 <div style={{ position: "absolute", zIndex: 5, pointerEvents: "none", display: "flex", flexDirection: "column-reverse", alignItems: "center", gap: 6,
-                  left: 上げる ? "46%" : 視点の釦が出る ? 釦の右 : "4%",
-                  right: 丸釦が出る && !上げる ? "calc(max(12px, env(safe-area-inset-right)) + 212px)" : "4%",
-                  bottom: 上げる ? "calc(max(10px, env(safe-area-inset-bottom)) + 218px + var(--sheet-h, 0px) + var(--tab-h, 0px))"
-                    : "calc(16px + var(--sheet-h, 0px) + var(--tab-h, 0px))" }}>
+                  left: 視点の釦が出る ? 釦の右 : "4%",
+                  right: 丸釦が出る && land ? "calc(max(12px, env(safe-area-inset-right)) + 212px)" : "4%",
+                  bottom: "calc(16px + var(--sheet-h, 0px) + var(--tab-h, 0px))" }}>
                   {報せら.map((n, i) => (
                     <div key={`${n.t}-${i}`} className="mn"
                       style={{ padding: "7px 16px", borderRadius: 8, fontSize: 15, lineHeight: 1.45, maxWidth: "100%", textAlign: "center",
@@ -2453,7 +2458,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
             {降り段 && 背中Ref.current && (
               <div style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "calc(var(--sheet-h, 0px) + var(--tab-h, 0px))", zIndex: 4, transition: "bottom .25s ease" }}>
                 <SenakaFuda 態={背中Ref.current} b={bRef.current} 段={寄りで動ける ? "地" : 降り段} 止め={bRef.current.phase !== "fight" ? "段" : speed === 0 ? "停止" : ""}
-                  on寄り={(k) => zoomAt(k)} onLeave={釦で昇る} />
+                  報せら={報せを左上に ? 今の報せ : null} on寄り={(k) => zoomAt(k)} onLeave={釦で昇る} />
               </div>
             )}
             {wide && (

@@ -13,8 +13,9 @@
      六、ふだんの合戦（総大将）は、欄を出して始める（布陣と下知の欄）
      七、横に持った画面は、これまでどおり盤の右に欄を並べる（下の欄は出さない）
      八、報せ（「務め：…」など）は下の釦に重ねない（遊ぶ人の答え：重なる件は「直してください」）。盤では左下の視点の釦の右から
-         並べる。背中越しで突く・受けるなどの釦が出ているとき、縦に持った画面なら釦の上の右の半ば（左の半ばは方向キーの手引き）、
-         横に持った画面なら釦の左まで。字は切らずに折り返す
+         並べる。背中越しで突く・受けるなどの釦が出ているとき、縦に持った画面なら盤の真ん中に置かず、左上の札の列（名札の下）に
+         積む（遊ぶ人の申し出：「この威力偵察の記載不要です。邪魔ですよね？…書くとしたら上か下かこれまでのところに記載して
+         ください」）。横に持った画面なら釦の左まで。字は切らずに折り返す
    を確かめる。
    ============================================================ */
 const path = require('path');
@@ -164,7 +165,8 @@ const 仕立てる = (種名) => {
 
   console.log('\n── 八　報せは下の釦に重ねない');
   {
-    const 報せの場 = () => { const n = [...document.querySelectorAll('.mn')].find((x) => x.textContent === '務め：試しの報せ。山の山賊を討て'); return n ? n.parentElement : null; };
+    const 報せの字 = () => [...document.querySelectorAll('div')].filter((x) => x.textContent === '務め：試しの報せ。山の山賊を討て' && !x.children.length);
+    const 報せの場 = () => { const n = 報せの字().find((x) => x.classList.contains('mn')); return n ? n.parentElement : null; };
     const b8 = 仕立てる('shitaran8');
     b8.notices = [{ t: 0, kind: 'info', text: '務め：試しの報せ。山の山賊を討て' }];
     const ctx8 = { b: b8, pName: '織田家', eName: '今川家', pColor: '#2F5D8C', eColor: '#B0483C', place: '桶狭間', mode: 'field', 一人: { 身分: '足軽' } };
@@ -174,8 +176,12 @@ const 仕立てる = (種名) => {
     確('盤では、報せを左下の視点の釦（人）の右から並べる', !!視点の釦 && !!場 && /74px/.test(場.style.left) && /16px/.test(場.style.bottom) && 場.style.right === '4%', 場 && `${場.style.left}／${場.style.bottom}`);
     確('報せの字は切らずに折り返す（一行に切り詰めない）', !!場 && 場.firstChild.style.whiteSpace !== 'nowrap' && 場.firstChild.style.textOverflow !== 'ellipsis');
     await act(async () => { window.__降り(1); }); await flush();
-    場 = 報せの場();
-    確('背中越し（縦）では、突く・受ける・駆けるの釦の上の、右の半ばに置く', !!場 && 場.style.left === '46%' && /218px/.test(場.style.bottom), 場 && `${場.style.left}／${場.style.bottom}`);
+    const 左上の字 = 報せの字();
+    確('背中越し（縦）では、盤の真ん中にも下にも置かず、左上の札の列（名札・止めの札の下）に一つだけ積む', !報せの場() && 左上の字.length === 1
+      && !!左上の字[0].closest('.snk-tl') && 左上の字[0].classList.contains('snk-hou') && !!document.querySelector('.snk-tl .snk-me')
+      && [...左上の字[0].closest('.snk-tl').children].indexOf(左上の字[0]) > [...左上の字[0].closest('.snk-tl').children].indexOf(document.querySelector('.snk-tl .snk-me')),
+      左上の字.map((x) => x.className).join('・'));
+    確('左上の報せの字は切らずに折り返す（幅の限りだけ）', !!左上の字[0] && !/nowrap|ellipsis/.test(左上の字[0].getAttribute('style') || ''));
     await act(async () => { root.unmount(); }); await flush();
     const b9 = 仕立てる('shitaran9');
     b9.notices = [{ t: 0, kind: 'info', text: '務め：試しの報せ。山の山賊を討て' }];

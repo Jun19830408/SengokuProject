@@ -71,6 +71,9 @@ const 型 = `
 .snk-kiryoku i b{display:block;height:100%;background:#E2C877}
 .snk-tomari{padding:4px 10px 5px;font-size:12.5px;font-weight:700;border-left:3px solid #E2C877;border-radius:0 6px 6px 0}
 .snk-tomari small{display:block;font-size:11px;font-weight:400;color:#CFCBC0}
+.snk-hou{position:relative;z-index:1;max-width:min(340px,calc(100vw - 28px));padding:4px 10px 5px;font-size:12.5px;font-weight:700;line-height:1.5;border-left:3px solid #E2C877;border-radius:0 6px 6px 0}
+.snk-hou.bad{border-left-color:#E07A6C;background:rgba(110,36,28,.86)}
+.snk-hou.good{border-left-color:#7DB35A;background:rgba(36,66,32,.86)}
 .snk-me{position:relative}
 .snk-me.snk-tatami{width:auto;min-width:0;display:grid;grid-template-columns:auto 104px;align-items:center;column-gap:7px;row-gap:3px;padding:5px 22px 5px 7px}
 .snk-me.snk-tatami .mibun{grid-row:1 / span 2;font-size:10.5px;padding:1px 5px}
@@ -136,7 +139,10 @@ const 型 = `
 const 鍵 = { KeyW: "u", ArrowUp: "u", KeyS: "d", ArrowDown: "d", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r" };
 
 /* 止め … 盤が止まっている訳。"停止"（停止の釦で止めた）・"段"（合戦の段でない：始まる前・決着ののち）・""（進んでいる） */
-export default function SenakaFuda({ 態, b, 段 = "地", 止め, on寄り, onLeave }) {
+/* 報せら … 合戦の報せ（b.notices のうち新しい三つまで）。渡されれば、左上の札の列（名札・止めの札の下）に積む。縦に持った画面で
+             釦が出ているとき、ui/BattleScreen.jsx が盤の下に置くかわりに渡す（遊ぶ人の申し出：「邪魔ですよね？…書くとしたら上か下か
+             これまでのところに記載してください」） */
+export default function SenakaFuda({ 態, b, 段 = "地", 止め, 報せら = null, on寄り, onLeave }) {
   const 根Ref = useRef(null), 輪Ref = useRef(null), 玉Ref = useRef(null), 杖 = useRef(null), 視杖 = useRef(null);   // 視杖 … 視点を回している指
   const 指Ref = useRef(new Map()), 摘みRef = useRef(null);   // 置いている指（釦の上でないもの）と、ピンチの指の隔たり
   /* 討死の札の「盤の視点へ」を pointerdown で押した刻（直後の click を捨てる）。盤の左下の視点の釦（ui/BattleScreen.jsx
@@ -372,6 +378,9 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, on寄り, onLe
           <div className="snk-mochiba snk-tatami">持ち場の外 {Math.round(態.持ち場.間 || 0)}m<b>覚え −{態.持ち場.咎.toFixed(1)}</b></div>)}
         {止め === "停止" && !終 && <div className="snk-tomari glass">合戦を止めている<small>上の「微速」で進める</small></div>}
         {止め === "段" && !終 && <div className="snk-tomari glass">合戦が止まっている</div>}
+        {(報せら || []).map((n, i) => (
+          <div key={`${n.t}-${i}`} className={`snk-hou glass${n.kind === "bad" ? " bad" : n.kind === "good" ? " good" : ""}`}>{n.text}</div>
+        ))}
       </div>
       {!態.動いた && !終 && !物頭 && (
         <div className="snk-hint nop"><div className="ring">✥</div>

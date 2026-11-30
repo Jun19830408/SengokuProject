@@ -888,6 +888,9 @@ const openFaction = async (nm) => {
     const 我 = b.corps.find((c) => c.id === H.偵察の組), 敵 = b.corps.find((c) => c.id === H.偵察の敵);
     確('偵察の盤：上司の手勢と、的の城の物見の兵の野戦（敵の頭は大将首に数えない）', !!我 && !!敵 && 我.side === 'P' && 敵.side === 'E' && 敵.物見 === true
       && b.偵察.我の数 >= 150 && b.偵察.敵の数 >= 100 && b.偵察.城 === 的.城.id, `${我.name} ${b.偵察.我の数}人 対 ${敵.name} ${b.偵察.敵の数}人`);
+    /* 遊ぶ人の申し出：「この威力偵察の記載不要です。邪魔ですよね？」：始めの報せ（「威力偵察：○○城（○○家）の兵と小競り合い」）は出さない */
+    確('威力偵察の盤には、始めの報せ（「威力偵察：…の兵と小競り合い」）を出さない', !(b.notices || []).some((n) => /威力偵察|小競り合い/.test(n.text)),
+      (b.notices || []).map((n) => n.text).join('／'));
     const 減らす = (c, n) => { let r = n; for (const q of c.squads) { const d = Math.min(q.men, r); q.men -= d; r -= d; if (r <= 0) break; } };
     減らす(敵, 80); 減らす(我, 30); b.result = 'P';
     b.一人働き = { 討ち取り: 4, 雑兵: 3, 侍: 1, 体力: 75, 討死: false };
@@ -935,7 +938,7 @@ const openFaction = async (nm) => {
         && 百.bb.corps.some((c) => c.id === H.偵察の組) && !H.単独の偵察か(百.a.風雲), `百人長 ${百.bb.偵察.我の数}人`);
       確('三百人長は上司の兵を足さず、手勢三百人だけで出る（盤で手勢を組めば単独の隊になり、上司の兵は立たない）', H.単独の偵察か(三百.a.風雲)
         && 三百.bb.偵察.我の数 === 300 && 三百.bb.偵察.単独 === true && 数(三百.手) === 300 && 三百.手.単独 === true && !三百.bb.corps.some((c) => c.id === H.偵察の組)
-        && 三百.手.name === `${三百.a.風雲.名}の手勢` && /手勢だけで出る/.test(三百.bb.notices[0].text), 三百.bb.corps.map((c) => `${c.name}${数(c)}`).join('・'));
+        && 三百.手.name === `${三百.a.風雲.名}の手勢` && !(三百.bb.notices || []).some((n) => /威力偵察/.test(n.text)), 三百.bb.corps.map((c) => `${c.name}${数(c)}`).join('・'));
       /* 単独の偵察でも、手勢の生き残りを味方の残りに数える */
       const b6 = 三百.bb;
       let 残 = 260; for (const q of 三百.手.squads) { const m = Math.min(q.men, 残); q.men = m; 残 -= m; }

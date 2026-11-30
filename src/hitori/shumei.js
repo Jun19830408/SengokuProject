@@ -384,7 +384,8 @@ export function 偵察の盤を組む(s, 的, 乱 = Math.random) {
   const b = createBattle([P], [E], "P");
   b.mode = "field"; b.face = "S"; b.myFar = false;
   b.偵察 = { 城: 的.城.id, 家: 的.家, 我の数, 敵の数, 単独 };
-  b.notices = [{ t: 0, kind: "info", text: `威力偵察：${的.城.name}（${敵家.name || ""}）の兵と小競り合い${単独 ? "（上司の命で、手勢だけで出る）" : ""}` }];
+  /* 始めの報せ（「威力偵察：○○城（○○家）の兵と小競り合い」）は出さない（遊ぶ人の申し出：「この威力偵察の記載不要です。邪魔ですよね？」）。
+     手勢だけで出ることは、屋敷の務めの予定に出ている（hitori/FuunYashiki.jsx） */
   return b;
 }
 /* 城の兵を減らす（地の兵から。足りなければ城にいる将の手勢から） */
