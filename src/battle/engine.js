@@ -924,8 +924,11 @@ export function 夜を明かす(b) {
 export function 隊の呼び名(c) {
   return c.detach ? `${c.gen.name}隊の${c.task || ""}分遣隊` : `${c.gen.name}隊`;
 }
+/* 放ちの窓（盤の秒）。放ての下知ののち、この間だけ撃ち控えの手勢が放つ（一つの組は、込め直しの間のうちに二度は放たない）。値は仮 */
+export const 放ちの窓 = 0.35;
 export function stepBattle(b, dt) {
   if (b.phase !== "fight") return;
+  for (const c of b.corps) if (c.放ち要求) { c.放ち盤 = b.t; c.放ち要求 = false; }   // 放ての下知（上の 放ちの窓）
   /* 城攻めの寄せ手の、はじめの陣（布陣を終えて戦が動き出した所）。翌日の強攻は
      ここから寄せ直す（上の 夜を明かす） */
   if (MAP && b.日数 && !b.初陣を控えた) {
@@ -3123,7 +3126,9 @@ export function stepBattle(b, dt) {
           * terr.fight * flank * charge * push * guard * 支え * 騎 * (1 - c.fatigue / 260)
           * 乱れ攻 * 乱れ受 * 器 * 練れ * 高みの利 * 死兵の力 * dt,
           flank, c.gen.valor * (c.chargeT > 0 ? 1.2 : 1), c, q);
-      } else if (st.range > 0 && mdist < st.range && q.cool <= 0) {
+      } else if (st.range > 0 && mdist < st.range && q.cool <= 0 && !(c.撃ち控え && 我が率い && !(c.放ち盤 != null && b.t - c.放ち盤 < 放ちの窓))) {
+        /* 弓・鉄砲の手勢を背中越しに率いているあいだは、放ての下知（hitori/senaka.js 突く。c.放ち要求 を stepBattle が c.放ち盤 に
+           写す）から 放ちの窓 のうちだけ放つ（撃ち控え。hitori/tezei.js 手勢を組む）。控えているあいだに 初弾の利 が溜まる */
         if (melee.f.seen || mdist < TERRAIN[melee.e.地 || terrainAt(melee.e.x, melee.e.y)].sight * fieldScale()) {
           /* 三段の構え（GDD 8.4）。
 

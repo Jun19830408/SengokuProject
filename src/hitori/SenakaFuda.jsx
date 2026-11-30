@@ -42,7 +42,7 @@
    見物（態.身分＝"見物"。ふだんの合戦で地へ降りたとき）は、見るだけの札（地の眺め・盤へ戻る釦）を出す。
    ========================================================================== */
 import React, { useEffect, useRef, useState } from "react";
-import { 突く, 受ける, 与平を立て直す, 持ち場の間, 合戦の勲功, 手勢の倒し, 一騎駆け, 一騎駆けを終える, 率いている, 一騎駆けの残り, 一騎駆けの秒,
+import { 突く, 受ける, 与平を立て直す, 持ち場の間, 合戦の勲功, 手勢の倒し, 一騎駆け, 一騎駆けを終える, 率いている, 一騎駆けの残り, 一騎駆けの秒, 放つ手勢か, 騎馬の手勢か,
   視を回す, 視を戻す, 視を回しているか } from "./senaka.js";
 import { 下知の名 } from "./tezei.js";
 
@@ -379,7 +379,9 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, on寄り, onLe
             ? <p>左側に指を置くと<br />方向キーが出ます
                 <small>方向キーで与平が動き、手勢は与平の前に陣を組んで付いてくる。{卓 ? "J で突く、K で受ける、Shift で駆ける（どれも手勢の全体で）、L で一騎駆け" : "右の釦の突く・受ける・駆けるは、手勢の全体で行う"}</small>
                 <small>陣は視点の前を向く。左右へ押せば前を向いたまま横へ、手前へ押せば下がる。陣の向きを変えるには視点を回す</small>
-                <small>突く（全体）：前に敵がいる兵がいっせいに突く。受ける（全体）：押しているあいだ構えて受ける</small>
+                <small>{放つ手勢か(態.隊) ? "放て（全体）：間合いのうちの敵へ、弓・鉄砲がいっせいに放つ（放てを押さなければ控えて撃たない）。受ける（全体）：押しているあいだ構えて受ける"
+                  : 騎馬の手勢か(態.隊) ? "突く（全体）：前に敵がいる兵がいっせいに突く。駆けよを押して駆けながら突けば突撃（当たりが増す）。受ける（全体）：押しているあいだ構えて受ける"
+                  : "突く（全体）：前に敵がいる兵がいっせいに突く。受ける（全体）：押しているあいだ構えて受ける"}</small>
                 <small>一騎駆け：与平が手勢を離れて自分で戦う（もう一度押せば戻る。{一騎駆けの秒}秒たてば自ら戻る）</small>
                 <small>{卓 ? "右側をマウスでなぞるか、Q・E で視点が回ります" : "右側をなぞると視点が回ります（方向キーを押さえたままでも）"}</small></p>
             : <p>左側に指を置くと<br />方向キーが出ます
@@ -396,9 +398,13 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, on寄り, onLe
           <button type="button" className="snk-maru snk-ikki" aria-label={`一騎駆け（与平が手勢を離れて自分で戦う。もう一度押せば戻る。${一騎駆けの秒}秒たてば自ら戻る）`}
             onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); 一騎駆け(態); }}
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) 一騎駆け(態); } }}><span><i>⇗</i>一騎駆け</span></button>
-          <button type="button" className={`snk-maru snk-kakeru${入.駆 ? " press" : ""}`} aria-label="駆ける（全体）（押しているあいだ手勢と与平が駆け足）" {...釦("駆")}><span><i>⇡</i>駆ける<b className="zen">全体</b></span></button>
+          {/* 兵科（hitori/tezei_meibo.js。遊ぶ人の答え：兵科は「Aでいきましょうか」）：弓・鉄砲の手勢は突くの釦が「放て」に、騎馬の手勢は
+              駆けるの釦が「駆けよ」になる（駆けながら突けば突撃。hitori/senaka.js 駆け突き） */}
+          <button type="button" className={`snk-maru snk-kakeru${入.駆 ? " press" : ""}`} aria-label={騎馬の手勢か(態.隊) ? "駆けよ（全体）（押しているあいだ騎馬の手勢が駆ける。駆けながら突けば突撃になり当たりが増す）" : "駆ける（全体）（押しているあいだ手勢と与平が駆け足）"} {...釦("駆")}><span><i>⇡</i>{騎馬の手勢か(態.隊) ? "駆けよ" : "駆ける"}<b className="zen">全体</b></span></button>
           <button type="button" className={`snk-maru snk-ukeru${我.受 ? " press" : ""}`} aria-label="受ける（全体）（押しているあいだ手勢と与平が構えて受ける）" {...釦("受")}><span><i>◇</i>受ける<b className="zen">全体</b></span></button>
-          <button type="button" className={`snk-maru snk-tsuku${突押 || 態.t - 我.突始 < 0.22 ? " press" : ""}`} aria-label="突く（全体）（前に敵がいる手勢の兵と与平がいっせいに突く）" {...釦("突")}><span><i>⟋</i>突く<b className="zen">全体</b></span></button>
+          {放つ手勢か(態.隊)
+            ? <button type="button" className={`snk-maru snk-tsuku${突押 || 態.t - 我.突始 < 0.22 ? " press" : ""}`} aria-label="放て（全体）（間合いのうちの敵へ、手勢の弓・鉄砲がいっせいに放つ。込め直しの済んだ組だけ）" {...釦("突")}><span><i>➶</i>放て<b className="zen">全体</b></span></button>
+            : <button type="button" className={`snk-maru snk-tsuku${突押 || 態.t - 我.突始 < 0.22 ? " press" : ""}`} aria-label="突く（全体）（前に敵がいる手勢の兵と与平がいっせいに突く）" {...釦("突")}><span><i>⟋</i>突く<b className="zen">全体</b></span></button>}
         </> : <>
           {/* 一騎駆けのあいだ：同じ釦が「戻る」になり、押せばいつでも手勢へ戻る（手勢が駆け寄って陣を組む。遊ぶ人の申し出：
               「いつでも戻れるようにしたいです」「ボタンを増やさずに」）。残りの秒も出す */}

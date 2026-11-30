@@ -32,7 +32,7 @@ import { FIELD, layoutField, setFieldKind, setFieldSeed } from "../battle/field.
 import { makeCorps, placeSquads } from "../battle/corps.js";
 import { createBattle, stepBattle } from "../battle/engine.js";
 import { 記す, 限, 段の番, 取り立てを見る, 討ち取りの勲功, 内訳の文, 合戦ののちの伸び, 武将の段か, 預かる隊の勲功, 手勢の倒しを据える, 風雲の一人 } from "./fuun.js";
-import { 名簿の形を見る, 今の統率, 名簿の呼び名ら, 任せた隊に跡を移す } from "./tezei_meibo.js";
+import { 名簿の形を見る, 今の統率, 名簿の呼び名ら, 任せた隊に跡を移す, 手勢の兵科 } from "./tezei_meibo.js";
 
 /* 主命の重さ。山賊の数と、果たしたときの褒美 */
 export const 主命の重さ = {
@@ -169,7 +169,7 @@ export function 山賊の盤を組む(s, 務め = null, 任せ = null) {
   const W = FIELD.w, Hh = FIELD.h;
   const 我将 = { id: 主命の組, name: 任せ ? 任せ.呼び名 || 任せ.名 : 単独 ? `${f.名}の手勢` : `${上 ? 上.name : ""}の手の者`,
     lead: 任せ ? 今の統率(任せ) : 55, valor: 任せ ? 任せ.武勇 : 58, wit: 45, gov: 40,
-    retinue: 我の数, retTrain: 練, rost: 名簿(我の数, 任せ || 単独 ? ["yari"] : ["yari", "yari", "yumi"], "fk") };
+    retinue: 我の数, retTrain: 練, rost: 名簿(我の数, 任せ ? [手勢の兵科(f)] : 単独 ? ["yari"] : ["yari", "yari", "yumi"], "fk") };   // 任せた隊は手勢の兵科で（hitori/tezei_meibo.js 兵科）
   const 賊将 = { id: 山賊の隊, name: "山賊", lead: 38, valor: 60, wit: 30, gov: 10,
     retinue: 重.賊, retTrain: 40, rost: 名簿(重.賊, ["yari", "yumi", "yari"], "sz") };
   const P = makeCorps("P", 我将, 我の数, 0, 練, 60, W * 0.5, Hh * 0.7, -Math.PI / 2, 家.color || "#2F5D8C");

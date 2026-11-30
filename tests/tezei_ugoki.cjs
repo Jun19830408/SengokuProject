@@ -115,7 +115,7 @@ function 野を仕立てる(種名, 段, 揃 = {}) {
   if (揃.槍) for (const c of [...P, ...E]) for (const q of c.squads) q.type = 'yari';
   for (const c of [...P, ...E]) { c.formation = '横陣'; H.placeSquads(c, true); }
   const b = H.createBattle(P, E, 'P'); b.mode = 'field'; b.phase = 'fight'; b.dusk = 99999;
-  const 手 = H.手勢を組む(b, 'g0', { 手勢: H.手勢の数[段], 名: '与平', 武勇: 45, 統率: 揃.統率 ?? 80, 手勢の統率: 揃.手勢の統率 ?? 80 });
+  const 手 = H.手勢を組む(b, 'g0', { 手勢: H.手勢の数[段], 名: '与平', 武勇: 45, 統率: 揃.統率 ?? 80, 手勢の統率: 揃.手勢の統率 ?? 80, 兵科: 揃.兵科 });
   /* 待たせるときは、諸将の采配（battle/ai.js。〇.六秒ごと）も止める（敵の隊が接戦の下知で手勢の脇へ回り込まないように） */
   if (揃.待つ) { for (const c of b.corps) { c.auto = false; c.order = '待機'; c.tx = c.x; c.ty = c.y; } b.aiClock = 1e9; }
   for (let k = 0; k < 30; k++) { b.t += 0.02; H.新絵状態を進める(b, 0, null); }
@@ -861,6 +861,86 @@ const 落ち着き = H.静まりの秒 - 0.1;
     回す(4);
     { const fx = Math.cos(手.facing), fy = Math.sin(手.facing), 我 = 我の所(), 芯 = 兵の芯(), 前 = ((芯.x - 我.x) * fx + (芯.y - 我.y) * fy) * 尺;
       確('戻って陣を組めば、手勢は与平の前にいる', 前 > 1 && 前 < 12, `兵の芯は与平の${前.toFixed(1)}m 前・与平は${隔m(我0, 我).toFixed(1)}m 動いた`); }
+  }
+
+  console.log('\n── 十七　兵科（百人長から。上司の隊のその兵科の組から分け、持ち場は陣形のその兵科の置き場。弓・鉄砲は放て、騎馬は駆けよ）');
+  {
+    /* 遊ぶ人の申し出：「ここからは兵科を選べるようにしたいですが、○人隊と、大名における布陣で騎馬や弓の場所が決まっていて、
+       そことの整合が取れないように思いますので、何かいい方法がないか検討して提案してください」。答え：「Aでいきましょうか」 */
+    const 兵数 = (c) => c.squads.reduce((a, q) => a + Math.max(0, q.men), 0);
+    const 所を量る = (b, 手) => {
+      const 親 = b.corps.find((c) => c.id === 'g0'), 向 = 親.陣向き != null ? 親.陣向き : 親.facing, fx = Math.cos(向), fy = Math.sin(向);
+      const 前後 = (x, y) => (x - 親.x) * fx + (y - 親.y) * fy, 左右 = (x, y) => -(x - 親.x) * fy + (y - 親.y) * fx;
+      const 上 = 親.squads.filter((q) => q.men > 0).map((q) => 前後(q.x, q.y));
+      const 円 = H.持ち場の円を量る(親);
+      return { 前後: 前後(手.x, 手.y), 左右: 左右(手.x, 手.y), 上司の後: Math.min(...上), 上司の前: Math.max(...上), 円内: Math.hypot(手.x - 円.x, 手.y - 円.y) <= 円.r };
+    };
+    const 野ら = {};
+    for (const 兵科 of ['yari', 'yumi', 'teppo', 'kiba']) {
+      種 = 0x2B17;
+      const 場 = 野を仕立てる('heika', '百人長', { 兵科, 待つ: true });
+      野ら[兵科] = 場;
+      const 所 = 所を量る(場.b, 場.手);
+      確(`${H.兵科の名[兵科]}：手勢百人はみな${H.兵科の名[兵科]}の組（上司の隊のその兵科の組から分け、足りなければ槍組を替える）`,
+        Math.round(兵数(場.手)) === 100 && 場.手.squads.every((q) => q.type === 兵科) && 場.手.兵科 === 兵科, 場.手.squads.map((q) => `${q.type}${Math.round(q.men)}`).join('・'));
+      const 置き場 = 兵科 === 'yari' ? 所.前後 > 所.上司の前 : 兵科 === 'kiba' ? 所.左右 > 20 && 所.前後 < 所.上司の前 && 所.前後 > 所.上司の後 - 20 : 所.前後 < 所.上司の後;
+      確(`${H.兵科の名[兵科]}：はじめの持ち場は陣形の${兵科 === 'yari' ? '前' : 兵科 === 'kiba' ? '翼' : 'うしろ'}（持ち場の円の内）`, 置き場 && 所.円内,
+        `前後${Math.round(所.前後)}・左右${Math.round(所.左右)}歩（上司の組は前後${Math.round(所.上司の後)}〜${Math.round(所.上司の前)}）`);
+    }
+    確('鉄砲の組が上司の隊に足りなければ（鉄砲三十六人）、槍組を鉄砲に替えて分ける', (() => {
+      const 親 = 野ら.teppo.b.corps.find((c) => c.id === 'g0');
+      return !親.squads.some((q) => q.type === 'teppo' && q.men > 0) && Math.round(兵数(野ら.teppo.手)) === 100;
+    })());
+    確('弓・鉄砲の手勢は撃ち控え、騎馬の手勢は騎馬の手勢（hitori/senaka.js 放つ手勢か・騎馬の手勢か）', H.放つ手勢か(野ら.yumi.手) && H.放つ手勢か(野ら.teppo.手) && !H.放つ手勢か(野ら.yari.手)
+      && H.騎馬の手勢か(野ら.kiba.手) && !H.騎馬の手勢か(野ら.yumi.手));
+    {
+      /* 弓の手勢を率いているあいだは、放てを押したときだけ放つ。敵の隊を手勢の百五十歩先（弓の間合い百九十歩のうち）に据える */
+      種 = 0x3C51;
+      const { b, 手, 態, 回す } = 野を仕立てる('heika2', '百人長', { 兵科: 'yumi', 待つ: true });
+      const 敵 = b.corps.find((c) => c.side === 'E');
+      回す(0.1);          // 背中越しに率い始める（一コマ描けば、手勢に率いの刻比が据わる）
+      敵.x = 手.x; 敵.y = 手.y - 150; 敵.tx = 敵.x; 敵.ty = 敵.y; H.placeSquads(敵, true);
+      回す(1.5);
+      const 控え = (b.発射数 || {})[手.id] || 0;
+      確('率いているあいだ、弓の手勢は間合いに敵がいても放ての下知が無ければ放たない（撃ち控え）', 控え === 0 && H.率いている(態), `放った数 ${控え}`);
+      const 気0 = 態.我.気;
+      確('突くの釦は放て：押せば手勢へ放ての下知が出て、与平は突かず、気力も使わない', H.突く(態) && 手.放ち要求 === true && !態.総突き && !態.我.撃 && 態.我.気 === 気0);
+      回す(0.6);
+      const 放ち = (b.発射数 || {})[手.id] || 0;
+      確('放てのあと、込め直しの済んだ組がいっせいに放つ（一つの組は一度）', 放ち >= 1 && 放ち <= 手.squads.length, `放った組 ${放ち}・組の数 ${手.squads.length}`);
+      回す(0.6);
+      確('放ちの窓が過ぎれば、また控える', ((b.発射数 || {})[手.id] || 0) === 放ち);
+    }
+    {
+      /* 騎馬の手勢：駆けよを押しているあいだと放して 駆け突きの間 のうちに突けば、突撃として当たりが増す（hitori/senaka.js 駆け突き） */
+      種 = 0x4D62;
+      const { 手, 回す } = 野を仕立てる('heika3', '百人長', { 兵科: 'kiba', 待つ: true });
+      回す(0.5);
+      確('駆けよを押さなければ、駆けていた刻は控えない', 手.駆けていた刻 == null);
+      回す(0.5, 0, -1, true);
+      確('駆けよを押して動かせば、手勢が駆けていた刻を控える（その刻から駆け突きの間のうちの突きは当たりが駆け突きの倍）', 手.駆けていた刻 != null && H.駆け突きの倍 > 1 && H.駆け突きの間 > 0,
+        `倍 ${H.駆け突きの倍}・間 ${H.駆け突きの間}秒`);
+    }
+    {
+      /* 合戦の画面の釦：弓の手勢は「放て」、騎馬の手勢は「駆けよ」 */
+      const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 8)); }); };
+      for (const [兵科, 見る, 文] of [['yumi', '.snk-tsuku', '放て'], ['kiba', '.snk-kakeru', '駆けよ'], ['yari', '.snk-tsuku', '突く']]) {
+        H.setBattleMap(null); H.setFieldSeed('heika4', 'y'); H.layoutField(7000, 6);
+        const W = H.FIELD.w, Hh = H.FIELD.h;
+        const P = [H.makeCorps('P', 将(0, true), 0, 900, 75, 75, W * 0.5, Hh * 0.7, -Math.PI / 2, '#2F5D8C')];
+        const E = [H.makeCorps('E', 将(10, true), 0, 900, 75, 75, W * 0.5, Hh * 0.3, Math.PI / 2, '#B0483C')];
+        for (const c of [...P, ...E]) { c.formation = '横陣'; H.placeSquads(c, true); }
+        const b = H.createBattle(P, E, 'P'); b.mode = 'field'; b.phase = 'deploy'; b.dusk = 1100; b.face = 'S'; b.myFar = false;
+        const 一人 = { 身分: '足軽', 隊id: 'g0', 体力: 80, 武勇: 45, 統率: 40, 一度きり: true, 名: '与平', 風雲: true, 首の勲功: H.首の勲功, 雑兵の端: 0, 段: '百人長', 手勢: 100, 手勢の定め: 100, 兵科 };
+        const root = createRoot(document.getElementById('r'));
+        await act(async () => { root.render(React.createElement(BattleScreen, { ctx: { b, pName: '織田家', eName: '今川家', pColor: '#2F5D8C', eColor: '#B0483C', place: '試しの野', mode: 'field', 一人 }, land: true, onEnd: () => {} })); });
+        await flush();
+        await act(async () => { window.__降り(1); }); await flush();
+        const el = document.querySelector(見る);
+        確(`${H.兵科の名[兵科]}の手勢を率いるとき、釦は「${文}」`, !!el && el.textContent.includes(文), el ? el.textContent : '釦が無い');
+        await act(async () => { root.unmount(); }); await flush();
+      }
+    }
   }
 
   const 拾う = errs.filter((e) => !/act\(|not wrapped|ReactDOMTestUtils/.test(e));

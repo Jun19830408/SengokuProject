@@ -32,6 +32,9 @@
          広いほど候補が多く、素質と武勇が高い。候補には出の郡と長の名がある。雇うには支度金が要る。五人長・十人長は変わらない
      十三、百人長からの訓練と、山賊退治に行かせた隊の跡：遊ぶ人の申し出（「2つの50人長の統率と武勇を訓練で上げることも内政で
          できるようにしたいです」「山賊退治に行かせることと、訓練で自分の部隊のパラメーターがあがるようにしたいですね」）
+     十四、兵科（百人長から。遊ぶ人の答え：兵科は「Aでいきましょうか」）：屋敷で手勢の兵科を選ぶ。弓は得物が要らず、鉄砲・騎馬は
+         手勢の定めの人数ぶんの鉄砲・馬を、住む城の市の相場の一割で買い足して揃えれば選べる。替えれば隊の練れが一割下がる。
+         取り立てで得物が足りなくなれば槍に戻す
    を確かめる。値はみな仮。
    ============================================================ */
 const path = require('path');
@@ -445,6 +448,64 @@ const 新しい風雲 = (身分) => { const s = initState('oda'); H.風雲を始
     const 跡2 = H.任せた隊に跡を移す(f, 隊.id, 0, true);
     確('皆討たれれば、その枠は欠員になる', 跡2 && 跡2.後 === null && 跡2.減 === 43 && f.手勢.名簿.filter((m) => m.欠).length === 2);
     確('欠員の枠や無い枠には跡を移さない', H.任せた隊に跡を移す(f, 'なし', 10, true) === null);
+  }
+
+  console.log('\n── 十四　兵科（百人長から。弓は得物が要らず、鉄砲・騎馬は鉄砲・馬を揃えれば選べる。替えれば練れが下がる）');
+  {
+    const s = 新しい風雲('百人長'), f = s.風雲; H.手勢の名簿を整える(f, s.year, s.month);
+    確('兵科を選べるのは百人長・三百人長（五十人長は槍のまま）', H.兵科の身分か('百人長') && H.兵科の身分か('三百人長') && !H.兵科の身分か('五十人長') && !H.兵科の身分か('物頭')
+      && H.手勢の兵科({ ...f, 身分: '五十人長' }) === 'yari');
+    確('はじめは槍', H.手勢の兵科(f) === 'yari' && H.兵科を替えられるか(f, 'yari') === 'いまの兵科');
+    確('弓は得物が要らず、すぐ選べる', H.兵科に要る数(f, 'yumi') === 0 && H.兵科を替えられるか(f, 'yumi') === null);
+    確('鉄砲・騎馬は手勢の定めの人数（百人長は百）ぶんの鉄砲・馬が要る', H.兵科に要る数(f, 'teppo') === 100 && H.兵科に要る数(f, 'kiba') === 100
+      && H.兵科を替えられるか(f, 'teppo') === '鉄砲が足りない（0／100挺）' && H.兵科を替えられるか(f, 'kiba') === '馬が足りない（0／100頭）', H.兵科を替えられるか(f, 'kiba'));
+    const 馬値 = H.得物の値(s, f, 'kiba'), 砲値 = H.得物の値(s, f, 'teppo');
+    確('得物の値は住む城の市の相場の一割（一五四六年は鉄砲が馬よりずっと高い）', 馬値 > 0.1 && 馬値 < 0.4 && 砲値 > 1.5 && 砲値 < 2.6, `馬 ${馬値.toFixed(2)}貫・鉄砲 ${砲値.toFixed(2)}貫`);
+    f.金 = 10;
+    const 買 = H.得物を買い足す(s, f, 'kiba');
+    確('金の届くだけ買い足す（金十貫なら馬は三十頭あまり）', 買 === Math.floor(10 / 馬値) && H.得物の数(f, 'kiba') === 買 && f.金 === 10 - Math.ceil(馬値 * 買) && f.金 >= 0, `${買}頭・残りの金 ${f.金}貫`);
+    f.金 = 100; H.得物を買い足す(s, f, 'kiba');
+    確('足りないぶんまでしか買わない（百頭で止まる）', H.得物の数(f, 'kiba') === 100 && H.得物を買い足す(s, f, 'kiba') === 0);
+    const 練前 = f.手勢.名簿.map((m) => m.練れ);
+    確('揃えば騎馬に替えられ、替えれば隊の練れが一割下がる（五割を下回らない）', H.兵科を替える(f, 'kiba') && H.手勢の兵科(f) === 'kiba'
+      && f.手勢.名簿.every((m, i) => Math.abs(m.練れ - Math.max(0.5, Math.round((練前[i] - 0.1) * 100) / 100)) < 1e-9));
+    H.兵科を替える(f, 'yumi');
+    確('替えても買った馬は手もとに残り、また騎馬に戻せる', H.得物の数(f, 'kiba') === 100 && H.兵科を替えられるか(f, 'kiba') === null);
+    H.兵科を替える(f, 'kiba');
+    f.身分 = '三百人長'; H.手勢の名簿を整える(f, s.year, s.month);
+    確('三百人長に上がって馬が足りなくなれば（百頭／三百頭）、槍に戻す（戻した訳を残す）', H.手勢の兵科(f) === 'yari' && f.手勢.兵科の戻り && f.手勢.兵科の戻り.兵科 === 'kiba'
+      && H.兵科に要る数(f, 'kiba') === 300);
+  }
+  {
+    /* 屋敷の画面（百人長）：兵科の釦・鉄砲と馬の手もとの数・買い足す釦 */
+    const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 6)); }); };
+    const s = 新しい風雲('百人長'); s.風雲.金 = 40;
+    let 今 = s;
+    function 包む() {
+      const [g, setG] = React.useState(s);
+      今 = g;
+      return React.createElement('div', { style: { display: 'flex' } }, React.createElement(H.FuunYashiki, { g, land: true, onTitle: () => {}, on月送り: () => {}, on知らせを閉じる: () => {},
+        on風雲を改める: (改) => setG((p) => { const n = structuredClone(p); 改(n.風雲, n); return n; }) }));
+    }
+    const root = createRoot(document.getElementById('r'));
+    await act(async () => { root.render(React.createElement(包む)); }); await flush(); await flush();
+    const 文 = () => document.body.textContent;
+    const 釦 = (t) => [...document.querySelectorAll('button')].find((b) => b.textContent === t);
+    確('手勢の欄に兵科の行が出る（いまの兵科と持ち場・四つの釦・鉄砲と馬の手もとの数）', /手勢の兵科 槍/.test(文()) && /持ち場は陣形の前/.test(文()) && ['槍', '弓', '鉄砲', '騎馬'].every((t) => !!釦(t))
+      && /鉄砲 0／100挺/.test(文()) && /馬 0／100頭/.test(文()));
+    確('鉄砲・騎馬は得物が揃うまで押せない（弓は押せる）', 釦('鉄砲').disabled && 釦('騎馬').disabled && !釦('弓').disabled);
+    await act(async () => { 釦('弓').click(); }); await flush();
+    確('弓を押せば弓に替わり、持ち場はうしろと出る', H.手勢の兵科(今.風雲) === 'yumi' && /手勢の兵科 弓/.test(文()) && /持ち場は陣形のうしろ/.test(文()));
+    const 買う = [...document.querySelectorAll('button')].find((b) => /頭買い足す$/.test(b.textContent));
+    確('馬の買い足す釦に、金の届く数を出す', !!買う, 買う ? 買う.textContent : '');
+    await act(async () => { 買う.click(); }); await flush();
+    確('買い足せば馬が増え、金が減る', H.得物の数(今.風雲, 'kiba') > 0 && 今.風雲.金 < 40, `馬 ${H.得物の数(今.風雲, 'kiba')}頭・金 ${今.風雲.金}貫`);
+    await act(async () => { root.unmount(); }); await flush();
+    const s5 = 新しい風雲('五十人長');
+    const root2 = createRoot(document.getElementById('r'));
+    await act(async () => { root2.render(React.createElement(H.FuunYashiki, { g: s5, land: true, onTitle: () => {}, on月送り: () => {}, on知らせを閉じる: () => {}, on風雲を改める: () => {} })); }); await flush();
+    確('五十人長には兵科の行を出さない', !/手勢の兵科/.test(document.body.textContent));
+    await act(async () => { root2.unmount(); }); await flush();
   }
 
   const 拾う = errs.filter((e) => !/act\(|not wrapped|ReactDOMTestUtils/.test(e));

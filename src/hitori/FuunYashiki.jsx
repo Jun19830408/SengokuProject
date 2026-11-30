@@ -12,7 +12,8 @@ import { 主命の重さ, 働きかけの見込み, 予定を見る, 月番を�
 import { TOWNS } from "../data/castles.js";
 import { 住まいの絵 } from "./sumai_e.jsx";
 import { 名簿の形を見る, 手勢の名簿を整える, 雇えるか, 手勢を雇う, 暇を出す, 今の統率, 名簿の扶持, 手勢の統率を量る,
-  補充できるか, 補充する, みな補充する, 欠けの数, 欠けの和, 新参の値, 扶持の枠, 雇える範囲, 支度金, 長の呼び名, 内政の身分か } from "./tezei_meibo.js";
+  補充できるか, 補充する, みな補充する, 欠けの数, 欠けの和, 新参の値, 扶持の枠, 雇える範囲, 支度金, 長の呼び名, 内政の身分か,
+  兵科の身分か, 兵科の並び, 兵科の名, 兵科の得物, 手勢の兵科, 得物の数, 兵科に要る数, 得物の値, 得物を買い足す, 兵科を替えられるか, 兵科を替える, 兵科替えの練れ } from "./tezei_meibo.js";
 import { 実効の統率 } from "./tezei.js";
 
 /* ==========================================================================
@@ -285,6 +286,37 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
         {欠け > 0 && <button className="btn sm" style={{ marginLeft: 8 }} onClick={() => 改める((ff) => みな補充する(ff))}>みな新参で埋める</button>}
       </div>
       <div style={{ fontSize: 12, marginTop: 4 }}>扶持 <b className="num">{扶持}</b><span style={{ color: U.dim }}> ／ 枠 {枠}{内政 && 枠 > 形.枠 ? `（身分の枠${形.枠}に、開墾で${枠 - 形.枠}を足す）` : ""}</span>{棒(扶持, 枠, "#8A6A3A")}</div>
+      {兵科の身分か(f.身分) && (() => {
+        /* 兵科（百人長から。hitori/tezei_meibo.js 兵科。遊ぶ人の答え：「Aでいきましょうか」）。いまの兵科と持ち場、替える釦、鉄砲・馬の
+           手もとの数と買い足す釦 */
+        const 今 = 手勢の兵科(f), 持ち場 = { yari: "前（槍の立つ所）", yumi: "うしろ（弓の立つ所）", teppo: "うしろ（鉄砲の立つ所）", kiba: "翼（騎馬の立つ所）" };
+        return (
+          <div style={{ fontSize: 11.5, lineHeight: 1.75, marginTop: 5, border: `1px solid ${U.line2}`, borderRadius: 6, padding: "5px 8px" }}>
+            <div>手勢の兵科 <b>{兵科の名[今]}</b><span style={{ color: U.dim }}>（合戦では上司の隊の{兵科の名[今]}の組から分け、持ち場は陣形の{持ち場[今]}）</span></div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
+              {兵科の並び.map((k) => {
+                const 訳 = 兵科を替えられるか(f, k);
+                return <button key={k} className={`btn sm ${今 === k ? "on" : ""}`} disabled={!!訳 && 今 !== k} title={訳 || `${兵科の名[k]}に替える（隊の練れが${Math.round(兵科替えの練れ * 100)}%下がる）`}
+                  onClick={() => { if (!訳) 改める((ff) => 兵科を替える(ff, k)); }}>{兵科の名[k]}</button>;
+              })}
+            </div>
+            {["teppo", "kiba"].map((k) => {
+              const 得 = 兵科の得物[k], 有 = 得物の数(f, k), 要 = 兵科に要る数(f, k), 値 = 得物の値(g, f, k);
+              const 足りぬ = Math.max(0, 要 - 有), 買える = Math.min(足りぬ, Math.floor((f.金 || 0) / Math.max(1e-9, 値) + 1e-9));
+              return (
+                <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3 }}>
+                  <span style={{ flex: 1 }}>{得.名} <b className="num">{有}</b>／{要}{得.単位}
+                    <span style={{ color: U.dim }}>（一{得.単位} {値.toFixed(1)}貫{足りぬ ? `・足りぬ${足りぬ}${得.単位}で${Math.ceil(値 * 足りぬ)}貫` : "・揃っている"}）</span></span>
+                  {足りぬ > 0 && <button className="btn sm" disabled={!買える} onClick={() => on風雲を改める && on風雲を改める((ff, gg) => { 得物を買い足す(gg, ff, k); })}>
+                    {買える ? `${買える}${得.単位}買い足す` : "金が足りない"}</button>}
+                </div>
+              );
+            })}
+            <div style={{ color: U.dim }}>弓は要る得物が無い。鉄砲・騎馬は手勢の定めの人数ぶん揃えば選べる（買った得物は残る）。兵科を替えると隊の練れが下がる。
+              {f.手勢.兵科の戻り && ` 取り立てで手勢が増え、${兵科の名[f.手勢.兵科の戻り.兵科]}の得物が足りなくなったので槍に戻した。`}</div>
+          </div>
+        );
+      })()}
       {範囲 && (
         /* 内政（五十人長から上。hitori/tezei_meibo.js 内政）：開墾の度・雇える範囲・手もとの金 */
         <div style={{ fontSize: 11.5, lineHeight: 1.75, marginTop: 5, border: `1px solid ${U.line2}`, borderRadius: 6, padding: "5px 8px" }}>

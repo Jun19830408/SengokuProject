@@ -101,15 +101,23 @@ export function 手勢を組む(b, 隊id, 一人) {
   if (!親) return null;
   const 敵 = b.corps.filter((c) => c.side !== 親.side && !c.dead && !c.destroyed);
   const 敵まで = (q) => { let m = 1e12; for (const e of 敵) { const d = (e.x - q.x) ** 2 + (e.y - q.y) ** 2; if (d < m) m = d; } return m; };
-  /* 敵に近い槍組から取る（槍組が無ければ、ほかの組から） */
+  /* 手勢の兵科（百人長から選べる。hitori/tezei_meibo.js 兵科。遊ぶ人の答え：兵科は「Aでいきましょうか」）。その兵科の組のうち
+     敵に近い組から取る。その兵科の組が手勢の人数に足りなければ、残りは槍組から（槍組も無ければ、ほかの組から）取り、その兵科に
+     替える（手勢が自分の得物を持ち込む形。戦の跡で生き残りを上司の名簿の組（src）に戻すときは、名簿の兵科のまま）。
+     槍なら、これまでどおり敵に近い槍組から取る（槍組が無ければ、ほかの組をその兵科のまま取る） */
+  const 兵科 = (一人 && 一人.兵科) || "yari";
   const 生 = 親.squads.filter((q) => q.men > 0);
-  const 元ら = (生.some((q) => q.type === "yari") ? 生.filter((q) => q.type === "yari") : 生).sort((a, z) => 敵まで(a) - 敵まで(z));
+  const 同じ = 生.filter((q) => q.type === 兵科).sort((a, z) => 敵まで(a) - 敵まで(z));
+  const 槍ら = 生.filter((q) => q.type === "yari" && q.type !== 兵科).sort((a, z) => 敵まで(a) - 敵まで(z));
+  const ほか = 生.filter((q) => q.type !== 兵科 && q.type !== "yari").sort((a, z) => 敵まで(a) - 敵まで(z));
+  const 元ら = 兵科 === "yari" ? (同じ.length ? 同じ : ほか) : [...同じ, ...槍ら, ...ほか];
   const 取る = []; let 残り = 数;
+  const 替える = 兵科 !== "yari";                     // 槍は組の兵科を替えない（これまでどおり）
   for (const q of 元ら) {
     if (残り <= 0) break;
-    if (q.men <= 残り + 0.5) { 取る.push(q); 残り -= q.men; continue; }
+    if (q.men <= 残り + 0.5) { if (替える && q.type !== 兵科) q.type = 兵科; 取る.push(q); 残り -= q.men; continue; }
     /* 組を分ける。分けた兵は同じ名簿の組（src）のまま（戦の跡で生き残りを足し合わせる） */
-    const 分 = { ...q, id: `${q.id}#手勢`, men: 残り, max: 残り, engaged: false, foe: null, link: null, aim: null,
+    const 分 = { ...q, id: `${q.id}#手勢`, type: 替える ? 兵科 : q.type, men: 残り, max: 残り, engaged: false, foe: null, link: null, aim: null,
       cool: 0, seed: (q.seed || 0) + 517 };
     q.men -= 残り; q.max = Math.max(q.men, (q.max || 50) - 残り);
     取る.push(分); 残り = 0;
@@ -134,6 +142,9 @@ export function 手勢を組む(b, 隊id, 一人) {
     /* 身分の定めの人数（名簿に欠員があれば 数 より多い）。馬上か（hitori/senaka.js）・組頭を立てるか（battle/shinga.js
        組頭の番）は、今の人数でなく身分で決める */
     手勢の定め: Math.max(数, (一人 && 一人.手勢の定め) || 0),
+    /* 兵科（上）。弓・鉄砲の手勢は、背中越しに率いているあいだ、放ての下知（hitori/senaka.js 突く）のときだけ放つ（battle/engine.js
+       撃ち控え）。率いていなければ、ふだんの弓・鉄砲の組と同じく、間合いに入った敵へ放つ */
+    兵科, 撃ち控え: 兵科 === "yumi" || 兵科 === "teppo",
     /* 盤で上司の隊について歩むときの向き直りは、上司の統率で（battle/engine.js。手勢の将＝与平の統率で鈍らせない。
        遊ぶ人の申し出：「盤にしても自隊だけ遅れており変です」） */
     歩みの統率: (親.gen && 親.gen.lead) || 60,
@@ -158,13 +169,33 @@ export function 手勢を組む(b, 隊id, 一人) {
   placeSquads(親, false);
   /* はじめの座：上司の隊のいちばん前の組の前へ出す。分けた兵は上司の組と同じ所に立つので、そのままでは兵の列が
      上司の兵の列と重なり、どれが手勢か見分けられない。手勢のいちばん後ろの兵の列が、上司のいちばん前の兵の列より
-     三歩前に来る所（組の兵は十人ずつ列を作り、列は二.七歩ごと。battle/shinga.js） */
+     三歩前に来る所（組の兵は十人ずつ列を作り、列は二.七歩ごと。battle/shinga.js）。
+     兵科を選んだ手勢（上の 兵科）は、陣形でその兵科の立つ所（battle/corps.js FORM_ROLE。槍は前、弓・鉄砲はうしろ、騎馬は翼）に
+     合わせる：弓・鉄砲は、手勢のいちばん前の兵の列が上司のいちばんうしろの兵の列より三歩うしろに来る所へ、騎馬は、上司の隊の
+     右の端の組の外（手勢の左の端の兵の列が上司の右の端の兵より三歩外）の、上司の隊の真ん中の高さへ下げる */
   {
     const 向 = 親.陣向き != null ? 親.陣向き : 親.facing, fx = Math.cos(向), fy = Math.sin(向);
-    const 上司の前 = Math.max(...親.squads.filter((q) => q.men > 0).map((q) => q.x * fx + q.y * fy).concat([親.x * fx + 親.y * fy]));
-    const 手勢の後 = Math.min(...c.squads.map((q) => q.x * fx + q.y * fy - (Math.ceil(Math.min(50, q.men) / 10) - 1) * 2.7));
-    const 出 = 上司の前 + 3 - 手勢の後;
-    if (出 > 0) { c.x += fx * 出; c.y += fy * 出; }
+    const 立つ = 親.squads.filter((q) => q.men > 0);
+    const 列の奥 = (q) => (Math.ceil(Math.min(50, q.men) / 10) - 1) * 2.7;
+    const 前後 = (q) => q.x * fx + q.y * fy, 左右 = (q) => -q.x * fy + q.y * fx;
+    if (兵科 === "yumi" || 兵科 === "teppo") {
+      const 上司の後 = Math.min(...立つ.map((q) => 前後(q) - 列の奥(q)).concat([親.x * fx + 親.y * fy]));
+      const 手勢の前 = Math.max(...c.squads.map(前後));
+      const 下 = 手勢の前 - (上司の後 - 3);
+      if (下 > 0) { c.x -= fx * 下; c.y -= fy * 下; }
+    } else if (兵科 === "kiba") {
+      const 上司の右 = Math.max(...立つ.map((q) => 左右(q) + 2.2).concat([-親.x * fy + 親.y * fx]));
+      const 手勢の左 = Math.min(...c.squads.map((q) => 左右(q) - 2.2));
+      const 寄 = 上司の右 + 3 - 手勢の左;
+      const 真中 = 立つ.length ? 立つ.reduce((a, q) => a + 前後(q), 0) / 立つ.length : 親.x * fx + 親.y * fy;
+      const 前の寄 = 真中 - (c.x * fx + c.y * fy);
+      c.x += -fy * 寄 + fx * 前の寄; c.y += fx * 寄 + fy * 前の寄;
+    } else {
+      const 上司の前 = Math.max(...立つ.map(前後).concat([親.x * fx + 親.y * fy]));
+      const 手勢の後 = Math.min(...c.squads.map((q) => 前後(q) - 列の奥(q)));
+      const 出 = 上司の前 + 3 - 手勢の後;
+      if (出 > 0) { c.x += fx * 出; c.y += fy * 出; }
+    }
     c.facing = 向; c.陣向き = 向; c.tx = c.x; c.ty = c.y;
     placeSquads(c, true);
   }
