@@ -17,6 +17,7 @@ import { 名簿の形を見る, 手勢の名簿を整える, 雇えるか, 手�
 import { 実効の統率 } from "./tezei.js";
 import { 組下の身分か, 組下を整える, 組の人数, 組頭の数, 目をかけられるか, 目をかける, 目をかける費え, 目をかける上げ, 推挙できるか, 推挙する, 推挙の手柄, 推挙の覚え,
   組の兵科を替えられるか, 組の兵科を替える, 組下の得物の数, 組下の得物の値, 組下の得物を買い足す, 組下の得物の上, 逐電の境, 崩れの忠誠 } from "./kumishita.js";
+import { 知行の身分か, 知行の村を整える, 年貢の割ら, 年貢の割を替える, 村の数, 石を貫に, 一揆の境, 逃散の境, 普請の費え, 普請の伸び } from "./chigyou.js";
 
 /* ==========================================================================
    風雲モードの屋敷の画面（五の三の骨組み）
@@ -104,6 +105,9 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
   /* 組下（物頭・侍大将。hitori/kumishita.js）：まだ組頭がいなければ迎える */
   const 組下要る = 組下の身分か(f.身分) && !f.討死 && (!f.組下 || (f.組下.組頭ら || []).length < 組頭の数);
   useEffect(() => { if (組下要る && on風雲を改める) on風雲を改める((ff, gg) => { 組下を整える(gg); }); }, [組下要る, f.身分]); // eslint-disable-line
+  /* 知行の村（物頭・侍大将。hitori/chigyou.js）：まだ無ければ、住む城の郡の村として持つ */
+  const 知行の村要る = 知行の身分か(f.身分) && !f.討死 && f.知行 > 0 && !f.知行の村;
+  useEffect(() => { if (知行の村要る && on風雲を改める) on風雲を改める((ff, gg) => { 知行の村を整える(gg); }); }, [知行の村要る, f.身分]); // eslint-disable-line
   const 家中 = (g.monthEvents || []).slice(0, 8);
   /* 妻子（hitori/kazoku.js）：家老から上か、妻か子があれば欄を出す。縁談・元服の問いは、名乗りの問いのあとに出す */
   const 妻子を出す = !f.討死 && (城主の段か(f.身分) || !!主人公の妻(g) || (f.子ら || []).length > 0);
@@ -129,6 +133,13 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
             勲功 <b className="num">{f.勲功}</b>
             <span style={{ color: U.dim }}>（まだ賞されていない勲功 {未賞}。勲功を得た次の月送りか、正月・七月の論功行賞で加増に換わる）</span>
           </div>
+          {/* 感状（hitori/koumyou.js。一番槍・一番乗り・殿の功名で主君から賜る） */}
+          {(f.感状 || []).length > 0 && (
+            <div style={{ fontSize: 12, marginTop: 6 }}>
+              感状 <b className="num">{f.感状.length}</b> 通
+              <span style={{ color: U.dim }}>（{[...new Set(f.感状.map((x) => x.功名))].map((n) => `${n}${f.感状.filter((x) => x.功名 === n).length}`).join("・")}）</span>
+            </div>
+          )}
         </>
       ) : (
         <div style={{ fontSize: 12, marginTop: 10 }}>
@@ -431,6 +442,29 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
       })}
     </div>
   );
+  /* 知行の村の欄（物頭・侍大将。案の 内一「知行の村を治める」。hitori/chigyou.js） */
+  const 知村 = f.知行の村;
+  const 知行の欄 = 知行の身分か(f.身分) && 知村 && !終わり && (
+    <div className="card" style={{ maxWidth: "none", maxHeight: "none", padding: 11 }}>
+      <div className="sec" style={{ marginTop: 0 }}>知行の村（{知村.郡}{村の数(f)}か村・{f.知行}石）</div>
+      <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.7 }}>
+        年貢の割を選ぶ（次の月の年貢から効く）。重いほど金は増えるが民の心が下がり、民の心が{一揆の境}を下回れば一揆、{逃散の境}を
+        下回れば百姓の逃散が起きうる。月の行いの検地で隠し田を見つけ、用水の普請で石高を上げれば、禄高が上がる。
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+        {年貢の割ら.map((x) => (
+          <button key={x.名} className={`btn sm ${知村.割 === x.名 ? "on" : ""}`}
+            onClick={() => on風雲を改める && on風雲を改める((ff) => { 年貢の割を替える(ff, x.名); })}>
+            {x.名}<span className="num" style={{ fontSize: 10.5, opacity: 0.8, marginLeft: 4 }}>年貢 月{((f.知行 || 0) * x.割 * 石を貫に / 12).toFixed(1)}貫・民の心は{x.民の的}へ</span>
+          </button>
+        ))}
+      </div>
+      <div className="num" style={{ fontSize: 12, marginTop: 6 }}>
+        民の心 <b style={{ color: 知村.民 < 一揆の境 ? "#B0483C" : undefined }}>{知村.民}</b>
+        <span style={{ color: U.dim }}>・隠し田 あと{知村.隠し田}石・用水の普請 {知村.普請}度（次は金{普請の費え(f)}貫で{普請の伸び(f)}石）</span>
+      </div>
+    </div>
+  );
   const 行いの欄 = (
     <div className="card" style={{ maxWidth: "none", maxHeight: "none", padding: 11 }}>
       {予 && !終わり && (
@@ -532,6 +566,7 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
           {身の欄}
           {手勢の欄}
           {組下の欄}
+          {知行の欄}
           {城の欄}
           {下準備の欄}
           {妻子を出す && <妻子の欄 g={g} />}

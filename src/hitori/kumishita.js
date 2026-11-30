@@ -280,6 +280,7 @@ export function 組をみな納める(b) {
   const 組下の隊 = b.corps.find((x) => x.id === 下.親), 元 = b.corps.find((x) => x.id === 下.預かる隊);
   if (!組下の隊 || !元) return;
   if (b.軍議 && (組下の隊.feats || []).includes("伏兵成功")) b.軍議.伏せ成功 = true;   // 勲功の策の功（hitori/gungi.js 軍議の働き）
+  if (b.軍議) b.軍議.崩れた = !!(組下の隊.routed || 組下の隊.destroyed || 組下の隊.dead);   // 殿の功名（hitori/koumyou.js）
   for (const q of 組下の隊.squads) { q.engaged = false; q.foe = null; q.link = null; 元.squads.push(q); }
   for (const [鍵, v] of Object.entries(組下の隊.loss || {})) 元.loss[鍵] = (元.loss[鍵] || 0) + (Number(v) || 0);
   b.corps = b.corps.filter((x) => x !== 組下の隊);

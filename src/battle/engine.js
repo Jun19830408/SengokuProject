@@ -2987,6 +2987,10 @@ export function stepBattle(b, dt) {
         if (!引く) {
           q.engaged = true;
           if (!相手も引く && !相手が率い) melee.e.engaged = true;
+          /* 一番槍（風雲モードの功名。hitori/koumyou.js）：その側でいちばん先に敵と槍を合わせた隊 */
+          if (!b.一番槍) b.一番槍 = {};
+          if (!b.一番槍[c.side]) b.一番槍[c.side] = { 隊: c.id, t: b.t };
+          if (!相手も引く && !b.一番槍[melee.f.side]) b.一番槍[melee.f.side] = { 隊: melee.f.id, t: b.t };
           q.link = { x: melee.e.x, y: melee.e.y };      // 組み合っている相手
           q.噛み刻 = b.t;                                // 噛み合った刻。持ち場へ戻すのを控える
           /* 噛み合いは間合いを保つ（GDD 8.3）。
