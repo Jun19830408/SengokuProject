@@ -30,6 +30,9 @@ export const css = `
 /* 速さの指図は、帯の右端に一組で留める（GDD 15.1）。 */
 .bar .hayasa{display:flex;align-items:center;gap:5px;flex:0 0 auto}
 @media(max-width:560px){.bar .hayasa .btn.sm{padding:4px 6px;font-size:10.5px}}
+/* 極微速（GDD 8.11）のある盤では釦が六つになる。狭い画面で左の戦況の欄が削られすぎぬよう、
+   そのときだけ釦の左右の余白と間を少し詰める（釦が五つの盤は今までどおり）。 */
+@media(max-width:560px){.bar .hayasa.tsume{gap:3px}.bar .hayasa.tsume .btn.sm{padding:4px 4px}}
 .bar .btn{padding:5px 10px;font-size:12.5px}
 .bar .sel{padding:4px 8px;font-size:12px}
 .bar .kv{display:flex;align-items:center;gap:5px;color:${U.dim}}

@@ -22,6 +22,9 @@ import { 縦の縮み, 画の縦, 画の横, 視, 揚げ, 浮き, 隠れの際, 
 import { 木立を並べる, 木を描く } from "./mori.js";
 import { 里を並べる, 葦を描く, 村の道は横か, 家をよける, 家々を据える } from "./sato.js";
 import { 城の物を並べる, 城壁をよける } from "./tachimono.js";
+import { 槍の寸, 指物の寸, 馬印の寸, 色組, GZ as 写しの奥, 影X as 日影の横, 影Z as 日影の奥 } from "./rittai.js";
+import { 立体の寄り, 一m, 種番, 側番, 鍵を組む, 動時, 動きの時を進める, 動き席, 席を移す, 足を進める, 徒の姿, 見回し, 騎の立ち, 倒れの姿, 旗のコマ, 馬印の姿,
+  札を取る, 札を願う, 札倍, 枚の始め, 足りぬ札を焼く, 影の板を始める, 影の板を重ねる, 立体の計, 棚の具合 } from "./rittai_fuda.js";
 import { FIELD, HILLS, MOUNTAINS, FORESTS, WOODS, MARSH, VILLAGES, RIVERS, ROADS, ROAD,
   RIVER, hasRiver, riverShift, fieldScale, passable, terrainAt, 率いの刻比 } from "./field.js";
 
@@ -3178,12 +3181,29 @@ const 馬廻の席順 = (() => {
   a.sort((x, z) => d(x) - d(z) || x - z);
   return a;
 })();
+/* 立体の兵（寄り四.四から。rittai.js）で描くときの本陣の間合い。
+   立体の馬は実寸で前後に長い（鼻から尾まで二.四m＝七.七歩）ので、元の間合い（前後四.二歩）では前後の馬が重なる。
+   立体で描くときだけ、前後を七歩に広げた席（t.広）に立てる。元の席（t.x・t.y）と、歩兵が本陣をよける四角は
+   変えない――引いた眺めの絵と、背中越しの視点（本陣衆を見る）は元のままである。 */
+const 立体の陣 = { 横: 4.6, 奥: 7.0 };
+/* 広げた席では、将からの実の隔たり（横と前後の間合いを掛けたもの）の近い順に埋める。前後へ長く伸びず、将を囲む塊になる */
+const 広席順 = (() => {
+  const a = [];
+  for (let k = 0; k < 本陣の数; k++) if (k !== 12 && k !== 13) a.push(k);
+  const d = (k) => Math.hypot(((k % 5) - 2) * 立体の陣.横, (((k / 5) | 0) - 2) * 立体の陣.奥);
+  a.sort((x, z) => d(x) - d(z) || x - z);
+  return a;
+})();
+const 本陣の席 = () => ({ x: new Float32Array(本陣の数), y: new Float32Array(本陣の数),
+  歩距: new Float32Array(本陣の数), 速: new Float32Array(本陣の数),
+  進x: new Float32Array(本陣の数), 進y: new Float32Array(本陣の数),
+  描: new Float32Array(本陣の数), 初: false });
 const 本陣の態 = (c) => { let t = 本陣態.get(c);
   if (!t) { t = { x: new Float32Array(本陣の数), y: new Float32Array(本陣の数),
     歩距: new Float32Array(本陣の数), 速: new Float32Array(本陣の数),
     進x: new Float32Array(本陣の数), 進y: new Float32Array(本陣の数),
     描: new Float32Array(本陣の数),
-    数: 0, 初: false, 前x: 0, 前y: 0, 見t: -99, 借り先: null };
+    数: 0, 初: false, 前x: 0, 前y: 0, 見t: -99, 借り先: null, 広: 本陣の席() };
     本陣態.set(c, t); }
   return t; };
 
@@ -3274,36 +3294,42 @@ function 本陣衆を進める(c, b, dt, 本x, 本y) {
   const 向 = t.向;
   const lx = Math.cos(向 + Math.PI / 2), ly = Math.sin(向 + Math.PI / 2);
   const bx = -Math.cos(向), by = -Math.sin(向);
-  for (let n = 0; n < t.数; n++) {
-    /* 席。五×五の二十五席のうち、十二番が将、十三番が旗持。
-       残りが馬廻で、将に近い席から埋める（馬廻の席順）。 */
-    const 席 = n === 0 ? 12 : n === 1 ? 13 : 馬廻の席順[Math.min(馬廻の席順.length - 1, n - 2)];
-    const 列 = 席 % 5, 行 = (席 / 5) | 0;
-    /* 間合いは詰める。広いと歩兵の列に紛れて、本陣の塊として読めない */
-    const tx = 本x + lx * (列 - 2) * 4.6 + bx * (行 - 2) * 4.2;
-    const ty = 本y + ly * (列 - 2) * 4.6 + by * (行 - 2) * 4.2;
-    if (!t.初) { t.x[n] = tx; t.y[n] = ty; t.速[n] = 0; t.描[n] = c.facing || 0; continue; }
-    const vx = tx - t.x[n], vy = ty - t.y[n], d = Math.hypot(vx, vy);
-    let mv = 0;
-    if (d > 600 * 尺) { t.x[n] = tx; t.y[n] = ty; }            // ごく遠いとき（盤の繕いの取りこぼし）だけ据え直す
-    else if (d > 0.02) {
-      mv = Math.min(d, 185 * 尺 * dt);                          // 遅れた馬廻は駆けて追いつく
-      t.x[n] += vx / d * mv; t.y[n] += vy / d * mv;
-      t.進x[n] += (vx / d - t.進x[n]) * Math.min(1, dt * 3);
-      t.進y[n] += (vy / d - t.進y[n]) * Math.min(1, dt * 3);
+  /* 席へ向かわせる。元の席（t）と、立体の兵で描くときの広い席（t.広）の二組を、同じ筋で進める */
+  const 席を進める = (T, 間横, 間奥, 順) => {
+    for (let n = 0; n < t.数; n++) {
+      /* 席。五×五の二十五席のうち、十二番が将、十三番が旗持。
+         残りが馬廻で、将に近い席から埋める（馬廻の席順）。 */
+      const 席 = n === 0 ? 12 : n === 1 ? 13 : 順[Math.min(順.length - 1, n - 2)];
+      const 列 = 席 % 5, 行 = (席 / 5) | 0;
+      /* 間合いは詰める。広いと歩兵の列に紛れて、本陣の塊として読めない */
+      const tx = 本x + lx * (列 - 2) * 間横 + bx * (行 - 2) * 間奥;
+      const ty = 本y + ly * (列 - 2) * 間横 + by * (行 - 2) * 間奥;
+      if (!T.初) { T.x[n] = tx; T.y[n] = ty; T.速[n] = 0; T.描[n] = c.facing || 0; continue; }
+      const vx = tx - T.x[n], vy = ty - T.y[n], d = Math.hypot(vx, vy);
+      let mv = 0;
+      if (d > 600 * 尺) { T.x[n] = tx; T.y[n] = ty; }            // ごく遠いとき（盤の繕いの取りこぼし）だけ据え直す
+      else if (d > 0.02) {
+        mv = Math.min(d, 185 * 尺 * dt);                          // 遅れた馬廻は駆けて追いつく
+        T.x[n] += vx / d * mv; T.y[n] += vy / d * mv;
+        T.進x[n] += (vx / d - T.進x[n]) * Math.min(1, dt * 3);
+        T.進y[n] += (vy / d - T.進y[n]) * Math.min(1, dt * 3);
+      }
+      T.歩距[n] += mv;
+      T.速[n] += ((dt > 0 ? mv / dt : 0) - T.速[n]) * Math.min(1, dt * 6);
+      {                                      // 描く向き（兵と同じ筋）
+        const 的向 = Math.hypot(T.進x[n], T.進y[n]) > 0.3 && T.速[n] > 2.5 * 尺
+          ? Math.atan2(T.進y[n], T.進x[n]) : 向;
+        let d描 = 的向 - T.描[n];
+        while (d描 > Math.PI) d描 -= Math.PI * 2;
+        while (d描 < -Math.PI) d描 += Math.PI * 2;
+        T.描[n] += d描 * Math.min(1, dt * 4.5);
+      }
     }
-    t.歩距[n] += mv;
-    t.速[n] += ((dt > 0 ? mv / dt : 0) - t.速[n]) * Math.min(1, dt * 6);
-    {                                      // 描く向き（兵と同じ筋）
-      const 的向 = Math.hypot(t.進x[n], t.進y[n]) > 0.3 && t.速[n] > 2.5 * 尺
-        ? Math.atan2(t.進y[n], t.進x[n]) : 向;
-      let d描 = 的向 - t.描[n];
-      while (d描 > Math.PI) d描 -= Math.PI * 2;
-      while (d描 < -Math.PI) d描 += Math.PI * 2;
-      t.描[n] += d描 * Math.min(1, dt * 4.5);
-    }
-  }
-  t.初 = true;
+    T.初 = true;
+  };
+  if (!t.初) t.広.初 = false;
+  席を進める(t.広, 立体の陣.横, 立体の陣.奥, 広席順);
+  席を進める(t, 4.6, 4.2, 馬廻の席順);
 }
 
 /* ---- 見た目の状態を進める。読みは盤から、書きは WeakMap だけ ----
@@ -3467,7 +3493,11 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
         const 死 = new Uint8Array(50);
         for (let i = 0; i < Math.min(死数, 候.length); i++) {
           const n = 候[i]; 死[n] = 1;
-          if (態.倒れ.length < 1600) 態.倒れ.push({ x: s.sx[n] || q.x, y: s.sy[n] || q.y, s: 側0 });
+          /* 立t から下は、立体の兵（寄り四.四から）で倒れる姿を描くための控え――倒れた刻（動きの刻）・向き・兵科・一人ずつの癖の種 */
+          if (態.倒れ.length < 1600) { const 立h = 兵の種(q, n);
+            const 癖0 = 被り物の癖(立h, n, 変わり者(q, 組頭の番(q, c, 前alive)));
+            態.倒れ.push({ x: s.sx[n] || q.x, y: s.sy[n] || q.y, s: 側0,
+              立t: 動時.刻, 立a: s.描[n], 型: q.type, 立側: c.日和見 ? "Y" : 側0, 立h, 立癖: 癖0 === 1 ? 0 : 癖0 }); }
         }
         /* 詰める。空いた持ち場へ、いちばん後ろの生き残りを移す */
         let j = 前alive - 1;
@@ -3478,6 +3508,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
           s.sx[i] = s.sx[j]; s.sy[i] = s.sy[j]; s.速[i] = s.速[j]; s.歩距[i] = s.歩距[j];
           s.描[i] = s.描[j]; s.進x[i] = s.進x[j]; s.進y[i] = s.進y[j]; s.目[i] = s.目[j]; s.生[i] = 1;
           s.押x[i] = s.押x[j]; s.押y[i] = s.押y[j];
+          if (s.立) 席を移す(s.立, i, j);                 // 立体の兵の足の控え
           死[j] = 1; j--;
         }
       }
@@ -4258,18 +4289,120 @@ function 将の格(b, c) {
 }
 const 馬印の形 = { 大名: "金の唐傘", 総大将: "金の扇", 将: "長旗" };
 
+/* ==========================================================================
+   立体の兵（GDD 8.11）。寄り四.四からは、骨組みで組んだ立体の兵（rittai.js）を、姿ごとに焼いた絵（rittai_fuda.js）で貼る。
+   ここは、盤の見た目の状態（組態・本陣態）から、一人ずつの足と姿を進めて札の鍵を決めるところ。
+   ========================================================================== */
+/* 被り物（癖 〇・一＝陣笠、二＝鉢巻、三＝兜）。組でそろえる（組の種から決まる。上の 新絵の兵描き の h の上の桁は、
+   同じ組の兵なら同じ）。五十人の組に一人だけ、組のほかの兵と違う被り物の者が混じる（遊ぶ人の申し出：
+   「50人組に一人の割合にしたい」）。その一人の持ち場の番と被り物も、組の種から決める（刻ごとに変わらない）。
+   番が組の人数より大きければ、その組にはいない（欠けた組では、五十人に一人の割のまま少なくなる）。 */
+/* 組の兵ひとりの種（背丈・体格・立ち所・向きの散らし・被り物・指物を、この数から引く）。組の種と持ち場の番から決めるので、
+   刻ごとに変わらない。上の桁（二十一桁目から上）は組の種だけで決まり、同じ組の兵なら同じ */
+export const 兵の種 = (q, n) => (Math.imul((q.seed || 0) + 7, 2654435761) ^ Math.imul(n + 1, 40503)) >>> 0;
+function 変わり者(q, 頭) {
+  const k = Math.imul((q.seed || 0) + 11, 2246822519) >>> 0;
+  let 番 = (k >>> 7) % 50; if (番 === 頭) 番 = (番 + 7) % 50;
+  return 番 | ((k >>> 3) & 1) << 8;                 // 下の八桁が番、その上の一桁が被り物の選び
+}
+function 被り物の癖(h, n, 変わり) {
+  const r = (h >>> 27) % 16, 組の癖 = r < 8 ? 0 : r < 12 ? 1 : r < 15 ? 2 : 3;
+  if (n !== (変わり & 255)) return 組の癖;
+  const 別 = 変わり >> 8;
+  return 組の癖 < 2 ? (別 ? 3 : 2) : 組の癖 === 2 ? (別 ? 3 : 0) : (別 ? 2 : 0);
+}
+/* 元の型紙の絵だけで描く（撮り比べ・重さの比べ用の覗き窓。遊ぶ画面には出さない） */
+const 旧兵絵か = () => typeof window !== "undefined" && !!window.__旧兵絵;
+/* 歩兵の背の指物。はじめは歩兵の皆に差したが、密な場面では旗が並びすぎて兵が見えにくかったので、四人に一人にした
+   （組の種と持ち場の番から決めるので、刻ごとに変わらない）。馬廻は皆が差す。組頭と騎馬の組は差さない。 */
+const 指物を差すか = (h) => ((h >>> 11) & 3) === 0;
+/* 組の兵 n 番の被り物と、背の指物を差すか（描くときと同じ決まりを、外から確かめる口。tests/rittai.cjs）。
+   alive … 描く兵の数（組頭の番を決める） */
+export function 兵の見た目(q, c, alive, n) {
+  const h = 兵の種(q, n), 頭 = 組頭の番(q, c, alive);
+  return { 被り物: n === 頭 ? 3 : 被り物の癖(h, n, 変わり者(q, 頭)), 指物: n !== 頭 && q.type !== "kiba" && 指物を差すか(h), 組頭: n === 頭 };
+}
+/* 組の兵ひとり。返すのは体の札の鍵（rittai_fuda.js 鍵を組む）。頭（顔・髷・被り物）の札の鍵は 立首 に置く
+   （頭を体と分けない者――組頭――は −一） */
+let 立首 = -1;
+function 立体の兵(s, n, q, 頭か, 側, 前列, 尺2, b, 目, h, 癖) {
+  const st = s.立 || (s.立 = 動き席());
+  const 騎 = 頭か || q.type === "kiba", 歩速 = s.速[n], 止 = 歩速 < 14 * 尺2;
+  let 構的 = false, 突 = -1, 過 = -1;
+  if (!騎) {
+    if (q.type === "yari") {
+      /* 構え：前の二列が、足を止めて敵と向き合うとき。噛み合えば突く――一人ずつ間合いを変えて繰り出す
+         （一.七〜二.八秒に一度。動きの刻で回す） */
+      構的 = 前列 && 止 && !!(s.噛 || s.構);
+      if (構的 && s.噛) { const 周期 = 1.7 + ((h >>> 5) % 97) / 97 * 1.1, u = (動時.刻 / 周期 + ((h >>> 12) % 89) / 89) % 1; 突 = u < 0.62 ? u / 0.62 : -1; }
+    } else if (q.type === "yumi" || q.type === "teppo") {
+      /* 放ち：組が放った刻（s.撃刻）から、一人ずつ半秒までずらして放つ。放ったあと八秒（盤の刻）は構えたまま次を待つ */
+      const 経 = b.t - s.撃刻;
+      if (経 >= 0 && 経 < 8 && 止) {
+        構的 = true;
+        if (s.立撃 !== s.撃刻) { s.立撃 = s.撃刻; s.立撃刻 = 動時.刻; }
+        過 = (動時.刻 - s.立撃刻 - ((h >>> 5) % 50) / 100) / 1.7;
+        if (過 >= 1) 過 = -1;
+      }
+    }
+  }
+  const 歩姿 = 足を進める(st, n, s.歩距[n], 歩速, 騎, 構的, ((h >>> 8) % 97) / 97);
+  /* 陣笠は二つの癖（〇と一。つばの縁の色が違うだけ）を一つの絵にまとめる（絵の種類を減らす） */
+  if (癖 === 1) 癖 = 0;
+  const 側n = 側番[側];
+  if (騎) {
+    const 姿 = 歩姿 >= 0 ? 歩姿 : 騎の立ち(((h >>> 4) % 251) / 251), 色 = (h >>> 15) % 3;
+    if (頭か) { 立首 = -1; return 鍵を組む(側n, 種番.頭, 3, 色, 目, 姿); }
+    /* 騎馬の組の兵。頭は別の絵（立ちの一と三は首を回す形なので、頭の向きを一目ずらす） */
+    立首 = 鍵を組む(側n, 種番.首, 癖, 色, 目 + (姿 === 1 ? 1 : 姿 === 3 ? 15 : 0), 0);
+    return 鍵を組む(側n, 種番.kiba, 0, 色, 目, 姿);
+  }
+  const 種 = q.type === "yumi" ? 種番.yumi : q.type === "teppo" ? 種番.teppo : 種番.yari, 色 = (h >>> 15) & 1;
+  const 姿 = 徒の姿(st, n, 種, 歩姿, 突, 過);
+  /* 立っている兵は、ときどき首を左右へ振る（見回し）。体の絵は同じで、頭の絵の向きを一目ずらす */
+  let ずれ = 0;
+  if (姿 === 0) { const 見 = 見回し(((h >>> 6) % 241) / 241, ((h >>> 14) % 239) / 239); ずれ = 見 > 0.19 ? 1 : 見 < -0.19 ? 15 : 0; }
+  立首 = 鍵を組む(側n, 種番.首, 癖, 色, 目 + ずれ, 0);
+  return 鍵を組む(側n, 種, 0, 色, 目, 姿);
+}
+/* 本陣衆ひとり（〇番が将、一番が旗持、二番から馬廻）。T は立体の席（本陣態の 広） */
+function 立体の本陣(T, n, c, 側, 回目) {
+  const st = T.立 || (T.立 = 動き席(本陣の数));
+  if (T.名鍵 == null) { let k = 7; for (const ch of String(c.name || "")) k = (Math.imul(k, 31) + ch.codePointAt(0)) | 0; T.名鍵 = k >>> 0; T.目 = new Int8Array(本陣の数).fill(-1); }
+  /* 向きの目は、行き過ぎるまで替えない（兵と同じ） */
+  const dir = T.描[n] / (Math.PI / 8) + 回目;
+  let 目 = ((Math.round(dir) % 16) + 16) % 16;
+  { const 前目 = T.目[n]; if (前目 >= 0) { let dd = dir - 前目; dd -= Math.round(dd / 16) * 16; if (Math.abs(dd) < 0.62) 目 = 前目; } T.目[n] = 目; }
+  const 歩姿 = 足を進める(st, n, T.歩距[n], T.速[n], true, false, (((T.名鍵 >>> 3) + n * 37) % 97) / 97);
+  const 姿 = 歩姿 >= 0 ? 歩姿 : 騎の立ち((((T.名鍵 >>> 3) + n * 37) % 251) / 251);
+  const 鍵 = n === 0 ? 鍵を組む(側番[側], 種番.将, 3, (T.名鍵 >>> 5) & 3, 目, 姿)
+    : n === 1 ? 鍵を組む(側番[側], 種番.旗持, 3, (T.名鍵 >>> 7) & 1, 目, 姿)
+    : 鍵を組む(側番[側], 種番.頭, 3, (T.名鍵 + n) % 3, 目, 姿);
+  return { 鍵, 目 };
+}
+/* 重さと棚の具合を外から覗く窓（確かめ用。絵にも盤にも触れない） */
+export const 立体の兵の計 = { コマ: 0, ms和: 0, ms最大: 0, 今ms: 0, 立体: false, 貼: 0 };
+if (typeof window !== "undefined") window.__立体計 = { 兵: 立体の兵の計, 札: 立体の計, 棚: 棚の具合 };
+
 /* ---- 一人ずつを描く。drawBattle の世界座標の中で呼ばれる ---- */
 export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
+  const 計0 = typeof performance !== "undefined" ? performance.now() : 0;
   札を焼く();
   城盤 = !!(b && b.map);
   const dt = 新絵状態を進める(b, nowSec, 見える範囲(cam, W, H, 0));
   const 態 = 盤の態(b);
+  /* 立体の兵（上の 立体の兵）。寄り四.四から貼る。その手前（寄り三.四から）では貼らずに、要る絵だけ先に焼いておく
+     （寄った途端に元の型紙の絵から順に入れ替わるのが目に立たぬように）。
+     画布が今の写し（getTransform。影の板と筆の倍に要る）を返せない古い閲覧の道具では、立体にせず元の型紙の絵のまま */
+  const 立体可 = typeof document !== "undefined" && typeof ctx.getTransform === "function" && !旧兵絵か();
+  const 立体中 = 立体可 && cam.s >= 立体の寄り, 温め = 立体可 && !立体中 && cam.s >= 立体の寄り - 1;
+  動きの時を進める(dt, nowSec, 立体中 || 温め);
   /* 直接描き（連続位相）は型紙貼りより費えが重い。見える組が絞れたときだけ使う */
   let 見組 = 0;
   { const { x0: px0, x1: px1, y0: py0, y1: py1 } = 見える範囲(cam, W, H, 50);
     for (const c of 隊ら) for (const q of c.squads) {
       if (q.men > 0 && q.x > px0 && q.x < px1 && q.y > py0 && q.y < py1) 見組++; } }
-  const 骨度 = (見組 <= 28) ? Math.max(0, Math.min(1, (cam.s - 滑閾) / 0.7)) : 0;
+  const 骨度 = (見組 <= 28 && !立体中) ? Math.max(0, Math.min(1, (cam.s - 滑閾) / 0.7)) : 0;   // 立体の兵を貼る寄りでは使わない
   /* 絵の細かさ（GDD 8.11）。貼る型紙は、種が増えるほど重くなる（同じ数を貼っても、
      五十種なら軽く、千五百種なら三倍重い）。一人ひとりの癖（被り物・布の色）は寄った
      ときだけ見えるので、寄り五からにする。それより引けば癖は一つ（陣笠）にそろえる。
@@ -4337,9 +4470,13 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
     }
   }
   ctx.save(); 視の筆へ(ctx); ctx.scale(1, 1 / 縮);
-  /* 倒れた者 */
+  /* 焼いた絵の棚の、このコマの始め。画面の画素の倍率（筆の一が画面でいくつか÷寄り）を渡す */
+  if (立体可) { const M = ctx.getTransform ? ctx.getTransform() : null; 枚の始め(M ? Math.hypot(M.a, M.b) / cam.s : 1, 新絵の寄り限り, 立体中 || 温め); }
+  /* 倒れた者。立体の兵を貼る寄りでは、並びへ入れて倒れる姿を貼る（下）。それより引けば、地に伏した小さな絵を先に貼る */
+  const 立倒 = [];
   for (const e of 態.倒れ) {
     if (!見える(e.x, e.y)) continue;
+    if (立体中 && e.立t != null) { 立倒.push(e); continue; }
     { const n = 倒れ札(e.s);
       if (n) { ctx.globalAlpha = 0.85;
         ctx.drawImage(n, 画の横(e.x, e.y) - n.width / 2 * 0.056, 画の縦(e.x, e.y) - (n.height - 8) * 0.056,
@@ -4347,6 +4484,26 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
         ctx.globalAlpha = 1; } }
   }
   const 並 = [];
+  /* 立体の兵を貼る寄りでは、画面に掛からない兵は並べない（姿も進めず、絵も焼かない）。
+     上の 見える は盤の所で五十歩の余りを取っており（木や家のため）、深く寄ると、並べる兵の半分ほどが画面の外になる。
+     関ヶ原の接戦では、それで焼く絵の種類が棚（rittai_fuda.js）に収まらなくなった。
+     余りは、立てた長柄と竿（丈の四.四m＝十四歩ほど）と日の影が画面に掛かるぶん。 */
+  const 画内 = (() => {
+    if (!(立体中 || 温め)) return () => true;
+    const [cvx, cvy] = 視(cam.x, cam.y), 半横 = W / 2 / cam.s + 18, 上 = cvy * 縮 - H / 2 / cam.s - 12, 下 = cvy * 縮 + H / 2 / cam.s + 20;
+    return (wx, wy) => { const y = 画の縦(wx, wy); return y > 上 && y < 下 && Math.abs(画の横(wx, wy) - cvx) < 半横; };
+  })();
+  /* 倒れた者（立体）。倒れきった者は地に伏しているので、立つ者より少し先（奥の扱い）に描く */
+  for (const e of 立倒) {
+    if (!画内(e.x, e.y)) continue;
+    const h = e.立h, 癖r = (h >>> 27) % 16, 経 = 動時.刻 - e.立t;
+    const 目 = ((Math.round(e.立a / (Math.PI / 8) + 回目) % 16) + 16) % 16;
+    const 旗 = e.型 !== "kiba" && 指物を差すか(h);
+    並.push({ wx: e.x, wy: e.y, 地y: e.y - (経 > 1.2 ? 1.5 : 0), 倒立: e, 旗位: -1, h,
+      丈: 0.9 + ((h >>> 3) % 21) / 100, 幅: 0.92 + ((h >>> 9) % 17) / 100,
+      立: 鍵を組む(側番[e.立側] || 0, e.型 === "yumi" ? 種番.yumi : e.型 === "teppo" ? 種番.teppo : 種番.yari,
+        e.立癖 != null ? e.立癖 : 癖r < 12 ? 0 : 癖r < 15 ? 2 : 3, 0, 目, 倒れの姿(Math.min(1, 経 / 1.15), (h >>> 7) % 3, 旗)) });
+  }
   for (const c of 隊ら) {
     const 側 = c.日和見 ? "Y" : (c.side === "P" ? "P" : "E");
     for (const q of c.squads) {
@@ -4358,6 +4515,7 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
       const 場 = q.type === "kiba" ? 馬持場 : 持場;
       /* 槍衾の構え（新絵状態を進める で決めた s.構）。噛み合えば突く。 */
       const 構え = s.構, 頭 = 組頭の番(q, c, alive);
+      const 変わり = 変わり者(q, 頭);
       for (let n = 0; n < alive; n++) {
         if (!s.生[n]) continue;
         /* 描く人の上限。斜めの眺めでは同じ寄りでも奥まで映るので、見える人数の
@@ -4367,16 +4525,18 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
         /* 一人ひとりの揺らぎ（GDD 8.11）。背丈・体格・立ち所・向き・癖（被り物と布の色）。
            同じ判を押したような隊に見えないようにする。組の種と番から決めるので、刻ごとに
            変わらない（ちらつかない）。体格は貼るときの横の伸びで付けるので型紙は増えない。 */
-        const h = (Math.imul((q.seed || 0) + 7, 2654435761) ^ Math.imul(n + 1, 40503)) >>> 0;
+        const h = 兵の種(q, n);
         const 丈 = 0.9 + ((h >>> 3) % 21) / 100;
         const 幅 = 0.92 + ((h >>> 9) % 17) / 100;
-        const 癖r = (h >>> 27) % 16, 癖 = 細かさ < 2 || 癖r < 8 ? 0 : 癖r < 12 ? 1 : 癖r < 15 ? 2 : 3;
+        const 癖立 = 被り物の癖(h, n, 変わり), 癖 = 細かさ < 2 ? 0 : 癖立;
         const wx = s.sx[n] + (((h >>> 21) % 7) - 3) * 0.22, wy = s.sy[n] + (((h >>> 24) % 7) - 3) * 0.22;
         if (!見える(wx, wy)) continue;
+        const 内 = 画内(wx, wy);
+        if (立体中 && !内) continue;
         /* 描く向きは、兵が持っている角を目盛りへ直したもの（小数のまま）。噛み合いや
            狙いの無いときだけ、一人ずつ少し散らす */
         let dir = s.描[n] / (Math.PI / 8) + 回目;
-        if (!s.噛 && 細かさ > 1) dir += (((h >>> 18) % 9) - 4) * 0.11;
+        if (!s.噛 && (細かさ > 1 || 立体中 || 温め)) dir += (((h >>> 18) % 9) - 4) * 0.11;
         const 歩速 = s.速[n];
         let fr = 0;
         /* 働きの順（GDD 8.11）。槍を合わせているなら突く。放ったなら構えを解く。
@@ -4411,8 +4571,17 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
         }
         /* 組頭は馬上（上の 組頭の番）。槍を合わせる列にはいないので、歩むか立つかだけ */
         const 型 = n === 頭 ? "kiba" : q.type;
+        /* 立体の兵。足と姿を進めて札の鍵を決める。旗位 … 背の指物のはためきのずれ（差さぬ者は負） */
+        let 立 = null, 旗位 = -1, 首 = -1;
+        if (立体中 || (温め && 内)) {
+          立 = 立体の兵(s, n, q, n === 頭, 側, 場[n][2] < 2, 尺2, b, 目, h, 癖立);
+          首 = 立首;
+          if (!立体中) { 札を願う(立); if (首 >= 0) 札を願う(首); 立 = null; }
+          else if (n !== 頭 && q.type !== "kiba" && 指物を差すか(h)) 旗位 = ((h >>> 13) % 64) / 64;
+        }
         並.push({ wx, wy, 地y: wy, 側, 型, dir: 目, fr: n === 頭 && fr >= 3 ? 0 : fr, 丈, 幅, 癖: n === 頭 ? 3 : 癖, 半: 半札,
-          直: 骨度 > 0 ? { dir, fr: n === 頭 && fr >= 3 ? 0 : fr, 型, 側, 乱: ((q.seed || 0) * 31 + n * 7) % 97 / 97 } : null });
+          直: 骨度 > 0 ? { dir, fr: n === 頭 && fr >= 3 ? 0 : fr, 型, 側, 乱: ((q.seed || 0) * 31 + n * 7) % 97 / 97 } : null,
+          立, 首, 旗位, h });
       }
     }
   }
@@ -4421,20 +4590,24 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
   for (const c of 隊ら) {
     const 側 = c.日和見 ? "Y" : (c.side === "P" ? "P" : "E");
     const t = 本陣態.get(c); if (!t || !t.初) continue;
+    /* 立体の兵で描くときは、前後を広げた席（本陣態の 広）に立てる */
+    const T = 立体中 && t.広.初 ? t.広 : t, 立陣 = 立体中 && T === t.広;
     for (let n = 0; n < t.数; n++) {
-      const wx = t.x[n], wy = t.y[n];
-      if (!見える(wx, wy)) continue;
+      const wx = T.x[n], wy = T.y[n];
+      if (!見える(wx, wy) || (立陣 && !画内(wx, wy))) continue;
+      const 立 = 立陣 ? 立体の本陣(T, n, c, 側, 回目) : null, h = 立 ? (T.名鍵 + n * 2654435761) >>> 0 : 0;
       /* 一人働きで与平が討ち取った将（c.将討たれ。hitori/senaka.js）は立てない（ふだんの合戦では立たない印） */
-      if (n === 0) { if (!c.将討たれ) 並.push({ wx, wy, 地y: wy + 0.1, 将: { c, 側 } }); continue; }
-      if (n === 1) { 並.push({ wx, wy, 地y: wy + 0.08, 旗持: { c, 側 } }); continue; }
+      if (n === 0) { if (!c.将討たれ) 並.push({ wx, wy, 地y: wy + 0.1, 将: { c, 側 }, 側, 立: 立 && 立.鍵, 旗位: -1, h, dir: 立 ? 立.目 : 0 }); continue; }
+      if (n === 1) { 並.push({ wx, wy, 地y: wy + 0.08, 旗持: { c, 側 }, 側, 立: 立 && 立.鍵, 旗位: -1, h, dir: 立 ? 立.目 : 0,
+        印: 立 ? 馬印の形[将の格(b, c)] : null }); continue; }
       /* 馬廻。一騎ずつ家の色の指物を立てるので、遠目にも「旗の群れ」として読める */
       const 進 = Math.round(((t.描[n] / (Math.PI / 8) + 回目) % 16 + 16) % 16) % 16;
       let fr = 0;
       if (t.速[n] > 2.5 * 尺2) { const w = (t.歩距[n] / (14 * 尺2)) % 1;
         fr = 細かさ > 0 ? 1.25 + Math.min(3, (w * 4) | 0) * 0.5 : (w < 0.5 ? 1.25 : 2.25); }
-      並.push({ wx, wy, 地y: wy, 側, 型: "kiba", dir: 進, fr, 直: null,
-        丈: 0.96 + ((n * 13) % 10) / 100, 幅: 1, 癖: 0, 半: 半札 });
-      並.push({ wx, wy, 地y: wy + 0.05, 指: 側 });
+      並.push({ wx, wy, 地y: wy, 側, 型: "kiba", dir: 立 ? 立.目 : 進, fr, 直: null,
+        丈: 0.96 + ((n * 13) % 10) / 100, 幅: 1, 癖: 0, 半: 半札, 立: 立 && 立.鍵, 旗位: 立 ? ((n * 29) % 64) / 64 : -1, h });
+      if (!立) 並.push({ wx, wy, 地y: wy + 0.05, 指: 側 });
     }
   }
   木立を並べる(並, 見える);                       // 森を一本ずつの木で描く案（mori.js）
@@ -4460,20 +4633,65 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
   /* 日の影（GDD 8.11）。体の影は型紙に焼き込んである（直に描く兵は 姿八 が描く）。
      ここでは立てた長柄の細い影だけを、兵を描く前に地へ一度にまとめて引く（線の筋は軽い）。
      城の盤では、影が段の際（石垣・堀の縁）に掛かる者には落とさない（影の無い型紙を貼る） */
+  /* 立体の兵の寸法（盤の筆で）。柄と竿の太さは、細くなりすぎぬよう画面の画素で下を限る（rittai.js の 細 と同じ） */
+  const 札k = 札倍, 柄幅 = Math.max(槍の寸.柄 * 一m, 0.9 / cam.s), 竿幅 = Math.max(指物の寸.竿 * 一m, 0.6 / cam.s), 印竿幅 = Math.max(馬印の寸.竿 * 一m, 0.8 / cam.s);
+  let 貼数 = 0;
   {
     let 柄影 = false;
     for (const p of 並) {
-      if (!p.型 || p.濃 <= 0 || p.際 != null) continue;
+      if ((!p.型 && p.立 == null) || p.濃 <= 0 || p.際 != null) continue;
       if (城盤 && (Math.abs(浮き(p.wx + 4, p.wy + 2) - 浮き(p.wx, p.wy)) > 2
         || Math.abs(浮き(p.wx + 2, p.wy + 4) - 浮き(p.wx, p.wy)) > 2)) { p.影無し = true; continue; }
-      if (p.型 === "yari" && p.fr < 3) 柄影 = true;
     }
+    /* 立体の兵。一人ずつ札を引き当て（まだ焼けていなければ代わり、それも無ければ元の型紙の絵で描く）、
+       影を別の板へ濃く貼ってから、まとめて一度に薄く重ねる（重なっても濃くならない）。
+       長柄・竿の影は線で、旗の影は四角で、同じ板へ一度に描く。影が段の際に掛かる者と、際で切る者には落とさない */
+    if (立体中) {
+      const 影g = 影の板を始める(ctx), 線 = [], 太線 = [], 面 = [];
+      const 旗影 = (gx, gy, 目, 幅, 丈) => {                       // 旗の四隅を地へ落とす（gx・gy は竿の先の影）
+        const a = 目 * (Math.PI / 8), wx2 = -Math.sin(a) * 幅 * 一m, wy2 = Math.cos(a) * 写しの奥 * 幅 * 一m;
+        const dx = -日影の横 * 丈 * 一m, dy = -日影の奥 * 写しの奥 * 丈 * 一m;
+        面.push(gx, gy, gx + wx2, gy + wy2, gx + wx2 + dx, gy + wy2 + dy, gx + dx, gy + dy);
+      };
+      for (const p of 並) {
+        if (p.立 == null || p.濃 <= 0) continue;
+        const n = 札を取る(p.立); p.札 = n;
+        if (!n) continue;
+        /* 頭を分けた体の絵なら、頭の絵も引き当てる。頭がまだ焼けていなければ、元の型紙の絵で描く（首の無い兵を貼らない） */
+        if (n.首) { const 頭札 = p.首 >= 0 ? 札を取る(p.首) : null; if (!頭札) { p.札 = null; continue; } p.首札 = 頭札; }
+        貼数++;
+        if (!影g || p.影無し || p.際 != null) continue;
+        const k = 札k * (p.丈 || 1), X = p.vx, Y = p.y, m = n.影;
+        if (m) 影g.drawImage(m.布, m.x, m.y, m.w, m.h, X - m.ax * k, Y - m.ay * k, m.w * 2 * k, m.h * 2 * k);
+        if (n.槍) { const e = n.槍; 線.push(X + e[6] * k, Y + e[7] * k, X + e[8] * k, Y + e[9] * k); }
+        if (p.旗位 >= 0 && n.指) { const e = n.指; 線.push(X + e[4] * k, Y + e[5] * k, X + e[6] * k, Y + e[7] * k);
+          旗影(X + e[6] * k, Y + e[7] * k, p.dir + e[8], 指物の寸.幅, 指物の寸.丈); }
+        if (p.印 && n.竿) { const e = n.竿; 太線.push(X + e[4] * k, Y + e[5] * k, X + e[6] * k, Y + e[7] * k);
+          if (p.印 === "長旗") 旗影(X + e[6] * k, Y + e[7] * k, p.dir, 馬印の寸.旗幅, 馬印の寸.旗丈);
+          else { const r = (p.印 === "金の扇" ? 馬印の寸.扇 : 馬印の寸.傘) * 一m, gx = X + e[6] * k, gy = Y + e[7] * k;
+            面.push(gx - r, gy, gx, gy - r * 0.3, gx + r, gy, gx, gy + r * 0.3); } }
+      }
+      if (影g) {
+        影g.strokeStyle = 影g.fillStyle = "rgb(20,26,14)"; 影g.lineCap = "butt";
+        for (const [束, 幅] of [[線, 柄幅], [太線, 印竿幅]]) {
+          if (!束.length) continue;
+          影g.lineWidth = 幅; 影g.beginPath();
+          for (let i = 0; i < 束.length; i += 4) { 影g.moveTo(束[i], 束[i + 1]); 影g.lineTo(束[i + 2], 束[i + 3]); }
+          影g.stroke();
+        }
+        if (面.length) { 影g.beginPath();
+          for (let i = 0; i < 面.length; i += 8) { 影g.moveTo(面[i], 面[i + 1]); 影g.lineTo(面[i + 2], 面[i + 3]); 影g.lineTo(面[i + 4], 面[i + 5]); 影g.lineTo(面[i + 6], 面[i + 7]); 影g.closePath(); }
+          影g.fill(); }
+        影の板を重ねる(ctx, 0.28);
+      }
+    }
+    for (const p of 並) if (p.型 === "yari" && p.fr < 3 && !p.札 && p.濃 > 0 && p.際 == null && !p.影無し) { 柄影 = true; break; }
     if (柄影 && 日影) {
       ctx.save();
       ctx.globalAlpha = 0.2; ctx.strokeStyle = "#1C1E14"; ctx.lineWidth = 0.3 * 0.062 * 6;
       ctx.beginPath();
       for (const p of 並) {
-        if (p.型 !== "yari" || p.fr >= 3 || p.濃 <= 0 || p.際 != null || p.影無し) continue;
+        if (p.型 !== "yari" || p.fr >= 3 || p.濃 <= 0 || p.際 != null || p.影無し || p.札) continue;
         const k = 0.062 * (p.丈 || 1) * 6;
         ctx.moveTo(p.vx + 0.8 * k, p.y); ctx.lineTo(p.vx + 15.8 * k, p.y + 4.2 * k);
       }
@@ -4487,7 +4705,64 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
      目に立たない。家・木・将・直に描く兵・際で切る兵の前では、束を先に引いておく */
   const 柄束 = [], 穂束 = [];
   let 帯始め = 0;
+  /* 立体の兵は、帯のあいだ溜めておき、帯の終わりに 体 → 長柄と竿（線）→ 旗と馬印 の順でまとめて貼る。
+     長柄は、体の画布に入るぶんは体の絵に焼いてある（手や胴との前後が正しい）。はみ出すぶんだけを線で引く。 */
+  const 帯 = [], 柄線 = [], 穂面 = [[], []], 口金 = [[], [], []], 竿線 = [], 印竿線 = [];
+  const 帯を貼る = () => {
+    const k = 札k, 穂長 = 槍の寸.穂 * 一m, 穂半 = Math.max(0.8 / cam.s, 柄幅 * 槍の寸.穂幅);
+    for (const p of 帯) {
+      const n = p.札, kx = k * (p.幅 || 1), ky = k * (p.丈 || 1), X = p.vx, Y = p.y;
+      ctx.drawImage(n.布, n.x, n.y, n.w, n.h, X - n.ax * kx, Y - n.ay * ky, n.w * kx, n.h * ky);
+      if (n.首) { const d = p.首札; ctx.drawImage(d.布, d.x, d.y, d.w, d.h, X + (n.首[0] - d.hx) * kx, Y + (n.首[1] - d.hy) * ky, d.w * kx, d.h * ky); }
+      const e = n.槍;
+      if (e) {
+        const ax = X + e[0] * kx, ay = Y + e[1] * ky; let bx = X + e[2] * kx, by = Y + e[3] * ky;
+        const 内x = (t) => X + (e[0] + (e[2] - e[0]) * t) * kx, 内y = (t) => Y + (e[1] + (e[3] - e[1]) * t) * ky;
+        if (e[4] > 0.02) 柄線.push(ax, ay, 内x(e[4] + 0.01), 内y(e[4] + 0.01));            // 石突の側のはみ出し
+        if (e[5] < 0.985) {
+          /* 穂の側のはみ出し。立てた槍・担いだ槍は、一人ずつ穂先を少し振る（同じ絵の兵の槍が、判で押したように平行に並ばぬよう） */
+          const sx = 内x(Math.max(0, e[5] - 0.01)), sy = 内y(Math.max(0, e[5] - 0.01));
+          if (ay - by > Math.abs(bx - ax) * 1.5) bx += (((p.h >>> 2) % 31) - 15) / 15 * 0.03 * (ay - by);
+          const L = Math.hypot(bx - sx, by - sy) || 1, ux = (bx - sx) / L, uy = (by - sy) / L, 穂 = Math.min(L * 0.6, 穂長);
+          const hx = bx - ux * 穂, hy = by - uy * 穂;
+          柄線.push(sx, sy, hx, hy);
+          穂面[Math.sin(動時.刻 * 2.3 + (p.h % 628) / 100) > 0 ? 1 : 0].push(bx, by, hx - uy * 穂半, hy + ux * 穂半, hx - ux * 穂 * 0.12, hy - uy * 穂 * 0.12, hx + uy * 穂半, hy - ux * 穂半);
+          口金[側番[p.側] || 0].push(hx - ux * 柄幅, hy - uy * 柄幅);
+        }
+      }
+      if (p.旗位 >= 0 && n.指) { const d = n.指; 竿線.push(X + d[0] * kx, Y + d[1] * ky, X + d[2] * kx, Y + d[3] * ky); }
+      if (p.印 && n.竿) { const d = n.竿; 印竿線.push(X + d[0] * kx, Y + d[1] * ky, X + d[2] * kx, Y + d[3] * ky); }
+    }
+    const 引く = (束, 色, 幅) => { if (!束.length) return; ctx.strokeStyle = 色; ctx.lineWidth = 幅; ctx.beginPath();
+      for (let i = 0; i < 束.length; i += 4) { ctx.moveTo(束[i], 束[i + 1]); ctx.lineTo(束[i + 2], 束[i + 3]); } ctx.stroke(); };
+    ctx.lineCap = "butt";
+    引く(柄線, 柄の色[0], 柄幅 * 1.35); 引く(柄線, 柄の色[1], 柄幅 * 0.82);
+    for (let j = 0; j < 2; j++) { const 束 = 穂面[j]; if (!束.length) continue;
+      ctx.fillStyle = 穂の色[j]; ctx.beginPath();
+      for (let i = 0; i < 束.length; i += 8) { ctx.moveTo(束[i], 束[i + 1]); ctx.lineTo(束[i + 2], 束[i + 3]); ctx.lineTo(束[i + 4], 束[i + 5]); ctx.lineTo(束[i + 6], 束[i + 7]); ctx.closePath(); }
+      ctx.fill(); 束.length = 0; }
+    for (let j = 0; j < 3; j++) { const 束 = 口金[j]; if (!束.length) continue;
+      ctx.fillStyle = 口金の色[j]; ctx.beginPath();
+      for (let i = 0; i < 束.length; i += 2) { ctx.moveTo(束[i] + 柄幅 * 0.9, 束[i + 1]); ctx.arc(束[i], 束[i + 1], 柄幅 * 0.9, 0, 6.2832); }
+      ctx.fill(); 束.length = 0; }
+    引く(竿線, 竿の色, 竿幅); 引く(印竿線, 印竿の色, 印竿幅);
+    柄線.length = 0; 竿線.length = 0; 印竿線.length = 0;
+    /* 旗と馬印。竿の先に、はためきのコマを替えながら重ねる */
+    for (const p of 帯) {
+      const n = p.札, kx = k * (p.幅 || 1), ky = k * (p.丈 || 1);
+      if (p.旗位 >= 0 && n.指) {
+        const f = 札を取る(鍵を組む(側番[p.側] || 0, 種番.指物, 0, 0, (p.dir + n.指[8]) & 15, 旗のコマ(p.旗位)));
+        if (f) ctx.drawImage(f.布, f.x, f.y, f.w, f.h, p.vx + n.指[2] * kx - f.ax * k, p.y + n.指[3] * ky - f.ay * k, f.w * k, f.h * k);
+      }
+      if (p.印 && n.竿) {
+        const f = 札を取る(p.印 === "長旗" ? 鍵を組む(側番[p.側] || 0, 種番.馬印, 0, 0, p.dir & 15, 旗のコマ((p.h % 64) / 64, 3.6)) : 鍵を組む(0, 種番.馬印, 0, 0, 0, 馬印の姿[p.印]));
+        if (f) ctx.drawImage(f.布, f.x, f.y, f.w, f.h, p.vx + n.竿[2] * kx - f.ax * k, p.y + n.竿[3] * ky - f.ay * k, f.w * k, f.h * k);
+      }
+    }
+    帯.length = 0;
+  };
   const 束を引く = () => {
+    if (帯.length) 帯を貼る();
     if (!柄束.length) return;
     ctx.lineCap = "butt";
     ctx.strokeStyle = 柄; ctx.lineWidth = 0.1;
@@ -4504,8 +4779,8 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
     if (p.棟) { 束を引く(); p.棟.描(ctx, 縮); continue; }   // 家（箱と屋根。sato.js）
     if (p.濃 <= 0) continue;                        // 丸ごと隠れる
     const y = p.y;
-    if (!p.型 || p.直 || p.際 != null) 束を引く();
-    else if (柄束.length && p.鍵 > 帯始め + 3) 束を引く();
+    if (p.札 ? p.際 != null : (!p.型 || p.直 || p.際 != null)) 束を引く();
+    else if ((柄束.length || 帯.length) && p.鍵 > 帯始め + 3) 束を引く();
     let 切 = false;
     if (p.際 != null) {
       const 丈 = p.木 ? 30 : p.葦 ? 10 : 9;          // 兵の丈は七、八歩。木は高い
@@ -4518,6 +4793,14 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
   }
   束を引く();
   function 一人を描く(p, y) {
+    if (p.札) { if (!帯.length && !柄束.length) 帯始め = p.鍵; 帯.push(p); return; }   // 立体の兵は帯の終わりにまとめて貼る
+    if (p.倒立) {                                  // 倒れた者の絵がまだ焼けていない。地に伏した小さな絵で代える
+      const n = 倒れ札(p.倒立.s);
+      if (n) { const α = ctx.globalAlpha; ctx.globalAlpha = α * 0.85;
+        ctx.drawImage(n, p.wx - n.width / 2 * 0.056, y - (n.height - 8) * 0.056, n.width * 0.056, n.height * 0.056);
+        ctx.globalAlpha = α; }
+      return;
+    }
     if (p.木) { 木を描く(ctx, p.木, p.wx, y); return; }
     if (p.葦) { 葦を描く(ctx, p.葦, p.wx, y); return; }
     if (p.指) {                                    // 馬廻の指物
@@ -4563,7 +4846,7 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
       /* 長柄の柄と穂。型紙の控え（画布の上の柄の両端）を盤の上へ直して、帯の束へ積む */
       const a = n.槍, x0 = p.wx + a[0] * kx, y0 = 足y + a[1] * k2, x1 = p.wx + a[2] * kx, y1 = 足y + a[3] * k2;
       const L = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / L, uy = (y1 - y0) / L, 穂 = 1.1 * 6 * k1;
-      if (!柄束.length) 帯始め = p.鍵;
+      if (!柄束.length && !帯.length) 帯始め = p.鍵;
       柄束.push(x0, y0, x1 - ux * 穂, y1 - uy * 穂);
       穂束.push(x1 - ux * 穂, y1 - uy * 穂, x1, y1);
     }
@@ -4591,8 +4874,17 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
   }
   ctx.globalAlpha = 1;
   ctx.restore();
+  /* 足りなかった絵を、このコマの残りで少し焼く（寄る前の下ごしらえは控えめに） */
+  if (立体中 || 温め) 足りぬ札を焼く(立体中 ? 4 : 2.5);
+  if (計0) { const 計 = 立体の兵の計, m = performance.now() - 計0; 計.コマ++; 計.ms和 += m; if (m > 計.ms最大) 計.ms最大 = m; 計.今ms = m; 計.立体 = 立体中; 計.貼 = 貼数; }
   return dt;
 }
+/* 立体の兵の線の色。柄は濃い縁と明るい芯の二度引き、穂は鈍い光と明るい光の二つ、口金は家の色（rittai.js 槍を置く と同じ） */
+const 色の字 = (rgb, k) => `rgb(${rgb.map((v) => Math.max(0, Math.min(255, Math.round(v * k)))).join(",")})`;
+const 柄の色 = [色の字(槍の寸.木, 0.5), 色の字(槍の寸.木, 1.08)];
+const 穂の色 = [色の字(槍の寸.穂色, 槍の寸.穂明[0] + 槍の寸.穂明[1] * 0.2), 色の字(槍の寸.穂色, 槍の寸.穂明[0] + 槍の寸.穂明[1] * 0.85)];
+const 口金の色 = ["P", "E", "Y"].map((k) => 色の字(色組[k].帯, 0.9));
+const 竿の色 = 色の字(指物の寸.竿色, 1), 印竿の色 = 色の字(馬印の寸.竿色, 1);
 /* 直に描くときの控え。影の要らない所（城の段の際）では体の影も描かない */
 const 直描きの控え = {};
 const 直描きの影 = { 影を焼く: true };

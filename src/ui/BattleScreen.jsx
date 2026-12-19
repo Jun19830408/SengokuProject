@@ -4,6 +4,7 @@ import { MAP, axisOf, fromUV, gatePos, gateReachable, inLayer, 本丸への道, 
 import { corpsMen, detachOptions, issueOrder, makeDetachment, 転回させる, moveToGate, notify, outOfCommand, placeSquads, recallDetachment, reformTime, returnToGate, sallyOut, 手綱を取り戻す, 狙いの組, 狙う所, 門へ向かわせる, 城の中を動かす } from "../battle/corps.js";
 import { drawBattle, drawCastleBuildings, drawCastleTerrain, drawFieldTerrain, inOwnZone, 跡を焼き足す } from "../battle/draw.js";
 import { 野の川筋, 新絵か, 野を焼く, 城の地を焼く, 新絵の寄り限り, 新絵の画布上限, 城の画布上限, 城の地の画布上限, 城山の形 } from "../battle/shinga.js";
+import { 立体の札を捨てる } from "../battle/rittai_fuda.js";
 import { stepBattle, 夜を明かす, 兵糧攻めに移る, 寄せ手の夜の思案, 今の刻, 日の名, 兵糧の日, 引き鉦を打つ, この日の損 } from "../battle/engine.js";
 import { 計略を仕掛ける, 計略の見込み, 計略の減り, 仕掛け手, 仕掛けた, 内応の者 } from "../battle/keiryaku.js";
 import { 鼓舞する, 鼓舞の残り, 鼓舞の見込み, 鼓舞の割, 鼓舞の大将か, 近くにも届くか, 鼓舞の回数 } from "../battle/kobu.js";
@@ -137,6 +138,17 @@ export function BattleScreen({ ctx, land, onEnd }) {
      割る。どの盤でも、兵の歩みは毎秒一.九m ほど（与平の歩み二.四m より少し遅い）に見える */
   const 背中の今の速さ = () => 背中の速さ / fieldScale();
   const 微速の値 = 速さ縛り ? 背中の今の速さ() : 0.12;
+  /* 極微速（GDD 8.11）。寄って眺めるための、微速よりさらに遅い速さ。遊ぶ人の申し出：広い盤の行軍の足運びは
+     「（案の）2にしましょう」――寄って眺めるための、さらに遅い速さを足す。
+     広い盤（関ヶ原など）では、隊の足を野の倍（battle/field.js fieldScale）と合戦モードの足の手加減（battle/kassen.js）だけ
+     掛けてあるので、同じ微速でも兵は画面の上を三.八倍ほどの速さで進み、寄って見る立体の兵（battle/rittai.js）は駆け足になる。
+     極微速は、微速をその倍で割った速さで（関ヶ原で〇.〇三二ほど）、兵は歩く姿になる。合戦の進みも、その倍だけ遅くなる。
+     微速はそのまま残す。釦を出すのは、倍が一.五以上の盤だけ（値は仮）。平地の徒の足は倍一の盤の微速で毎秒一.二五m ほどに見え、
+     駆け足の姿に変わるのは毎秒二.四m あたり（battle/rittai_fuda.js 足を進める）――倍にして一.九ほどから。それより狭い盤では
+     微速のままで歩く姿なので、釦を増やさない（上の帯が狭まるだけになる）。背中越し（速さの縛り）でも出さない */
+  const 眺めの倍 = fieldScale() * ((bRef.current && bRef.current.足の手加減) || 1);
+  const 極微速の値 = 0.12 / 眺めの倍;
+  const 極微速あり = !速さ縛り && 眺めの倍 >= 1.5;
   const faceRef = useRef(false);
   const speedRef = useRef(0), selRef = useRef(null), uiRef = useRef(0), allRef = useRef(false);
   const camRef = useRef({ x: FIELD.w / 2, y: FIELD.h / 2, s: 0.7 });
@@ -655,7 +667,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
       handle = requestAnimationFrame(loop);
     };
     handle = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(handle); 効果を止める(); };   // 合戦の画面を離れれば音を止める
+    /* 合戦の画面を離れれば音を止める。寄ったときの立体の兵の絵（battle/rittai_fuda.js の棚。多いときで五十メガほど）も畳んで場所を返す
+       （次の合戦で寄れば、また焼く） */
+    return () => { alive = false; cancelAnimationFrame(handle); 効果を止める(); 立体の札を捨てる(); };
   }, []);
 
   const b = bRef.current;
@@ -2330,8 +2344,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
           {phase === "fight" && (
             /* 背中越し（一人視点）のあいだは、停止と微速だけ。ほかの速さは押せなくする（上の 速さ縛り・背中の速さ の説明）。
                盤の視点では、一人働きの合戦でも低速・通常・早送りを選べる */
-            <span className="tsugi hayasa" title={速さ縛り ? "一人視点（背中越し）では停止と微速だけ（盤の視点では速い速さも選べる。委ねて結果を見ることもできる）" : undefined}>
+            <span className={`tsugi hayasa${極微速あり ? " tsume" : ""}`} title={速さ縛り ? "一人視点（背中越し）では停止と微速だけ（盤の視点では速い速さも選べる。委ねて結果を見ることもできる）" : undefined}>
               <button className={`btn sm ${speed === 0 ? "on" : ""}`} onClick={() => setSpeed(0)}>停止</button>
+              {極微速あり && <button className={`btn sm ${Math.abs(speed - 極微速の値) < 1e-9 ? "on" : ""}`} onClick={() => setSpeed(極微速の値)}
+                title={`寄って眺めるための遅さ。兵が歩く姿になります（合戦の進みは微速の約${Math.round(眺めの倍 * 10) / 10}分の一）`}>極微速</button>}
               <button className={`btn sm ${Math.abs(speed - 微速の値) < 1e-9 ? "on" : ""}`} onClick={() => setSpeed(微速の値)}>微速</button>
               <button className={`btn sm ${speed === 0.3 ? "on" : ""}`} disabled={速さ縛り} onClick={() => setSpeed(0.3)}>低速</button>
               <button className={`btn sm ${speed === 0.6 ? "on" : ""}`} disabled={速さ縛り} onClick={() => setSpeed(0.6)}>通常</button>
@@ -2425,17 +2441,17 @@ export function BattleScreen({ ctx, land, onEnd }) {
                 縦に持った携帯では幅が足りぬので、字も間合いも詰める。 */}
             {wide && (
               <div style={{ position: "absolute", right: 8, top: 8, zIndex: 6, display: "flex",
-                gap: land ? 6 : 4, alignItems: "center", opacity: 0.92,
+                gap: land ? 6 : 極微速あり ? 3 : 4, alignItems: "center", opacity: 0.92,
                 background: "rgba(255,255,255,.90)", border: `1px solid ${U.line}`, borderRadius: 18,
-                padding: land ? "5px 10px" : "3px 7px", fontSize: land ? 11.5 : 10.5 }}
+                padding: land ? "5px 10px" : 極微速あり ? "3px 6px" : "3px 7px", fontSize: land ? 11.5 : 10.5 }}
                 onMouseDown={stop} onMouseUp={stop}>
                 <span className="dot" style={{ background: ctx.pColor }} /><b className="num">{fmt(pMen)}</b>
                 <span style={{ color: U.dim }}>対</span>
                 <span className="dot" style={{ background: ctx.eColor }} /><b className="num">{fmt(eMen)}</b>
                 <span className="num" style={{ color: U.dim }}>{Math.floor(b.t / 60)}:{String(Math.floor(b.t % 60)).padStart(2, "0")}</span>
-                {phase === "fight" && [["停", 0], ["微", 微速の値], ["低", 0.3], ["通", 0.6], ["早", 早送りの速さ]].map(([lb, v]) => (
+                {phase === "fight" && [["停", 0], ...(極微速あり ? [["極", 極微速の値]] : []), ["微", 微速の値], ["低", 0.3], ["通", 0.6], ["早", 早送りの速さ]].map(([lb, v]) => (
                   <button key={lb} className={`btn sm ${Math.abs(speed - v) < 1e-9 ? "on" : ""}`} disabled={速さ縛り && v !== 0 && v !== 微速の値}
-                    style={{ padding: land ? "3px 6px" : "2px 5px", fontSize: land ? 12 : 10.5 }}
+                    style={{ padding: land ? "3px 6px" : 極微速あり ? "2px 4px" : "2px 5px", fontSize: land ? 12 : 10.5 }}
                     onClick={() => setSpeed(v)}>{lb}</button>
                 ))}
               </div>

@@ -75,6 +75,9 @@ export { layoutField, setFieldSeed, setFieldKind, fieldScale, FIELD, terrainAt, 
 export { ARM_STATS } from "../src/battle/field.js";
 export { outOfCommand, commandPost, commandRange, makeCorps, corpsMen, placeSquads, issueOrder, makeDetachment, detachOptions, 分遣の頃合い, 転回させる, 退かせる, 退き先, 盤に収める, 寄せ手の隊数 } from "../src/battle/corps.js";
 export { 新絵か, 姿の札, 姿八, 姿の骨, 新絵の野, 野を焼く, 新絵の城の地, 城の地を焼く, 新絵の兵描き, 焼きの内訳, 新絵状態を進める, 組の見た目, 組頭の番, 本陣衆を見る, 盤の見た目, 持上高, 個人閾, 新絵の寄り限り, 個人で描くか, 見える組数, 見える人数, 組の予算, 人の予算 } from "../src/battle/shinga.js";
+/* 立体の兵（試し：tests/rittai.cjs） */
+export { 兵の種, 兵の見た目, 立体の兵の計 } from "../src/battle/shinga.js";
+export { 立体の寄り, 一m as 立体の一m, 鍵を組む as 札の鍵を組む, 歩コマ, 動時, 動きの時を進める, 動き席, 足を進める, 枚の始め, 立体の計, 棚の具合, 立体の札を捨てる } from "../src/battle/rittai_fuda.js";
 /* 野の道（試し：tests/kawa_watari.cjs） */
 export { 野の道 as 野を行く道, 道のり, 渡り場の輪 } from "../src/battle/route.js";
 export { createBattle, stepBattle, applyDamage, 放った跡, 放ちの窓, 前面まで, 触れる隔たり, 触れ隙, 触れ上限, 噛み間, 押し力, 塊として立つ, 隊の野の足 } from "../src/battle/engine.js";
