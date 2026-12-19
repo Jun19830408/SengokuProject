@@ -284,6 +284,15 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, 報せら = nu
     try { localStorage.setItem("sengoku:名札", n ? "開" : "閉"); } catch (_) {}
     try { e.currentTarget.blur(); } catch (_) {}                      // 空白の鍵が名札の開け閉めでなく突きに効くよう
   };
+  /* 名札の名の字の大きさ。五十人長から名字が付き（hitori/fuun.js 名字と名乗り）、名が九字まで延びる（名字四字＋通称五字）ので、
+     身分の札と並べて名札の内の幅（二百画素。幅二百二十四から左右の余白と縁を引く）に収まるよう、長い名だけ字を小さくする。
+     短い名はこれまでどおり十九。字の幅は、字の大きさに字間（〇.〇六）を足した一.〇六倍 */
+  const 名の字数 = (名) => Array.from(String(名 || "")).length;
+  const 身分の札の幅 = (段) => 名の字数(段) * 11.5 + 14;
+  const 名の字の大きさ = (名, 段) => Math.max(12, Math.min(19, Math.floor((200 - 身分の札の幅(段) - 8) / (Math.max(1, 名の字数(名)) * 1.06) * 2) / 2));
+  /* 名が長くて、身分の札・名のあとに「討ち取り 〇」の一行ぶん（六十画素ほど）も残らなければ、討ち取りの数を次の行へ送る。
+     それより残るうちは、これまでどおり名の右に置く（討ち取りと勲功が二行に折れて並ぶ、これまでの形） */
+  const 名が長いか = (名, 段) => 身分の札の幅(段) + 8 + 名の字数(名) * 名の字の大きさ(名, 段) * 1.06 + 8 + 60 > 200;
   const 開け閉め釦 = (
     <button type="button" className="snk-kai" aria-expanded={札開} aria-label={札開 ? "名札を畳む" : "名札を開く（討ち取り・勲功・手勢・持ち場）"}
       onPointerDown={(e) => e.stopPropagation()} onClick={開け閉め}><span aria-hidden="true">{札開 ? "▴" : "▾"}</span></button>);
@@ -335,7 +344,7 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, 報せら = nu
           /* 畳めば一行（預かる隊と兵の数）。開けばこれまでの名札 */
           return 札開 ? (
             <div className="snk-me glass">
-              <div className="row"><span className="mibun">物頭</span><span className="na">{(態.備え && 態.備え.名) || "与平"}</span></div>
+              <div className="row"><span className="mibun">物頭</span><span className="na" style={{ fontSize: 名の字の大きさ((態.備え && 態.備え.名) || "与平", "物頭") }}>{(態.備え && 態.備え.名) || "与平"}</span></div>
               <div className="kumi" style={{ color: "#F4F1E8", fontSize: 12.5 }}>{態.名}の隊を預かる　兵 {兵.toLocaleString()}人</div>
               <div className="kumi">下知：{隊 && 隊.auto ? "委任（諸将の采配）" : (隊 && 隊.order) || "―"}　右の欄から隊へ下知する</div>
               <div className="kumi">背中の視点（試し）・なぞると視点が回る{卓 ? "（Q・E でも）" : ""}</div>
@@ -358,8 +367,16 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, 報せら = nu
         </div>
         ) : (
         <div className="snk-me glass">
-          <div className="row"><span className="mibun">{(態.備え && 態.備え.段) || "足軽"}</span><span className="na">{(態.備え && 態.備え.名) || "与平"}</span>
-            <span className="kun">討ち取り <b>{我.勲}</b>{態.備え && 態.備え.風雲 && <> 勲功 <b>+{合戦の勲功(態)}</b></>}</span></div>
+          {(() => {
+            const 名 = (態.備え && 態.備え.名) || "与平", 身 = (態.備え && 態.備え.段) || "足軽", 長い = 名が長いか(名, 身);
+            const 討ち = <span className="kun">討ち取り <b>{我.勲}</b>{態.備え && 態.備え.風雲 && <> 勲功 <b>+{合戦の勲功(態)}</b></>}</span>;
+            return (<>
+              {/* 二行に分けるときは、名を身分の札のすぐ右に寄せる（.row は両端へ振り分ける決まりなので、左へ寄せ直す） */}
+              <div className="row" style={長い ? { justifyContent: "flex-start" } : undefined}><span className="mibun">{身}</span><span className="na" style={長い ? { fontSize: 名の字の大きさ(名, 身) } : undefined}>{名}</span>
+                {!長い && 討ち}</div>
+              {長い && <div className="row" style={{ marginTop: 1 }}>{討ち}</div>}
+            </>);
+          })()}
           {体力の筋("snk-gauge")}
           {気力の筋("snk-gauge")}
           <div className="kumi">{態.一騎

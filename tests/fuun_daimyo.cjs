@@ -175,6 +175,10 @@ const 当主の城に在陣 = (s) => {
     s.hime = [...(s.hime || []), { id: 'h_試し娘', name: 'お試', faction: 旧, at: 'nagoya', born: s.year - 16, 父: 当主.id, dip: 50, lead: 40, 死: false, 嫁: null },
       { id: 'h_試し妻', name: 'お妻', faction: 旧, at: 'narumi', born: s.year - 16, 父: 当主.id, dip: 50, lead: 40, 死: false, 嫁: { 種: '家臣', 先: H.風雲の主のid } }];
     const 兄弟の忠誠 = Object.fromEntries(s.generals.filter((q) => ['織田信光', '織田信次'].includes(q.name)).map((q) => [q.name, q.loyal]));
+    /* 兄弟が当主の城に居ると、落城の判じ（govern/war.js sackCastle：城に居る将の討死・捕縛は乱数で決まる）で先に討たれることがあり、
+       ここで見たい「忠誠で追死か、従うか」に届かない。乱数の並びに左右されないよう、兄弟は旧主の別の城に置いておく */
+    { const 別 = s.castles.find((c) => c.faction === 旧 && c.id !== 当.id);
+      for (const q of s.generals.filter((x) => ['織田信光', '織田信次'].includes(x.name))) q.at = 別.id; }
     const a = 当主の城に在陣(s);
     const 家 = H.下剋上を起こす(s, a.id).家;
     H.sackCastle(s, 当, a, true);

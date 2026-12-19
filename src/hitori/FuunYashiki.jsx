@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { U } from "../core/util.js";
 import { 風雲の段, 段の番, 次の段, 取り立ての要件を見る, 月の行い一覧, 月の行いの数, 月の体力の戻り, 養生の戻り, 武将の段か, 主人公の禄高, 主人公の次の身分,
-  主人公の城, 城の政務, 城の政務を行う, 城の預けの月分, 名乗りを定める, 名乗りの限り, 主人公の齢, 城主の段か, 仕官の物語, 月の行いを見る, 記す } from "./fuun.js";
+  主人公の城, 城の政務, 城の政務を行う, 城の預けの月分, 名乗りを定める, 名乗りの限り, 名字を定める, 賜った名乗りを定める, 名乗りの待ちを見る, 主人公の齢, 城主の段か, 仕官の物語, 月の行いを見る, 記す } from "./fuun.js";
 import { 組織の図 } from "./Soshiki.jsx";
 import { 主人公の妻, 縁談に答える, 元服させる, 元服を待つ子 } from "./kazoku.js";
 import { 妻子の欄, 縁談の問い, 元服の問い } from "./Kazoku.jsx";
@@ -62,14 +62,24 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
   const 未賞 = 武将 ? Math.max(0, f.勲功 - (f.賞した勲功 == null ? f.勲功 : f.賞した勲功)) : 0;
   const 待つ戦 = (g.pendingArrivals || []).length > 0 || (g.clashes || []).length > 0;
   const 終わり = f.討死 ? "討死" : g.滅び ? "滅亡" : null;
-  /* 名乗り（物頭に取り立てられたとき。hitori/fuun.js 名乗りの支度）：自分で決めるか、自動（偏諱の候補）か */
-  const 待つ名 = f.名乗りを待つ || null;
-  const [名の道, set名の道] = useState(null);
+  /* 名字と名乗り（hitori/fuun.js 名字と名乗り）：五十人長で名字を自分で入れ、物頭で上司の名の一字を賜ってもう一字を入れる */
+  const 待つ名 = 名乗りの待ちを見る(g);
   const [入れ姓, set入れ姓] = useState(""), [入れ名, set入れ名] = useState("");
-  const [候補の番, set候補の番] = useState(0);
-  const 名の訳 = (姓, 名) => (!String(姓).trim() || !String(名).trim() ? "姓と名をどちらも入れてください"
-    : String(姓).trim().length > 名乗りの限り || String(名).trim().length > 名乗りの限り ? `姓と名は、それぞれ${名乗りの限り}字までです` : null);
-  const 名乗る = (姓, 名) => { if (名の訳(姓, 名)) return; on風雲を改める && on風雲を改める((n風雲, n盤) => { 名乗りを定める(n盤, 姓, 名); }); set名の道(null); };
+  const [賜る字, set賜る字] = useState(null);
+  const 字の数 = (t) => Array.from(String(t || "").trim()).length;
+  const 名字の訳 = (姓) => (!String(姓).trim() ? "名字を入れてください" : 字の数(姓) > 名乗りの限り ? `名字は${名乗りの限り}字までです` : null);
+  const 賜れる = (待つ名 && 待つ名.段 === "名" && 待つ名.字ら) || [];
+  /* 物頭の名乗りの訳：名字（まだなら）・賜る一字・自分で決める一字。上司の名の字が無ければ（上司も当主もいない）、名をそのまま入れる */
+  const 名の訳 = () => ((!f.姓 && 名字の訳(入れ姓)) || (賜れる.length
+    ? (!賜る字 || !賜れる.includes(賜る字) ? "賜る一字を選んでください" : 字の数(入れ名) !== 1 ? "もう一字を入れてください（一字）" : null)
+    : (!入れ名.trim() ? "名を入れてください" : 字の数(入れ名) > 名乗りの限り ? `名は${名乗りの限り}字までです` : null)));
+  const 入れを空ける = () => { set入れ姓(""); set入れ名(""); set賜る字(null); };
+  const 名字を名乗る = () => { if (名字の訳(入れ姓)) return; const 姓 = 入れ姓; on風雲を改める && on風雲を改める((n風雲, n盤) => { 名字を定める(n盤, 姓); }); 入れを空ける(); };
+  const 名乗る = () => {
+    if (名の訳()) return; const 姓 = 入れ姓, 名 = 入れ名, 賜 = 賜る字, 賜あり = 賜れる.length > 0;
+    on風雲を改める && on風雲を改める((n風雲, n盤) => { if (賜あり) 賜った名乗りを定める(n盤, 賜, 名, 姓); else 名乗りを定める(n盤, n風雲.姓 || 姓, 名); });
+    入れを空ける();
+  };
   /* 家中の組織の図（hitori/Soshiki.jsx）と、仕官の物語の札（風雲を始めた月に一度だけ。hitori/fuun.js 仕官の物語） */
   const [組織を見る, set組織を見る] = useState(false);
   const 序 = f.序を見た === false && f.身分 === "足軽" && !(f.合戦 > 0);   // 始めのうち（まだ足軽で、合戦にも出ていない）だけ
@@ -635,47 +645,65 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
           </div>
         </div>
       )}
-      {!終わり && !序 && 待つ名 && (
+      {!終わり && !序 && 待つ名 && 待つ名.段 === "名字" && (
+        <div className="modal">
+          <div className="card" style={{ maxWidth: 420 }}>
+            <div style={{ fontSize: 12, color: U.dim, letterSpacing: ".3em", textAlign: "center" }}>名字</div>
+            <div className="mn" style={{ fontSize: 22, margin: "8px 0 6px", textAlign: "center" }}>{待つ名.取り立て ? `${f.身分}に取り立てられた` : "名字を名乗る"}</div>
+            <div style={{ fontSize: 12.5, lineHeight: 1.85, color: U.dim }}>
+              名字を名乗ることを許された。名字を自分で決める（いまは{待つ名.旧名}）。名は、名字のあとにこれまでの名を続けたものになる。
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 10 }}>
+              <span>名字</span>
+              {/* 欄は字数で打ち止めにしない（かなから変換する途中で止まらないように）。限りを超えれば、下の訳で知らせて釦を押せなくする */}
+              <input value={入れ姓} onChange={(e) => set入れ姓(e.target.value)} placeholder="例：木下"
+                style={{ flex: 1, minWidth: 0, padding: "7px 8px", fontSize: 15, border: `1px solid ${U.line2}`, borderRadius: 6, background: "transparent", color: U.text }} />
+              <span className="mn" style={{ fontSize: 16, flex: "none" }}>{待つ名.旧名}</span>
+            </div>
+            {名字の訳(入れ姓) && 入れ姓 && <div style={{ fontSize: 11.5, color: "#B0483C", marginTop: 5 }}>{名字の訳(入れ姓)}</div>}
+            <button className="btn dark" style={{ width: "100%", marginTop: 10 }} disabled={!!名字の訳(入れ姓)}
+              onClick={名字を名乗る}>{名字の訳(入れ姓) ? "名字を入れる" : `${入れ姓.trim()}${待つ名.旧名}と名乗る`}</button>
+          </div>
+        </div>
+      )}
+      {!終わり && !序 && 待つ名 && 待つ名.段 === "名" && (
         <div className="modal">
           <div className="card" style={{ maxWidth: 420 }}>
             <div style={{ fontSize: 12, color: U.dim, letterSpacing: ".3em", textAlign: "center" }}>名乗り</div>
             <div className="mn" style={{ fontSize: 22, margin: "8px 0 6px", textAlign: "center" }}>物頭に取り立てられた</div>
             <div style={{ fontSize: 12.5, lineHeight: 1.85, color: U.dim }}>
-              武士として名乗りを定める（いまは{待つ名.旧名}）。自分で姓と名を決めるか、自動で決めるかを選ぶ。
-              自動なら、キャンペーンの物頭昇進と同じく、{待つ名.当主 || "主君"}より偏諱「{待つ名.偏諱}」の一字を賜った名乗りから選ぶ。
+              武士として名乗りを定める（いまは{待つ名.旧名}）。
+              {賜れる.length > 0
+                ? <>上司の{待つ名.上司}より名の一字を賜り、もう一字を自分で決める。</>
+                : <>名を自分で決める。</>}
             </div>
-            <div className="g2" style={{ marginTop: 10 }}>
-              <button className={`btn ${名の道 === "自分" ? "on" : ""}`} onClick={() => set名の道("自分")}>自分で決める</button>
-              <button className={`btn ${名の道 === "自動" ? "on" : ""}`} onClick={() => set名の道("自動")}>自動で決める</button>
-            </div>
-            {名の道 === "自分" && (
-              <div style={{ marginTop: 10 }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
-                  <span>姓</span>
-                  <input value={入れ姓} maxLength={名乗りの限り} onChange={(e) => set入れ姓(e.target.value)} placeholder="例：木下"
-                    style={{ flex: 1, minWidth: 0, padding: "7px 8px", fontSize: 15, border: `1px solid ${U.line2}`, borderRadius: 6, background: "transparent", color: U.text }} />
-                  <span>名</span>
-                  <input value={入れ名} maxLength={名乗りの限り} onChange={(e) => set入れ名(e.target.value)} placeholder="例：藤吉郎"
-                    style={{ flex: 1, minWidth: 0, padding: "7px 8px", fontSize: 15, border: `1px solid ${U.line2}`, borderRadius: 6, background: "transparent", color: U.text }} />
-                </div>
-                {名の訳(入れ姓, 入れ名) && (入れ姓 || 入れ名) && <div style={{ fontSize: 11.5, color: "#B0483C", marginTop: 5 }}>{名の訳(入れ姓, 入れ名)}</div>}
-                <button className="btn dark" style={{ width: "100%", marginTop: 10 }} disabled={!!名の訳(入れ姓, 入れ名)}
-                  onClick={() => 名乗る(入れ姓, 入れ名)}>{名の訳(入れ姓, 入れ名) ? "姓と名を入れる" : `${入れ姓.trim()}${入れ名.trim()}と名乗る`}</button>
+            {!f.姓 && (
+              <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 10 }}>
+                <span style={{ flex: "none" }}>名字</span>
+                <input value={入れ姓} onChange={(e) => set入れ姓(e.target.value)} placeholder="例：木下"
+                  style={{ flex: 1, minWidth: 0, padding: "7px 8px", fontSize: 15, border: `1px solid ${U.line2}`, borderRadius: 6, background: "transparent", color: U.text }} />
               </div>
             )}
-            {名の道 === "自動" && (
-              <div style={{ marginTop: 10 }}>
-                <div className="g2">
-                  {(待つ名.候補 || []).map((x, i) => (
-                    <button key={i} className={`btn mn ${候補の番 === i ? "on" : ""}`} style={{ fontSize: 17 }} onClick={() => set候補の番(i)}>{x.姓}{x.名}</button>
+            {/* 賜る一字（上司の名乗りの字から選ぶ）と、自分で決めるもう一字。横に持った画面でも窓に収まるよう、一行に並べる
+                （字の多い名の上司で幅が足りなければ、入れる欄が次の行へ送られ、それでも足りなければ字の釦が折り返す） */}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 13, marginTop: 10 }}>
+              {賜れる.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", flex: "0 1 auto", minWidth: 0 }}>
+                  <span style={{ flex: "none" }}>賜る一字</span>
+                  {賜れる.map((字) => (
+                    <button key={字} className={`btn mn ${賜る字 === 字 ? "on" : ""}`} style={{ minWidth: 46, padding: "5px 0", fontSize: 19 }} onClick={() => set賜る字(字)}>{字}</button>
                   ))}
                 </div>
-                {(待つ名.候補 || [])[候補の番] && (
-                  <button className="btn dark" style={{ width: "100%", marginTop: 10 }}
-                    onClick={() => { const x = 待つ名.候補[候補の番]; 名乗る(x.姓, x.名); }}>{待つ名.候補[候補の番].姓}{待つ名.候補[候補の番].名}と名乗る</button>
-                )}
+              )}
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flex: "1 1 120px", minWidth: 0 }}>
+                <span style={{ flex: "none" }}>{賜れる.length > 0 ? "もう一字" : "名"}</span>
+                <input value={入れ名} onChange={(e) => set入れ名(e.target.value)} placeholder={賜れる.length > 0 ? "例：秀" : "例：藤吉郎"}
+                  style={{ flex: 1, minWidth: 0, padding: "7px 8px", fontSize: 15, border: `1px solid ${U.line2}`, borderRadius: 6, background: "transparent", color: U.text }} />
               </div>
-            )}
+            </div>
+            {名の訳() && (入れ姓 || 入れ名 || 賜る字) && <div style={{ fontSize: 11.5, color: "#B0483C", marginTop: 5 }}>{名の訳()}</div>}
+            <button className="btn dark" style={{ width: "100%", marginTop: 10 }} disabled={!!名の訳()}
+              onClick={名乗る}>{名の訳() ? "名乗りを決める" : `${f.姓 || 入れ姓.trim()}${賜れる.length > 0 ? 賜る字 : ""}${入れ名.trim()}と名乗る`}</button>
           </div>
         </div>
       )}
