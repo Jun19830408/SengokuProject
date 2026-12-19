@@ -303,7 +303,7 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, 報せら = nu
   const 知らせ = (態.知らせ || []).filter((o) => Date.now() - o.ms < (o.種 === "kubi" ? 3400 : 2400));
   /* 視点を戻す（回していれば出す）。釦の列の上に置く。物頭と見物は右下に釦が無いので、右下の隅に置く（低） */
   const 視点を戻す釦 = (低) => 視を回しているか(態) && (
-    <button type="button" className={`snk-modosu glass${低 ? " low" : ""}`} aria-label="視点を戻す（与平の背中越しへ）"
+    <button type="button" className={`snk-modosu glass${低 ? " low" : ""}`} aria-label="視点を戻す（自分の背中越しへ）"
       onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); 視を戻す(態); }}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); 視を戻す(態); } }}><i>↺</i>視点を戻す</button>);
   /* 車：前へ回せば寄せて降り、手前へ回せば引いて昇る（盤の車と同じ一目盛り一.一二倍） */
@@ -386,7 +386,7 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, 報せら = nu
             : `${態.名}の組・背中の視点（試し）`}</div>
           {/* 統率（hitori/tezei.js 統率の効き。遊ぶ人の答え：「（統率は）数字（で見せる）」）。手勢の操作のしやすさを決める */}
           {!態.一騎 && 態.隊 && 態.隊.手勢 && Number.isFinite(態.隊.統率) &&
-            <div className="kumi">統率 <b>{態.隊.統率}</b>（与平 {態.隊.与平の統率}・手勢 {態.隊.手勢の統率}）</div>}
+            <div className="kumi">統率 <b>{態.隊.統率}</b>（自分 {態.隊.与平の統率}・手勢 {態.隊.手勢の統率}）</div>}
           {/* 持ち場（風雲モード・物頭未満）。外にいるあいだ、上司の覚えの咎が積もる（hitori/senaka.js 持ち場を見る） */}
           {態.備え && 態.持ち場 && (態.持ち場.内
             ? <div className="kumi">持ち場の内（地の点線の円の内）{態.持ち場.咎 >= 0.05 ? `・この戦の咎 覚え −${態.持ち場.咎.toFixed(1)}` : ""}</div>
@@ -408,12 +408,12 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, 報せら = nu
         <div className="snk-hint nop"><div className="ring">✥</div>
           {態.率いる
             ? <p>左側に指を置くと<br />方向キーが出ます
-                <small>方向キーで与平が動き、手勢は与平の前に陣を組んで付いてくる。{卓 ? "J で突く、K で受ける、Shift で駆ける（どれも手勢の全体で）、L で一騎駆け" : "右の釦の突く・受ける・駆けるは、手勢の全体で行う"}</small>
+                <small>方向キーで自分が動き、手勢は自分の前に陣を組んで付いてくる。{卓 ? "J で突く、K で受ける、Shift で駆ける（どれも手勢の全体で）、L で一騎駆け" : "右の釦の突く・受ける・駆けるは、手勢の全体で行う"}</small>
                 <small>陣は視点の前を向く。左右へ押せば前を向いたまま横へ、手前へ押せば下がる。陣の向きを変えるには視点を回す</small>
                 <small>{放つ手勢か(態.隊) ? "放て（全体）：間合いのうちの敵へ、弓・鉄砲がいっせいに放つ（放てを押さなければ控えて撃たない）。受ける（全体）：押しているあいだ構えて受ける"
                   : 騎馬の手勢か(態.隊) ? "突く（全体）：前に敵がいる兵がいっせいに突く。駆けよを押して駆けながら突けば突撃（当たりが増す）。受ける（全体）：押しているあいだ構えて受ける"
                   : "突く（全体）：前に敵がいる兵がいっせいに突く。受ける（全体）：押しているあいだ構えて受ける"}</small>
-                <small>一騎駆け：与平が手勢を離れて自分で戦う（もう一度押せば戻る。{一騎駆けの秒}秒たてば自ら戻る）</small>
+                <small>一騎駆け：手勢を離れて自分で戦う（もう一度押せば戻る。{一騎駆けの秒}秒たてば自ら戻る）</small>
                 <small>{卓 ? "右側をマウスでなぞるか、Q・E で視点が回ります" : "右側をなぞると視点が回ります（方向キーを押さえたままでも）"}</small></p>
             : <p>左側に指を置くと<br />方向キーが出ます
                 <small>{卓 ? "パソコンでは WASD か矢印キーで動き、J で突く、K で受ける、Shift で駆けます" : "右の釦で突く・受ける・駆ける"}</small>
@@ -430,16 +430,16 @@ export default function SenakaFuda({ 態, b, 段 = "地", 止め, 報せら = nu
         {率いている(態) ? <>
           {/* 率いるとき：三つの釦は一人のときと同じ突く・受ける・駆けるを、手勢の全体で行う（hitori/senaka.js 手勢の突き合い）。
               四つ目は一騎駆け（hitori/senaka.js） */}
-          <button type="button" className="snk-maru snk-ikki" aria-label={`一騎駆け（与平が手勢を離れて自分で戦う。もう一度押せば戻る。${一騎駆けの秒}秒たてば自ら戻る）`}
+          <button type="button" className="snk-maru snk-ikki" aria-label={`一騎駆け（手勢を離れて自分で戦う。もう一度押せば戻る。${一騎駆けの秒}秒たてば自ら戻る）`}
             onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); 一騎駆け(態); }}
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) 一騎駆け(態); } }}><span><i>⇗</i>一騎駆け</span></button>
           {/* 兵科（hitori/tezei_meibo.js。遊ぶ人の答え：兵科は「Aでいきましょうか」）：弓・鉄砲の手勢は突くの釦が「放て」に、騎馬の手勢は
               駆けるの釦が「駆けよ」になる（駆けながら突けば突撃。hitori/senaka.js 駆け突き） */}
-          <button type="button" className={`snk-maru snk-kakeru${入.駆 ? " press" : ""}`} aria-label={騎馬の手勢か(態.隊) ? "駆けよ（全体）（押しているあいだ騎馬の手勢が駆ける。駆けながら突けば突撃になり当たりが増す）" : "駆ける（全体）（押しているあいだ手勢と与平が駆け足）"} {...釦("駆")}><span><i>⇡</i>{騎馬の手勢か(態.隊) ? "駆けよ" : "駆ける"}<b className="zen">全体</b></span></button>
-          <button type="button" className={`snk-maru snk-ukeru${我.受 ? " press" : ""}`} aria-label="受ける（全体）（押しているあいだ手勢と与平が構えて受ける）" {...釦("受")}><span><i>◇</i>受ける<b className="zen">全体</b></span></button>
+          <button type="button" className={`snk-maru snk-kakeru${入.駆 ? " press" : ""}`} aria-label={騎馬の手勢か(態.隊) ? "駆けよ（全体）（押しているあいだ騎馬の手勢が駆ける。駆けながら突けば突撃になり当たりが増す）" : "駆ける（全体）（押しているあいだ手勢と自分が駆け足）"} {...釦("駆")}><span><i>⇡</i>{騎馬の手勢か(態.隊) ? "駆けよ" : "駆ける"}<b className="zen">全体</b></span></button>
+          <button type="button" className={`snk-maru snk-ukeru${我.受 ? " press" : ""}`} aria-label="受ける（全体）（押しているあいだ手勢と自分が構えて受ける）" {...釦("受")}><span><i>◇</i>受ける<b className="zen">全体</b></span></button>
           {放つ手勢か(態.隊)
             ? <button type="button" className={`snk-maru snk-tsuku${突押 || 態.t - 我.突始 < 0.22 ? " press" : ""}`} aria-label="放て（全体）（間合いのうちの敵へ、手勢の弓・鉄砲がいっせいに放つ。込め直しの済んだ組だけ）" {...釦("突")}><span><i>➶</i>放て<b className="zen">全体</b></span></button>
-            : <button type="button" className={`snk-maru snk-tsuku${突押 || 態.t - 我.突始 < 0.22 ? " press" : ""}`} aria-label="突く（全体）（前に敵がいる手勢の兵と与平がいっせいに突く）" {...釦("突")}><span><i>⟋</i>突く<b className="zen">全体</b></span></button>}
+            : <button type="button" className={`snk-maru snk-tsuku${突押 || 態.t - 我.突始 < 0.22 ? " press" : ""}`} aria-label="突く（全体）（前に敵がいる手勢の兵と自分がいっせいに突く）" {...釦("突")}><span><i>⟋</i>突く<b className="zen">全体</b></span></button>}
         </> : <>
           {/* 一騎駆けのあいだ：同じ釦が「戻る」になり、押せばいつでも手勢へ戻る（手勢が駆け寄って陣を組む。遊ぶ人の申し出：
               「いつでも戻れるようにしたいです」「ボタンを増やさずに」）。残りの秒も出す */}
