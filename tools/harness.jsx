@@ -80,7 +80,7 @@ export { 兵の種, 兵の見た目, 立体の兵の計 } from "../src/battle/sh
 export { 立体の寄り, 段の境, 段を選ぶ, 段の線, 線の下限, 一m as 立体の一m, 鍵を組む as 札の鍵を組む, 歩コマ, 動時, 動きの時を進める, 動き席, 足を進める, 枚の始め, 立体の計, 棚の具合, 立体の札を捨てる } from "../src/battle/rittai_fuda.js";
 /* 野の道（試し：tests/kawa_watari.cjs） */
 export { 野の道 as 野を行く道, 道のり, 渡り場の輪 } from "../src/battle/route.js";
-export { createBattle, stepBattle, applyDamage, 放った跡, 放ちの窓, 前面まで, 触れる隔たり, 触れ隙, 触れ上限, 噛み間, 押し力, 塊として立つ, 隊の野の足, 横撃に気づいた, 横撃の気づき秒, 構えの間 as 隊の構えの間 } from "../src/battle/engine.js";
+export { createBattle, stepBattle, applyDamage, 放った跡, 放ちの窓, 前面まで, 触れる隔たり, 触れ隙, 触れ上限, 噛み間, 押し力, 塊として立つ, 隊の野の足, 横撃に気づいた, 横撃の気づき秒, 構えの間 as 隊の構えの間, 突撃の足, 騎馬の割 } from "../src/battle/engine.js";
 // 一人働き（武将一人プレイ）のつなぎ：与平が討った兵を、理の人数と一人ずつの絵の両方で減らす
 export { 兵を討つ, 組の兵を数える, 組の隊, 将を討つ, 総大将か } from "../src/hitori/tsunagi.js";
 // 一人働きの背中越しの視点：盤の一人ずつの兵を、与平の背中越しの眺めへ写す

@@ -414,6 +414,33 @@ export function 触れる隔たり(c, o, ux, uy) {
   return (Number.isFinite(最) ? 最 : 0) + 触れ隙;
 }
 
+/* 突撃の足（遊ぶ人の申し出：「突撃の際の効果ですが、通常より速度を増やしてほしいです。増やしすぎずに自然なかたちで」）。
+
+   もとは突撃の瞬間から一律一.三五倍で、地も兵種も見なかった（森の中でも一.三五倍）。
+     ・駆け出し … 下知から 駆け出しの秒 かけて足を上げる（馬が駆け足になるまで）。
+     ・峰 … 一.三五＋〇.三五×騎馬の割（兵の数で重みをつけた騎馬の割）。徒だけの隊は今までどおり一.三五倍、
+            騎馬三割の隊で一.四五倍ほど、騎馬ばかりの分遣隊で一.七倍。
+     ・地 … 丘は増しの九掛け。突撃できない地（森・湿地・橋・浅瀬・淵・山・集落・柵）では増しなし（駆けられない）。
+     ・終わり … 突撃の残り 息切れの秒 は馬が疲れ、一.一倍まで落ちる。
+   隊列の削れ・疲れ・突撃の長さは変えない。速いぶんだけ早く息が切れる。値は仮 */
+const 駆け出しの秒 = 2.5, 息切れの秒 = 4, 息切れの足 = 1.1;
+export function 騎馬の割(c) {
+  let 総 = 0, 馬 = 0;
+  for (const q of c.squads) if (q.men > 0) { 総 += q.men; if (q.type === "kiba") 馬 += q.men; }
+  return 総 > 0 ? 馬 / 総 : 0;
+}
+export function 突撃の足(c, terr) {
+  if (!(c.chargeT > 0)) return 1;
+  if (terr && terr.charge === false) return 1;
+  let 峰 = 1.35 + 0.35 * 騎馬の割(c);
+  if (terr && terr.label === "丘") 峰 = 1 + (峰 - 1) * 0.9;
+  const 経過 = c.突撃経過 || 0;
+  let f = 峰;
+  if (経過 < 駆け出しの秒) f = 1 + (峰 - 1) * (経過 / 駆け出しの秒);
+  if (c.chargeT < 息切れの秒) f = Math.min(f, 息切れの足 + (峰 - 息切れの足) * (c.chargeT / 息切れの秒));
+  return f;
+}
+
 // 押し合う力。兵の数が第一、士気と勢いがそれに乗る。
 export const 押し力 = (c) => Math.max(1, corpsMen(c)) * (0.5 + c.morale / 200)
   * (c.chargeT > 0 ? 1.25 : 1) * (c.order === "守備" ? 1.12 : 1) * (1 - c.fatigue / 300);
@@ -1776,7 +1803,7 @@ export function stepBattle(b, dt) {
       const avgSpeed = c.squads.length ? c.squads.reduce((s, q) => s + ARM_STATS[q.type].speed * q.men, 0) / Math.max(1, corpsMen(c)) : 30;
       const engaged = c.squads.some((q) => q.engaged);
       const W = WEATHER[b.weather];
-      const chg = (c.chargeT > 0 ? 1.35 : 1) * (c.reformT > 0 ? 0.55 : 1)    // 突撃中は速く、陣形替え中は鈍い
+      const chg = 突撃の足(c, terr) * (c.reformT > 0 ? 0.55 : 1)    // 突撃中は速く（上の 突撃の足）、陣形替え中は鈍い
         * (率刻 && c.駆け足 ? 2 : 1);   // 背中越しに率いている手勢の駆け足（hitori/tezei.js 手勢へ下知。遊ぶ人の申し出「ダッシュもできません」）
       // 隊が伸びきっていたら足を緩めて組の追いつきを待つ。
       // これをしないと、遅れた組を置き去りにして武将だけが先へ出てしまう。
@@ -2229,7 +2256,7 @@ export function stepBattle(b, dt) {
       if (c.席x == null || 城内(c.x, c.y) || c.routed || c.withdraw) { c.席x = c.x; c.席y = c.y; }
       else {
         /* 歩ける幅は、騎馬の足と、隊がこの刻に自分の足で進んだ幅の一倍半の、大きいほう。
-           突撃の隊は騎馬の足より速い（一.三五倍）。騎馬の足だけで限ると、突撃のあいだ席が
+           突撃の隊は騎馬の足より速い（一.三五倍から、騎馬ばかりなら一.七倍。上の 突撃の足）。騎馬の足だけで限ると、突撃のあいだ席が
            代表点から遅れ続ける（騎馬ばかりの隊を〇.〇〇四秒刻みで突撃させると、席が代表点の
            九十歩あまり後ろに残った）。隊が自分の足で進んだぶんは跳びではないので、席も
            そのまま進める。 */
@@ -3465,11 +3492,15 @@ export function stepBattle(b, dt) {
     }
     // 突撃は長く続かない。時間が切れれば通常の接戦へ戻る。
     if (c.chargeT > 0) {
+      // 突撃の経過（上の 突撃の足 の駆け出し）。新たな突撃の下知で残りが増えたら、数え直す
+      if (c.chargeT > (c.前chargeT || 0) + 1e-6) c.突撃経過 = 0;
+      c.突撃経過 = (c.突撃経過 || 0) + dt;
       c.chargeT -= dt;
       const wear = c.formation === "鋒矢" ? 1.0 : 2.2;
       for (const q of c.squads) q.cohesion = Math.max(0, q.cohesion - wear * dt);
-      if (c.chargeT <= 0) { c.chargeT = 0; if (c.order === "突撃") c.order = "接戦"; }
+      if (c.chargeT <= 0) { c.chargeT = 0; c.突撃経過 = 0; if (c.order === "突撃") c.order = "接戦"; }
     }
+    c.前chargeT = c.chargeT;
     /* 突き崩し（上の 崩しの敷居・崩しの溜め・割れの秒）。突撃中に噛み合っている相手との勢いの比が敷居を超えるあいだ
        溜まり、溜めに届けば相手の陣が割れる。割れた隊は士気と隊列を削られ、割れの秒のあいだ突き抜けられる。 */
     if (c.chargeT > 0 && c.噛む敵 && fighting && !率いの刻比(b, c) && !率いの刻比(b, c.噛む敵)) {
