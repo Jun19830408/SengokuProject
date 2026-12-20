@@ -81,7 +81,7 @@ export function Title({ saves, onStart, onLoad, onErase, onExport, onImport, onK
             風雲モード
           </button>
           <button className="btn" style={{ padding: "13px" }} onClick={onKassen}>
-            合戦モード（関ヶ原）
+            合戦モード（関ヶ原・長篠）
           </button>
           {/* 初めて開いた人が、まず読めるように。遊びの中からも同じものが開ける。 */}
           <button className="btn" style={{ padding: "11px" }} onClick={() => set遊び方(true)}>遊び方を読む</button>

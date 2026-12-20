@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { 場面を選ぶ } from "../audio/oto.js";
 import { BattleScreen } from "./BattleScreen.jsx";
-import { 合戦一覧, 合戦を仕立てる, 合戦を控える, 合戦を戻す, 合戦を畳む, 控えの鍵 } from "../battle/kassen.js";
+import { 合戦一覧, 合戦を仕立てる, 合戦を控える, 合戦を戻す, 合戦を畳む, 合戦の結び, 控えの鍵 } from "../battle/kassen.js";
 import { 置き場 } from "../save/store.js";
 import { U, fmt } from "../core/util.js";
 import { corpsMen } from "../battle/corps.js";
@@ -15,12 +15,8 @@ import { corpsMen } from "../battle/corps.js";
    新しい合戦を始めれば、その控えは消える。
    ========================================================================== */
 
-const 旗の説 = {
-  西: { 名: "西軍", 将: "石田三成・宇喜多秀家・大谷吉継", 兵: "二万七千九百（十六隊）",
-    詞: "毛利輝元を総大将に戴くが、輝元は大坂城にあって関ヶ原にいない。野に立つのは三成である。松尾山と南宮山に、旗色を決めかねる四万五千がいる。この四万五千をどちらへ転ばせるかが、この戦のすべてである。" },
-  東: { 名: "東軍", 将: "徳川家康・福島正則・井伊直政", 兵: "十万二千百九十八（三十四隊）",
-    詞: "数では勝るが、旗本三万は桃配山に控え、六隊一万九千は南宮山を押さえて動けない。実際に槍を合わせられるのは五万三千ほどである。松尾山を味方につけられるかどうかで決まる。" },
-};
+/* 旗の説（名・将・兵・詞）、日付、隊数、旗の名と色は資料（data/sekigahara.js・data/nagashino.js の 筋書き）が持つ。
+   一戦を足すときは資料と battle/kassen.js の 手配 を足せばよく、この画面は変えない。 */
 
 export function KassenScreen({ land, onTitle }) {
   const [ctx, setCtx] = useState(null);
@@ -72,11 +68,12 @@ export function KassenScreen({ land, onTitle }) {
      一人として戦う（下知は身分で分ける：ui/BattleScreen.jsx の 身分）。省けばこれまでどおり総大将 */
   const 仕立てる = (r, 旗, 身分 = null) => {
     if (!r) return;
-    const 敵旗 = 旗 === "西" ? "東" : "西";
+    const 旗ら = r.筋書き.旗ら || ["西", "東"];
+    const 敵旗 = 旗ら.find((f) => f !== 旗) || 旗ら[0];
     const c = {
       b: r.b, 筋書き: r.筋書き, mode: "kassen", armyId: `kassen-${r.筋書き.id}-${旗}${身分 ? `-${身分}` : ""}`,
       一人: 身分 ? { 身分 } : null,
-      playerIsAtk: 旗 === "東",
+      playerIsAtk: (r.筋書き.寄せ手 || "東") === 旗,
       pName: `${旗}軍`, eName: `${敵旗}軍`,
       pColor: "#2F5D8C", eColor: "#B0483C",
       place: r.筋書き.所,
@@ -123,8 +120,7 @@ export function KassenScreen({ land, onTitle }) {
             </b>
             <div style={{ fontSize: 12.5, color: U.dim, marginTop: 6, lineHeight: 1.9 }}>
               残兵 {fmt(終.味方)}／敵 {fmt(終.敵)}　損害 {fmt(終.損)}人<br />
-              小早川は{終.筋 ? (終.筋.小早川 === "未" ? "ついに動かなかった" : `${終.筋.小早川}軍として山を下りた`) : "—"}。
-              南宮山は{終.筋 ? (終.筋.南宮山 === "西" ? "野へ下りた" : 終.筋.南宮山 === "動かず" ? "ついに動かなかった" : "去就の定まらぬまま日が暮れた") : "—"}。
+              {合戦の結び(終.筋)}
             </div>
           </div>
         )}
@@ -132,29 +128,37 @@ export function KassenScreen({ land, onTitle }) {
         {控え && !終 && (
           <div style={{ marginTop: 14, padding: "12px 14px", border: `1px solid ${U.line}`, borderRadius: 8, background: "rgba(255,255,255,0.55)" }}>
             <div style={{ fontSize: 13, marginBottom: 8 }}>
-              前に途中で閉じた一戦があります（{控え.味方旗}軍・{Math.round(控え.t / 60)}分ほど戦ったところ）。
+              前に途中で閉じた一戦があります（{(合戦一覧.find((x) => x.id === 控え.id) || k).名}・{控え.味方旗}軍・{Math.round(控え.t / 60)}分ほど戦ったところ）。
             </div>
             <button className="btn dark" style={{ padding: "10px 16px" }} onClick={続きから}>続きから</button>
           </div>
         )}
 
-        <div style={{ marginTop: 18, padding: "14px 16px", border: `1px solid ${U.line}`, borderRadius: 8, background: "rgba(255,255,255,0.55)" }}>
+        {合戦一覧.length > 1 && (
+          <div style={{ display: "flex", gap: 8, marginTop: 18, flexWrap: "wrap" }}>
+            {合戦一覧.map((x) => (
+              <button key={x.id} className={`btn${x.id === k.id ? " dark" : ""}`} style={{ padding: "8px 14px" }}
+                onClick={() => set選び(x.id)}>{x.名}</button>
+            ))}
+          </div>
+        )}
+        <div style={{ marginTop: 合戦一覧.length > 1 ? 10 : 18, padding: "14px 16px", border: `1px solid ${U.line}`, borderRadius: 8, background: "rgba(255,255,255,0.55)" }}>
           <div className="mn" style={{ fontSize: 21 }}>{k.名}</div>
           <div style={{ fontSize: 12, color: U.dim, marginTop: 2 }}>
-            慶長五年九月十五日　{k.所}　全六十三隊・十七万五千余
+            {k.日付文}　{k.所}　{k.隊数文}
           </div>
           <div style={{ fontSize: 13, lineHeight: 2.0, marginTop: 10 }}>{k.詞}</div>
 
           <div style={{ display: "flex", flexDirection: land ? "row" : "column", gap: 12, marginTop: 16 }}>
-            {["西", "東"].map((旗) => (
+            {(k.旗ら || ["西", "東"]).map((旗, i) => (
               <div key={旗} style={{ flex: 1, border: `1px solid ${U.line2}`, borderRadius: 8, padding: "12px 13px",
-                background: 旗 === "西" ? "rgba(47,93,140,0.07)" : "rgba(176,72,60,0.07)" }}>
-                <b className="mn" style={{ fontSize: 17 }}>{旗の説[旗].名}</b>
-                <div style={{ fontSize: 11.5, color: U.dim, marginTop: 3 }}>{旗の説[旗].将}</div>
-                <div style={{ fontSize: 11.5, color: U.dim }}>兵 {旗の説[旗].兵}</div>
-                <div style={{ fontSize: 12.5, lineHeight: 1.95, marginTop: 8, minHeight: 96 }}>{旗の説[旗].詞}</div>
+                background: i === 0 ? "rgba(47,93,140,0.07)" : "rgba(176,72,60,0.07)" }}>
+                <b className="mn" style={{ fontSize: 17 }}>{k.旗の説[旗].名}</b>
+                <div style={{ fontSize: 11.5, color: U.dim, marginTop: 3 }}>{k.旗の説[旗].将}</div>
+                <div style={{ fontSize: 11.5, color: U.dim }}>兵 {k.旗の説[旗].兵}</div>
+                <div style={{ fontSize: 12.5, lineHeight: 1.95, marginTop: 8, minHeight: 96 }}>{k.旗の説[旗].詞}</div>
                 <button className="btn dark" style={{ width: "100%", padding: 11, marginTop: 8 }}
-                  onClick={() => 始める(旗)}>{旗の説[旗].名}で戦う</button>
+                  onClick={() => 始める(旗)}>{k.旗の説[旗].名}で戦う</button>
                 {/* 一人働き（武将一人プレイ）の試し。総大将でなく、足軽・物頭の一人として戦う */}
                 <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                   {["足軽", "物頭"].map((身) => (
@@ -166,9 +170,9 @@ export function KassenScreen({ land, onTitle }) {
             ))}
           </div>
           <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.9, marginTop: 12 }}>
-            選んだ側が<b style={{ color: "#2F5D8C" }}>青</b>、敵が<b style={{ color: "#B0483C" }}>赤</b>、
-            去就の定まらぬ隊が<b style={{ color: "#B08A10" }}>黄</b>である。黄の隊は撃ちも撃たれもしない。
-            条件が揃えば旗色が決まり、そこで初めて動き出す。
+            選んだ側が<b style={{ color: "#2F5D8C" }}>青</b>、敵が<b style={{ color: "#B0483C" }}>赤</b>
+            {k.布陣.some((d) => d.旗 === "黄") ? <>、去就の定まらぬ隊が<b style={{ color: "#B08A10" }}>黄</b>である。黄の隊は撃ちも撃たれもしない。
+            条件が揃えば旗色が決まり、そこで初めて動き出す。</> : <>である。{k.柵 && k.柵.length ? "柵は結った側の兵だけが越えられる。寄せ手は虎口（切れ目）を突くか、取り付いて斬り壊すほかない。" : ""}</>}
           </div>
         </div>
 
