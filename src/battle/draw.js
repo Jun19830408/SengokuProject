@@ -10,6 +10,7 @@ import { 城を立てて描く, 天守の置き場, 城を預ける, 預けた�
 import { 川の流れを描く, 立木を描く } from "./mori.js";
 import { 里を描く } from "./sato.js";
 import { 新絵か, 新絵の兵描き, 新絵の城の地, 新絵の画布上限, 個人で描くか, 近景の肌理, 本陣の所, 川辺の茂り } from "./shinga.js";
+import { 立体を休める } from "./rittai_fuda.js";
 
 /* ------------------------------------------------ 敵味方の色（GDD 8.10）
 
@@ -2720,7 +2721,7 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
   if (新絵隊.length) {
     新絵の兵描き(ctx, b, 新絵隊, cam, W, H,
       (typeof performance !== "undefined" ? performance.now() : 0) / 1000);
-  }
+  } else if (typeof performance !== "undefined") 立体を休める(performance.now() / 1000);   // 兵を一人ずつ描かない眺め（駒の絵）。長く続けば、立体の兵の絵の棚を畳む
   // 預けた城（兵描きが呼ばれなかったときは、ここで立てる）と、その傷みの帯
   if (城立体) { if (個人絵) 預けた城を立てる(ctx); 札を立てる(); }
   // 戦いの気配。短く消える細い線と火花だけで、駒を隠さない。

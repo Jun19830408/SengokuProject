@@ -101,7 +101,7 @@ function 場(o) {
   const K = o.K, 画 = o.画 || 1, x0 = o.x, y0 = o.y, a = o.a || 0, ca = Math.cos(a), sa = Math.sin(a);
   const C = { K, 画, 品: [], 影: [], 移: null, t: o.t || 0 };
   const 画素 = K * 画;                                     // 一m の画面の画素
-  C.細か = 画素 >= 15; C.極 = 画素 >= 21;
+  C.細か = o.細か != null ? !!o.細か : 画素 >= 15; C.極 = 画素 >= 21;   // o.細か … 細かな筋（縅の糸・馬の繋）を、絵の大きさによらず描くか決める（遠目の絵。rittai_fuda.js）
   const 細 = C.細 = (v, 最小) => Math.max(v, 最小 / 画);       // 太さの下限（画面の画素で）
   const 世 = C.世 = (p) => { const q = C.移 ? C.移(p) : p; return [-sa * q[0] + ca * q[2], q[1], ca * q[0] + sa * q[2]]; };
   /* 写した点の広がり（枠＝[左, 上, 右, 下]）。焼くときの画布の広さを、これで決める */
@@ -373,14 +373,17 @@ function 倒れの移し(進, 向き) {
      柄 … 柄の太さ　穂 … 穂の長さ　穂幅 … 穂の半幅（柄の太さの何倍か）　穂明 … 穂の明るさ [下, 揺れ幅]
    穂は、はじめ長さ〇.三六m・半幅一.一倍・明るさ〇.八〜一.一であった。密な場面で穂の白い点が目に立ちすぎたので小さくした */
 export const 槍の寸 = { 柄: 0.034, 穂: 0.26, 穂幅: 0.85, 穂明: [0.72, 0.22], 穂色: [208, 212, 216], 木: [120, 90, 56] };
-/* 槍を描く（柄・穂・口金の印） */
+/* 槍を描く（柄・穂・口金の印）。
+     o.柄細・o.穂細 … 柄の太さと穂の半幅の下限（画面の画素。無ければ〇.九と〇.八）　o.口金 … 口金の印の大きさの倍（〇なら描かない）
+   遠目の絵（rittai_fuda.js の段）では下限を小さくする：下限のままだと、引いた眺めで柄と穂が体より目に立ち、槍の林に兵が隠れた */
 function 槍を置く(C, 槍, o, z) {
   const 色 = 色組[o.側] || 色組.P, { 世 } = C, S = o.焼 ? C.S0 : C.S, px = (m) => m * C.K;
   const Av = 世(槍.a), Bv = 世(槍.b), A = S(Av), B = S(Bv);
   if (z == null) z = C.奥(lerp3(Av, Bv, 0.3));
   if (o.焼) C.槍 = { a: A, b: B, 地a: C.地(Av), 地b: C.地(Bv), z };
   const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
-  const 穂 = Math.min(L * 0.5, px(槍の寸.穂)), w = C.細(px(槍の寸.柄), 0.9);
+  const 穂 = Math.min(L * 0.5, px(槍の寸.穂)), w = C.細(px(槍の寸.柄), o.柄細 || 0.9);
+  const 口倍 = o.口金 == null ? 1 : o.口金;
   if (o.影 !== false && !o.焼) { const A0 = C.地(Av), B0 = C.地(Bv), ex = B0[0] - A0[0], ey = B0[1] - A0[1], el = Math.hypot(ex, ey) || 1, nx = -ey / el * w * 0.5, ny = ex / el * w * 0.5;
     C.影.push([[A0[0] + nx, A0[1] + ny], [B0[0] + nx, B0[1] + ny], [B0[0] - nx, B0[1] - ny], [A0[0] - nx, A0[1] - ny]]); }
   const 光 = o.定 ? 0.5 : 0.5 + 0.5 * Math.sin(C.t * 2.3 + hash(o.鍵 || 1, 3) * TAU);
@@ -388,10 +391,10 @@ function 槍を置く(C, 槍, o, z) {
     g.lineCap = "butt";
     g.strokeStyle = css(木, 0.5); g.lineWidth = w * 1.35; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0] - ux * 穂, B[1] - uy * 穂); g.stroke();
     g.strokeStyle = css(木, 1.08); g.lineWidth = w * 0.82; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0] - ux * 穂, B[1] - uy * 穂); g.stroke();
-    const bx = B[0] - ux * 穂, by = B[1] - uy * 穂, hw = Math.max(0.8 / C.画, w * 槍の寸.穂幅);
+    const bx = B[0] - ux * 穂, by = B[1] - uy * 穂, hw = Math.max((o.穂細 || 0.8) / C.画, w * 槍の寸.穂幅);
     g.fillStyle = css(槍の寸.穂色, 槍の寸.穂明[0] + 槍の寸.穂明[1] * 光);
     g.beginPath(); g.moveTo(B[0], B[1]); g.lineTo(bx - uy * hw, by + ux * hw); g.lineTo(bx - ux * 穂 * 0.12, by - uy * 穂 * 0.12); g.lineTo(bx + uy * hw, by - ux * hw); g.closePath(); g.fill();
-    g.fillStyle = css(色.帯, 0.9); g.beginPath(); g.arc(bx - ux * w, by - uy * w, w * 0.9, 0, TAU); g.fill();   // 口金の印（家の色）
+    if (口倍 > 0) { g.fillStyle = css(色.帯, 0.9); g.beginPath(); g.arc(bx - ux * w, by - uy * w, w * 0.9 * 口倍, 0, TAU); g.fill(); }   // 口金の印（家の色）
   } });
 }
 
