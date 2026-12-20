@@ -614,6 +614,12 @@ function 混ませる(知) {
     const 手 = A.makeCorps('P', 将(2), 400, 1100, 75, 75, x0, 中 - 半 - 200, Math.PI / 2, '#2F5D8C');
     const 敵 = A.makeCorps('E', 将(12), 400, 1100, 75, 75, x0, 中 + 半 + 600, -Math.PI / 2, '#B0483C');
     for (const c of [手, 敵]) { c.formation = '横陣'; A.placeSquads(c, true); c.auto = true; }
+    /* 寄せ手の敵は向こう岸に控えさせる（控え＝采配が据え置く旗。battle/ai.js 控えと縛り）。控えさせないと、敵が八秒で川を
+       駆け渡ってこちらの岸で当たり、命じた隊は噛み合って足が止まる（噛み合った相手へは踏み込めない――battle/engine.js
+       噛み止め）。敵と当たる前の機関では、この当たりのさなかに将の点が組の重心へ引かれて敵の下をくぐり淵へ入っていた
+       （突き抜けそのもの）ので、この試しは「命じれば入る」ではなく「押し込まれて入る」を見ていた。見たいのは、受け手で
+       あっても手ずから命じれば、水際で腹を決めて（知略五十五で四十一秒半）自分から入ることである */
+    敵.控え = true;
     const b = A.createBattle([手], [敵], 'E');        // 寄せ手は E。P が受け手である
     b.mode = 'field'; b.phase = 'fight'; b.dusk = 4000; b.face = 'S'; b.myFar = false;
     A.issueOrder(b, 手, { order: '移動', tx: x0, ty: 中 });   // 川の真ん中へ、という指図
