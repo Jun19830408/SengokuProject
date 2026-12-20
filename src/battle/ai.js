@@ -1,6 +1,7 @@
 import { MAP, 城の域か, axisOf, fromUV, gatePos, gateReachable, inLayer, navPath, 攻め口を選ぶ, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 列の順, 門の輪, 出城が保つ, 出城の内か } from "./castleMap.js";
 import { outOfCommand, setAiIssuing, corpsMax, corpsMen, delegated, detachAI, detachOptions, issueOrder, makeDetachment, placeSquads, reformTime, 丘が空く, 丘を押さえる, 伏せ場を探す, 伏せられる地, 伏兵の策士, 分遣の頃合い, 守勢の隊, 空き丘を探す, 内応させる, 内応の門を開く, 出城から引き取らせる, 引き取りを進める, 狙う所, 城内の道を進める } from "./corps.js";
 import { ARM_STATS, FIELD, HILLS, RIVER, RIVERS, fieldScale, hasRiver, riverShift, terrainAt, 地の高さ, 高み } from "./field.js";
+import { 柵を挟む } from "./saku.js";
 import { 道のり, 野の道 } from "./route.js";
 import { 采配の計略 } from "./keiryaku.js";
 import { 采配の鼓舞 } from "./kobu.js";
@@ -334,7 +335,9 @@ function 寄せ道を引く(b, c, sx, sy) {
   /* 目前なら道は要らない――ただし、その目と鼻の先が淵であれば話は別である。
      十歩先の水を渡るにも、瀬は瀬である。近いからと真っすぐ入れば、
      隊は水の中で噛み合うことになる。 */
-  if (直 < 150 && !淵を跨ぐ(c.x, c.y, sx, sy)) return null;
+  /* 柵（saku.js）も同じ。目の前でも、破れていない敵の柵を挟むなら虎口へ回る道を引く */
+  const 柵を挟 = !!柵を挟む(c.x, c.y, sx, sy, c.side);
+  if (直 < 150 && !淵を跨ぐ(c.x, c.y, sx, sy) && !柵を挟) return null;
   if (c.squads.some((q) => q.engaged)) return null;  // 噛み合っている隊は動かさない
   if (c.wp && c.wp.length && c.道の的
       && Math.hypot(c.道の的.x - sx, c.道の的.y - sy) < 150
@@ -364,7 +367,7 @@ function 寄せ道を引く(b, c, sx, sy) {
      水でなければ、回り道は直の一.六倍までとする。それを超えるなら、
      鈍かろうと真っすぐ行くほうが理に適う。 */
   const 水を挟む = 淵を跨ぐ(c.x, c.y, sx, sy);
-  if (!水を挟む && 道のり(道, c.x, c.y) > 直 * 1.6 + 300) return null;
+  if (!水を挟む && !柵を挟 && 道のり(道, c.x, c.y) > 直 * 1.6 + 300) return null;   // 柵を挟むときも、水と同じく遠回りを許す
   c.道の的 = { x: sx, y: sy }; c.道刻 = b.t;
   return 道;
 }

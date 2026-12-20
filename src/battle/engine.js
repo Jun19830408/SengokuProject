@@ -5,6 +5,7 @@ import { 組の鍵 } from "../core/roster.js";
 import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 地の高さ, 仮橋を架ける, 率いの刻比 } from "./field.js";
 import { clamp, fmt } from "../core/util.js";
 import { 角を切るか, 細かく回る, 繕いの輪 } from "./route.js";
+import { 柵を踏めるか, 柵を挟む, 突撃を阻む, 柵越しの倍, 柵を斬る, 柵を整える, 柵を解く, 柵を置く } from "./saku.js";
 import { px, py } from "../data/geo.js";
 import { delegated, issueOrder, 内の門へ退く, 退き場, 退き先, 退かせる, 引き取りを進める, 後詰を据える } from "./corps.js";
 
@@ -56,6 +57,9 @@ export function createBattle(playerCorps, enemyCorps, attackerSide) {
   };
   b.陣 = { P: 中(playerCorps), E: 中(enemyCorps) };
   b.陣間 = Math.max(200, Math.hypot(b.陣.P.x - b.陣.E.x, b.陣.P.y - b.陣.E.y));
+  /* 柵（saku.js）。盤ごとに据え直す。布陣で結ったもの、筋書きの布陣にあるもの、軍師が結うもの
+     （柵を整える。布陣の画面と stepBattle の初めが呼ぶ）が b.柵 に溜まる */
+  柵を解く(); b.柵 = []; 柵を置く(b.柵);
   return b;
 }
 
@@ -1005,6 +1009,7 @@ export function 隊の呼び名(c) {
 export const 放ちの窓 = 0.35;
 export function stepBattle(b, dt) {
   if (b.phase !== "fight") return;
+  柵を整える(b);                                         // 受け手の軍師の柵（布陣の画面が先に呼んでいれば何もしない。saku.js）
   for (const c of b.corps) if (c.放ち要求) { c.放ち盤 = b.t; c.放ち要求 = false; }   // 放ての下知（上の 放ちの窓）
   /* 城攻めの寄せ手の、はじめの陣（布陣を終えて戦が動き出した所）。翌日の強攻は
      ここから寄せ直す（上の 夜を明かす） */
@@ -1051,6 +1056,7 @@ export function stepBattle(b, dt) {
     c.地芯 = 踏み込んだ地(c.x, c.y);
     c.地 = 隊の地(c);
   }
+  柵を斬る(b, alive, dt);                                 // 柵の際に取り付いた敵の組が斬り壊す（saku.js）
 
   /* 隊の張り出しを前・後・右・左の四方で測る（前面までの隔たりに使う）。
 
@@ -2020,7 +2026,10 @@ export function stepBattle(b, dt) {
          どちらの岸へも一歩も踏み出せなくなっていた。 */
       const 足元 = terrainAt(c.x, c.y) === "deep" ? "deep" : c.地;
       const 元x = c.x, 元y = c.y;
-      const 踏める = (nx, ny) => passableFor(c, b, nx, ny) && 淵を踏めるか(c, b, nx, ny, 足元);
+      /* 破れていない敵の柵も踏めない（saku.js 柵を踏めるか。壁と同じく沿って滑る）。代表点は陣の前列にあるので、
+         柵に当たるのはまず代表点である。突撃していれば、ここで突撃が止む（騎馬の組は列が削れる。saku.js 突撃を阻む） */
+      if (c.chargeT > 0) { const 柵s = 柵を挟む(c.x, c.y, c.x + mvx, c.y + mvy, c.side); if (柵s) 突撃を阻む(b, c, null, 柵s); }
+      const 踏める = (nx, ny) => passableFor(c, b, nx, ny) && 淵を踏めるか(c, b, nx, ny, 足元) && 柵を踏めるか(c, nx, ny);
       if (踏める(c.x + mvx, c.y + mvy)) { c.x += mvx; c.y += mvy; }
       else if (踏める(c.x + mvx, c.y)) c.x += mvx;
       else if (踏める(c.x, c.y + mvy)) c.y += mvy;
@@ -2596,7 +2605,11 @@ export function stepBattle(b, dt) {
            上に残った組がこれで動けなくなっていた。塀の上の組には許さない（塀の向こう――内の
            輪の中――へ抜け出て、閉じ込められる） */
         const 足元塞 = !!MAP && terrainAt(q.x, q.y) === "gate" && !passableFor(c, b, q.x, q.y);
-        const 踏めるq = (nx, ny) => passableFor(c, b, nx, ny) && 淵を踏めるか(c, b, nx, ny, 足元q) && (足元塞 || 跨がぬ(nx, ny));
+        /* 破れていない敵の柵（saku.js）。組も踏めない。突撃している隊の組が当たれば突撃は止む
+           （騎馬は列が削れる）。一歩の道筋で跨ぐかを見る（組の一歩は厚み八歩を越えることがある） */
+        if (c.chargeT > 0) { const 柵s = 柵を挟む(q.x, q.y, q.x + sx, q.y + sy, c.side); if (柵s) 突撃を阻む(b, c, q, 柵s); }
+        const 踏めるq = (nx, ny) => passableFor(c, b, nx, ny) && 淵を踏めるか(c, b, nx, ny, 足元q) && (足元塞 || 跨がぬ(nx, ny))
+          && 柵を踏めるか(c, nx, ny) && !(c.routed ? null : 柵を挟む(q.x, q.y, nx, ny, c.side));
         if (踏めるq(q.x + sx, q.y + sy)) { q.x += sx; q.y += sy; }
         else if (踏めるq(q.x + sx, q.y)) q.x += sx;
         else if (踏めるq(q.x, q.y + sy)) q.y += sy;
@@ -3321,7 +3334,8 @@ export function stepBattle(b, dt) {
             const ax = ((melee.e.x - q.x) / Math.max(1, mdist)) * pull;
             const ay = ((melee.e.y - q.y) / Math.max(1, mdist)) * pull;
             // 詰め寄るときも淵は踏まない。水の中で槍を合わせに行く道理はない
-            const 寄れる = (nx, ny) => (MAP && MAP.出城 ? passableFor(c, b, nx, ny) : passable(nx, ny)) && 淵を踏めるか(c, b, nx, ny, q.地);
+            const 寄れる = (nx, ny) => (MAP && MAP.出城 ? passableFor(c, b, nx, ny) : passable(nx, ny)) && 淵を踏めるか(c, b, nx, ny, q.地)
+              && 柵を踏めるか(c, nx, ny) && !柵を挟む(q.x, q.y, nx, ny, c.side);   // 柵越しに槍を合わせる。柵の中へは寄らない
             if (寄れる(q.x + ax, q.y + ay)) { q.x += ax; q.y += ay; }
             else if (寄れる(q.x + ax, q.y)) q.x += ax;
             else if (寄れる(q.x, q.y + ay)) q.y += ay;
@@ -3446,10 +3460,11 @@ export function stepBattle(b, dt) {
         const 高差 = clamp((q.高 || 0) - (melee.e.高 || 0), -2, 2);
         const 高みの利 = 高差 >= 0 ? 1 + 高差 * 0.12 : 1 / (1 - 高差 * 0.12);
         const 死兵の力 = b.死兵 && c.side !== b.attacker && !c.後詰 ? 1.1 : 1;   // 死兵は斬り合いの力が一割増す（城兵だけ）
+        const 柵越 = 柵越しの倍(c, q, melee.e);   // 柵越しの斬り合い（saku.js）。外から斬り込めば半分、内から突けば一割五分増し
         if (!相手が率い) applyDamage(b, melee.f, melee.e,
           st.melee * (q.men / 50) * (0.45 + q.cohesion / 160) * (0.6 + c.morale / 200)
           * terr.fight * flank * charge * push * guard * 支え * 騎 * (1 - c.fatigue / 260)
-          * 乱れ攻 * 乱れ受 * 器 * 練れ * 高みの利 * 死兵の力 * dt,
+          * 乱れ攻 * 乱れ受 * 器 * 練れ * 高みの利 * 死兵の力 * 柵越 * dt,
           flank, c.gen.valor * (c.chargeT > 0 ? 1.2 : 1), c, q);
       } else if (st.range > 0 && mdist < st.range && q.cool <= 0 && !(c.撃ち控え && 我が率い && !(c.放ち盤 != null && b.t - c.放ち盤 < 放ちの窓))) {
         /* 弓・鉄砲の手勢を背中越しに率いているあいだは、放ての下知（hitori/senaka.js 突く。c.放ち要求 を stepBattle が c.放ち盤 に

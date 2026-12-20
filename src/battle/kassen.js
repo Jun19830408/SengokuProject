@@ -1,4 +1,5 @@
 import { FIELD, 筋書きの野を組む, 筋書きを解く } from "./field.js";
+import { 柵を書き出す, 柵を読み戻す, 柵を置く } from "./saku.js";
 import { corpsMen, makeCorps, placeSquads, issueOrder, setAiIssuing } from "./corps.js";
 import { createBattle } from "./engine.js";
 import { newRoster } from "../core/roster.js";
@@ -531,6 +532,7 @@ export function 合戦を控える(b) {
        組の名は初めから終わりまで変わらないので、名で引き当てる。
        分遣そのものは控えない。戻したときは親へ呼び戻されたものとする。 */
     組: b.corps.flatMap((c) => c.squads.map((q) => [q.id, Math.round(q.men), Math.round(q.cohesion)])),
+    柵: 柵を書き出す(b.柵),                        // 柵（saku.js）。破れ具合ごと
     log: b.log.slice(-40),
   };
 }
@@ -565,6 +567,7 @@ export function 合戦を戻す(控) {
     }
     placeSquads(c, true);
   }
+  if (控.柵) { b.柵 = 柵を読み戻す(控.柵); 柵を置く(b.柵); b.柵決め = true; }
   b.log = (控.log || []).slice();
   b.log.push({ t: b.t, text: "閉じたところから戦を続ける。" });
   return { b, 筋書き: r.筋書き };

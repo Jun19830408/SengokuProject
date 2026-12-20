@@ -1,4 +1,5 @@
 import { FIELD, RIVER, RIVERS, TERRAIN, hasRiver, 地形の代, terrainAt } from "./field.js";
+import { 柵の一覧 } from "./saku.js";
 import { MAP } from "./castleMap.js";
 
 /* ==========================================================================
@@ -34,6 +35,10 @@ export const 通りにくさ = {
   marsh: 4.0,
   ford: 3.2,
   deep: 26,
+  /* 柵（saku.js）。破れていなければ淵より避けたい（斬り壊さねば通れない）。虎口を回る。
+     破れた柵は杭の間を抜けるだけで、湿地の半分ほど */
+  saku: 30,
+  sakuyabure: 2.0,
 };
 
 // 押し渡ると決めた隊のための目。水を厭わず、地物だけを避ける。
@@ -59,6 +64,17 @@ function 網を張る() {
   const 地 = new Array(w * h);
   for (let j = 0; j < h; j++) {
     for (let i = 0; i < w; i++) 地[j * w + i] = terrainAt(i * 升 + 升 / 2, j * 升 + 升 / 2);
+  }
+  /* 柵（saku.js）は厚み八歩の線なので、升の芯を拾うだけでは網の目から漏れる。
+     線の上を升の半分ずつ辿り、掛かる升をみな柵にする */
+  for (const s of 柵の一覧()) {
+    const 長 = Math.hypot(s.x1 - s.x0, s.y1 - s.y0), n = Math.max(1, Math.ceil(長 / (升 / 2)));
+    const 名 = s.破れ ? "sakuyabure" : "saku";
+    for (let k = 0; k <= n; k++) {
+      const x = s.x0 + (s.x1 - s.x0) * k / n, y = s.y0 + (s.y1 - s.y0) * k / n;
+      const i = Math.max(0, Math.min(w - 1, Math.floor(x / 升))), j = Math.max(0, Math.min(h - 1, Math.floor(y / 升)));
+      if (地[j * w + i] !== "deep") 地[j * w + i] = 名;
+    }
   }
   網 = { w, h, 地 }; 網の印 = 印;
   return 網;

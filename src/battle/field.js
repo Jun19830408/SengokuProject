@@ -171,6 +171,12 @@ export let FIELD_SEED = 0;
    盤の広さだけを見ていると、同じ広さで地形だけ変わったときに古い網が残る。 */
 let 代 = 0;
 export const 地形の代 = () => 代;
+/* 線の障り（柵。battle/saku.js）。地の判じ（下の terrainAt）が初めに問う。(x, y) → 地の名か null。
+   柵の綴りが読み込まれたときに据える。柵を結う・破るたびに 地形を改めた で代を進め、
+   道さがしの網（route.js）と地の控えを引き直させる */
+let 線の障り = null;
+export function 線の障りを据える(f) { 線の障り = f; 代++; }
+export function 地形を改めた() { 代++; }
 
 // 城の名から種を作る（同じ街道なら何度戦っても同じ野になる）
 export function seedOf(aId, bId) {
@@ -906,6 +912,8 @@ export function passableFor(c, b, x, y) {
 
 
 export function terrainAt(x, y) {
+  /* 柵（battle/saku.js）。塀や地物より先に見る。野にも城の盤にも引ける */
+  if (線の障り) { const s = 線の障り(x, y); if (s) return s; }
   /* 城の盤。広い盤では城山の外を野の地で判ずる（castleTerrainAt が null を返す） */
   if (MAP) { const t = castleTerrainAt(x, y); if (t) return t; }
   if (地形格) {                                   // 筋書きの野は升目を引くだけ
@@ -1036,6 +1044,8 @@ export const TERRAIN = {
   /* 付城（castleMap.js 付城を据える）。柵は越えられるが足が鈍り、柵の際で戦う者は強い。
      陣の内は踏み固められ、井楼から見晴らしが利く */
   saku: { speed: 0.35, fight: 1.15, cohesion: -6, sight: 300, horse: 0.3, charge: false, label: "柵" },
+  /* 破れた柵（battle/saku.js）。斬り壊された杭の間を抜ける。足は鈍り、列も乱れるが、誰でも通れる */
+  sakuyabure: { speed: 0.6, fight: 0.9, cohesion: -12, sight: 300, horse: 0.6, charge: false, label: "破れた柵" },
   jinsho: { speed: 0.96, fight: 1.05, cohesion: 1, sight: 330, horse: 0.95, charge: true, label: "付城" },
 };
 

@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { MAP, axisOf, fromUV, gatePos, gateReachable, inLayer, 本丸への道, 門の輪, 出城が保つ, 出城の内か, 押した門, 攻め口を割り振る } from "../battle/castleMap.js";
 import { corpsMen, detachOptions, issueOrder, makeDetachment, 転回させる, moveToGate, notify, outOfCommand, placeSquads, recallDetachment, reformTime, returnToGate, sallyOut, 手綱を取り戻す, 狙いの組, 狙う所, 門へ向かわせる, 城の中を動かす } from "../battle/corps.js";
 import { drawBattle, drawCastleBuildings, drawCastleTerrain, drawFieldTerrain, inOwnZone, 跡を焼き足す } from "../battle/draw.js";
+import { 結えるか, 結える長さ, 結った長さ, 結える地か, 柵を足す, 柵の線を外す, 柵を整える } from "../battle/saku.js";
 import { 野の川筋, 新絵か, 野を焼く, 城の地を焼く, 新絵の寄り限り, 新絵の画布上限, 城の画布上限, 城の地の画布上限, 城山の形 } from "../battle/shinga.js";
 import { 立体の札を捨てる } from "../battle/rittai_fuda.js";
 import { stepBattle, 夜を明かす, 兵糧攻めに移る, 寄せ手の夜の思案, 今の刻, 日の名, 兵糧の日, 引き鉦を打つ, この日の損 } from "../battle/engine.js";
@@ -74,6 +75,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const [selAll, setSelAll] = useState(false);
   const [wide, setWide] = useState(false);
   const [faceMode, setFaceMode] = useState(false);
+  const [柵結い, set柵結い] = useState(false);        // 柵を結っている（布陣。盤を二度押して線を引く。battle/saku.js）
+  const 柵結いRef = useRef(false);
+  // 受け手の軍師の柵は布陣の画面に出す（battle/saku.js 柵を整える。合戦が始まれば stepBattle も呼ぶが、一度きり）
+  useEffect(() => { const b0 = bRef.current; if (b0 && b0.phase === "deploy") 柵を整える(b0); }, []);
   const [foeSel, setFoeSel] = useState(null);        // 押した敵の隊（帳面を見る／名指しで狙う）
   const [退き確認, set退き確認] = useState(null);     // 撤退の念押し
   const [軍議選び, set軍議選び] = useState(null);     // 軍議の札（物頭・侍大将。hitori/gungi.js）：{ 持ち場, 策 }。開いていなければ null
@@ -1001,7 +1006,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
        のに盤を指でなぞると、たまたま指の下にいた隊が勝手に歩き出していた。
        寄った画では画面の大半が隊なので、盤を少し動かすたびに命令が飛ぶ。
        選んでいない隊は、掴んでも動かない――選ぶのが先である。 */
-    const 掴める = own && (allRef.current || selRef.current === own.id);
+    const 掴める = !柵結いRef.current && own && (allRef.current || selRef.current === own.id);   // 柵を結っている間は隊を掴まない
     gesture.current = {
       mode: 掴める ? "unit" : "camera", corps: 掴める ? own : null, moved: 0,
       sx: p.clientX, sy: p.clientY, camX: camRef.current.x, camY: camRef.current.y,
@@ -1027,6 +1032,22 @@ export function BattleScreen({ ctx, land, onEnd }) {
       const [x, y] = 視から盤(vx - (p.clientX - g.sx) / cam.s, vy - (p.clientY - g.sy) / (cam.s * 縦の縮み()));
       cam.x = x; cam.y = y;
     }
+  };
+  /* 柵を結う（GDD 8.12。battle/saku.js）。布陣のあいだ、受け手だけ。一度目の押しで始点、二度目で線を引く。
+     結える長さは兵の数÷十二歩。自陣（青い帯）の中に、淵・塀・柵を跨がずに結う */
+  const 柵を結う押し = (f) => {
+    if (!結えるか(b, "P")) { set咎め("柵は布陣のあいだ、受け手だけが結える。"); return; }
+    const 始 = b.柵結い始点;
+    if (!inOwnZone(b, f.x, f.y)) { set咎め("柵は自陣（青い帯の中）に結う。"); return; }
+    if (!始) { b.柵結い始点 = { x: f.x, y: f.y }; force((n) => (n + 1) % 1000); return; }
+    const 長 = Math.hypot(f.x - 始.x, f.y - 始.y);
+    if (長 < 10) { b.柵結い始点 = null; force((n) => (n + 1) % 1000); return; }   // 同じ所を押せば取り消し
+    const 残 = 結える長さ(b, "P") - 結った長さ(b.柵, "P");
+    if (長 > 残 + 0.5) { set咎め(`結える長さが足りない（残り${Math.max(0, Math.floor(残))}歩、この線は${Math.round(長)}歩）。`); return; }
+    if (!結える地か(始.x, 始.y, f.x, f.y)) { set咎め("淵や塀、柵の上には結えない。"); return; }
+    柵を足す(b.柵, "P", 始.x, 始.y, f.x, f.y);
+    b.柵結い始点 = null;
+    force((n) => (n + 1) % 1000);
   };
   const orderTo = (c, f, foe, 門を見る = true) => {
     c.task = null;                       // 手動命令は分遣任務より優先する
@@ -1095,6 +1116,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     const f = toField(p.clientX, p.clientY);
     if (g.mode === "unit" && g.moved > 8) { orderTo(g.corps, f, null); return; }   // 部隊ドラッグ＝移動／布陣
     if (g.moved > 8) return;                                                       // カメラ移動だった
+    if (柵結いRef.current && b.phase === "deploy") { 柵を結う押し(f); return; }   // 柵を結う（下の 柵を結う押し）
     /* 狙い札を先に見る（GDD 8.2）。
 
        敵をタップして差し向ける仕掛けは、隊が重なると押せなかった。槍を合わせて
@@ -1493,7 +1515,24 @@ export function BattleScreen({ ctx, land, onEnd }) {
               {伏兵の釦(selC)}
             </>
           )}
+          {/* 柵を結う（battle/saku.js）。受け手だけ。釦を入れて盤を二度押すと線になる。外すは最後に結った一筋を解く */}
+          {結えるか(b, "P") && (() => {
+            const 残 = Math.max(0, Math.floor(結える長さ(b, "P") - 結った長さ(b.柵, "P")));
+            const 我が柵 = (b.柵 || []).filter((s) => s.side === "P");
+            return (
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 10.5, letterSpacing: ".14em", color: U.dim }}>柵　残り<span className="num">{残}</span>歩</span>
+                <button className={`btn sm ${柵結い ? "on" : ""}`} onClick={() => {
+                  const v = !柵結い; set柵結い(v); 柵結いRef.current = v;
+                  if (!v) { b.柵結い始点 = null; }
+                  else { setFaceMode(false); pickCorps(null); }
+                }}>{柵結い ? (b.柵結い始点 ? "終わりの点を押す" : "始めの点を押す") : "柵を結う"}</button>
+                <button className="btn sm" disabled={!我が柵.length} onClick={() => { 柵の線を外す(b.柵, 我が柵[我が柵.length - 1].線); force((n) => (n + 1) % 1000); }}>外す</button>
+              </div>
+            );
+          })()}
           <button className="btn dark" onClick={() => {
+            柵結いRef.current = false; set柵結い(false); b.柵結い始点 = null;
             if (b.朝の布陣) { if (b.attacker !== "P") 朝の受け持ちを決める(b, MAP, "P"); b.朝の布陣 = false; }
             b.phase = "fight"; setPhase("fight"); setSpeed(0.3);
             効果を鳴らす("法螺貝");                 // 合戦の始まり（城攻めの翌朝に寄せ直すときも一度）

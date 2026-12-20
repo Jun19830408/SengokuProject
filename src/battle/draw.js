@@ -6,7 +6,8 @@ import { VILLAGES, fieldScale } from "./field.js";
 import { clamp } from "../core/util.js";
 import { 縦の縮み, 画の縦, 画の横, 視, 揚げ, 画の揚げ, 斜め, 向きの角, 今の向き, 盤の筆を回す, 視の筆へ, 地の札, 札を控える, 札を控え止める, 地の字, 隠れの際 } from "./naname.js";
 import { 一人ずつ描く隊, 野の川筋, 組の見た目 } from "./shinga.js";
-import { 城を立てて描く, 天守の置き場, 城を預ける, 預けた城を立てる } from "./tachimono.js";
+import { 城を立てて描く, 天守の置き場, 城を預ける, 預けた城を立てる, 柵を立てて描く } from "./tachimono.js";
+import { 柵の一覧 } from "./saku.js";
 import { 川の流れを描く, 立木を描く } from "./mori.js";
 import { 里を描く } from "./sato.js";
 import { 新絵か, 新絵の兵描き, 新絵の城の地, 新絵の画布上限, 個人で描くか, 近景の肌理, 本陣の所, 川辺の茂り } from "./shinga.js";
@@ -1685,6 +1686,30 @@ export function drawCastleBuildings(ctx, m, 画k, 立体, 区) {
 
 /* 付城（castleMap.js 付城を据える）。真上の眺めで毎コマ描く（城の画布は城山の区だけ
    なので、城山の外の付城はそこに焼けない）。柵の杭を並べ、井楼を立て、陣幕を張る */
+/* 柵を真上から描く（battle/saku.js）。杭を四歩ごとに打つ。破れた柵は杭が疎らに残る。
+   b.柵結い始点 は布陣で結っている途中の一点目（ui/BattleScreen.jsx） */
+export function 柵を描く(ctx, b) {
+  for (const s of 柵の一覧()) {
+    const a = Math.atan2(s.y1 - s.y0, s.x1 - s.x0), L = s.長;
+    ctx.save(); ctx.translate(s.x0, s.y0); ctx.rotate(a);
+    if (!s.破れ) {
+      ctx.fillStyle = "rgba(60,48,30,0.3)"; ctx.fillRect(2, -1 + 3, L, 3);          // 影
+      ctx.fillStyle = "#6A5236";
+      for (let u = 1; u < L; u += 4.2) ctx.fillRect(u, -1.6, 2, 3.2);
+      ctx.fillStyle = "rgba(90,71,47,0.8)"; ctx.fillRect(0, -0.5, L, 1);                // 横木
+    } else {
+      ctx.fillStyle = "#8A7A5A";
+      for (let u = 3; u < L; u += 12.6) { ctx.save(); ctx.translate(u, 0); ctx.rotate(((u * 7) % 5 - 2) * 0.25); ctx.fillRect(-1, -1.6, 2, 3.2); ctx.restore(); }
+    }
+    ctx.restore();
+  }
+  const 始 = b && b.phase === "deploy" && b.柵結い始点;
+  if (始) {
+    ctx.fillStyle = "#E8D9B0"; ctx.beginPath(); ctx.arc(始.x, 始.y, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(60,48,30,0.8)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+}
+
 export function 付城を描く(ctx, m) {
   if (!m || !m.付城) return;
   for (const f of m.付城) {
@@ -2487,6 +2512,13 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
     else ctx.drawImage(城Canvas, 0, 0, FIELD.w, FIELD.h);
     城の傷みを描く(ctx, b.map);          // 帯だけは毎コマ。画布は門が破れるまで焼き直さない
     付城を描く(ctx, b.map);               // 付城は城山の外にあるので、城の画布に焼けない
+  }
+  /* 柵（battle/saku.js）。地の画布には焼かない（結う・破れるで変わる）。真上からの眺めでは杭の列を
+     地に打ち、斜めの眺めでは立てて描く。兵を一人ずつ描く寄りでは新絵の兵描きが兵と前後を重ねて
+     立てる（shinga.js → tachimono.js 柵の物を並べる）ので、ここでは描かない */
+  if (柵の一覧().length || (b.phase === "deploy" && b.柵結い始点)) {
+    if (縮 < 1) { if (!個人絵) 柵を立てて描く(ctx, b); }
+    else 柵を描く(ctx, b);
   }
   /* 地の札（峰・村・渡し／曲輪・門・堀の名）。地と一緒に回さず、画面に向けて立てる。
      字の大きさは画面の点で決める。焼いていたころは焼きの細かさ（粗焼きか本焼きか）で

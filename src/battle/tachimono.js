@@ -18,6 +18,7 @@
    ========================================================================== */
 import { axisOf, fromUV, gatePos, 出城の塀, 付城の柵, 枡形の切れ目 } from "./castleMap.js";
 import { 視, 浮き, 縦の縮み, 視の筆へ } from "./naname.js";
+import { 柵の一覧 } from "./saku.js";
 
 // 光は左上から。屋根の面ごとの色（奥・左・右・手前）
 export const 瓦 = { 奥: "#8A919C", 左: "#7B838F", 右: "#525A66", 前: "#646C78", 縁: "rgba(36,38,44,0.55)" };
@@ -361,6 +362,72 @@ function 天守(p) {
       半 *= 0.8;
     }
   } };
+}
+
+/* 柵（battle/saku.js）。丸太の杭を六歩ごとに立て、横木を二本渡す。二十四歩ずつの束で一つの
+   立つ物にする（板塀と同じ刻み）。破れた柵は、杭が三本に一本だけ低く残り、横木は無い。
+   b.柵結い始点（布陣で柵を結っている途中の一点目。ui/BattleScreen.jsx）は、明るい杭を一本立てて示す。
+   遊ぶ人の申し出：盤の見やすさ。柵は細い杭の列にとどめ、帯や文字を盤に載せない */
+const 杭の間 = 6, 杭の丈 = 5, 杭の幅 = 1.3;
+function 杭列(x0, y0, x1, y1, 破れ) {
+  const v = 視の矩(x0, y0, x1, y1);
+  const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 杭の間));
+  return { 鍵: v.y1 - 0.02, 柵: true, 描: (ctx, k) => {
+    const 足 = [];
+    for (let i = 0; i <= n; i++) {
+      if (破れ && i % 3 !== 0) continue;
+      const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n;
+      const [vx, vy] = 視(x, y);
+      const yb = vy * k - 浮き(x, y);
+      const H = 破れ ? 杭の丈 * (0.35 + ((i * 7) % 5) / 12) : 杭の丈;
+      ctx.fillStyle = 破れ ? "#7C6A4E" : "#6E5A40";
+      ctx.fillRect(vx - 杭の幅 / 2 + (破れ ? ((i * 3) % 3) - 1 : 0) * 0.4, yb - H, 杭の幅, H);
+      ctx.fillStyle = "rgba(255,240,210,0.35)";                 // 杭の頭（切り口）
+      ctx.fillRect(vx - 杭の幅 / 2, yb - H, 杭の幅, 0.5);
+      足.push([vx, yb]);
+    }
+    if (!破れ && 足.length >= 2) {
+      ctx.strokeStyle = "#5A472F"; ctx.lineWidth = 0.7; ctx.lineCap = "round";
+      for (const h of [杭の丈 * 0.42, 杭の丈 * 0.8]) {
+        ctx.beginPath();
+        for (let i = 0; i < 足.length; i++) { const [x, y] = 足[i]; i ? ctx.lineTo(x, y - h) : ctx.moveTo(x, y - h); }
+        ctx.stroke();
+      }
+    }
+  } };
+}
+export function 柵の物を集める(b) {
+  const 物 = [];
+  for (const s of 柵の一覧()) {
+    const L = s.長, n = Math.max(1, Math.ceil(L / 24));
+    for (let i = 0; i < n; i++) {
+      物.push(杭列(s.x0 + (s.x1 - s.x0) * i / n, s.y0 + (s.y1 - s.y0) * i / n,
+        s.x0 + (s.x1 - s.x0) * (i + 1) / n, s.y0 + (s.y1 - s.y0) * (i + 1) / n, s.破れ));
+    }
+  }
+  const 始 = b && b.phase === "deploy" && b.柵結い始点;
+  if (始) {
+    const v = 視の矩(始.x - 1, 始.y - 1, 始.x + 1, 始.y + 1);
+    物.push({ 鍵: v.y1, 柵: true, 描: (ctx, k) => {
+      const [vx, vy] = 視(始.x, 始.y), yb = vy * k - 浮き(始.x, 始.y);
+      ctx.fillStyle = "#E8D9B0"; ctx.fillRect(vx - 1, yb - 8, 2, 8);
+      ctx.fillStyle = "rgba(232,217,176,0.45)"; ctx.beginPath(); ctx.arc(vx, yb, 3, 0, Math.PI * 2); ctx.fill();
+    } });
+  }
+  return 物;
+}
+export function 柵を立てて描く(ctx, b) {
+  const 物 = 柵の物を集める(b);
+  if (!物.length) return;
+  const k = 縦の縮み();
+  物.sort((a, z) => a.鍵 - z.鍵);
+  ctx.save(); 視の筆へ(ctx); ctx.scale(1, 1 / k);
+  for (const o of 物) o.描(ctx, k);
+  ctx.restore();
+}
+/* 兵を一人ずつ描く寄りでは、城の物と同じく新絵の兵描きの並びに混ぜる（shinga.js） */
+export function 柵の物を並べる(並, b) {
+  for (const o of 柵の物を集める(b)) 並.push({ 棟: o, 鍵: o.鍵 });
 }
 
 /* 城の立つものを集めて、奥から手前へ描く。drawBattle の世界の筆の中で呼ぶ */
