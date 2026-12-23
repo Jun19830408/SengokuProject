@@ -3,7 +3,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { MAP, axisOf, fromUV, gatePos, gateReachable, inLayer, 本丸への道, 門の輪, 出城が保つ, 出城の内か, 押した門, 攻め口を割り振る } from "../battle/castleMap.js";
 import { corpsMen, detachOptions, issueOrder, makeDetachment, 転回させる, moveToGate, notify, outOfCommand, placeSquads, recallDetachment, reformTime, returnToGate, sallyOut, 手綱を取り戻す, 狙いの組, 狙う所, 門へ向かわせる, 城の中を動かす } from "../battle/corps.js";
 import { drawBattle, drawCastleBuildings, drawCastleTerrain, drawFieldTerrain, inOwnZone, 跡を焼き足す } from "../battle/draw.js";
-import { 結えるか, 結える長さ, 結った長さ, 結える地か, 柵を足す, 柵の線を外す, 柵を整える } from "../battle/saku.js";
+import { 結えるか, 結える長さ, 結った長さ, 結える地か, 柵を足す, 柵の線を外す, 柵を整える, 柵の費え, 柵を締める, 一歩の費え, 隊の前に結う } from "../battle/saku.js";
 import { 野の川筋, 新絵か, 野を焼く, 城の地を焼く, 新絵の寄り限り, 新絵の画布上限, 城の画布上限, 城の地の画布上限, 城山の形 } from "../battle/shinga.js";
 import { 立体の札を捨てる } from "../battle/rittai_fuda.js";
 import { stepBattle, 夜を明かす, 兵糧攻めに移る, 寄せ手の夜の思案, 今の刻, 日の名, 兵糧の日, 引き鉦を打つ, この日の損 } from "../battle/engine.js";
@@ -1043,7 +1043,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     const 長 = Math.hypot(f.x - 始.x, f.y - 始.y);
     if (長 < 10) { b.柵結い始点 = null; force((n) => (n + 1) % 1000); return; }   // 同じ所を押せば取り消し
     const 残 = 結える長さ(b, "P") - 結った長さ(b.柵, "P");
-    if (長 > 残 + 0.5) { set咎め(`結える長さが足りない（残り${Math.max(0, Math.floor(残))}歩、この線は${Math.round(長)}歩）。`); return; }
+    if (長 > 残 + 0.5) { set咎め(`${b.柵の銭 && b.柵の銭.蔵 / 一歩の費え <= 結える長さ(b, "P") + 1 ? "蔵の金" : "結える長さ"}が足りない（残り${Math.max(0, Math.floor(残))}歩、この線は${Math.round(長)}歩）。`); return; }
     if (!結える地か(始.x, 始.y, f.x, f.y)) { set咎め("淵や塀、柵の上には結えない。"); return; }
     柵を足す(b.柵, "P", 始.x, 始.y, f.x, f.y);
     b.柵結い始点 = null;
@@ -1520,10 +1520,20 @@ export function BattleScreen({ ctx, land, onEnd }) {
           {/* 柵を結う（battle/saku.js）。受け手だけ。釦を入れて盤を二度押すと線になる。外すは最後に結った一筋を解く */}
           {結えるか(b, "P") && (() => {
             const 残 = Math.max(0, Math.floor(結える長さ(b, "P") - 結った長さ(b.柵, "P")));
-            const 我が柵 = (b.柵 || []).filter((s) => s.side === "P");
+            const 我が柵 = (b.柵 || []).filter((s) => s.side === "P" && !s.済);      // 済 … 前の日に費えの決まった柵は外せない
             return (
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              /* 幅いっぱいを取って、己の一行に据える。取らずにいると、横に並ぶ操作の説明（伸び縮みする欄）を押しつぶし、
+                 六百画素ほどの幅の画面では「合戦開始」が欄の下へ押し出されて見えなくなった */
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", width: "100%" }}>
                 <span style={{ fontSize: 10.5, letterSpacing: ".14em", color: U.dim }}>柵　残り<span className="num">{残}</span>歩</span>
+                {b.柵の銭 && <span style={{ fontSize: 10.5, color: U.dim }}>費え<b className="num" style={{ color: U.text }}>{柵の費え(b)}</b>貫／蔵<span className="num">{b.柵の銭.蔵.toLocaleString()}</span>貫（一歩{一歩の費え}貫。開戦で決まる）</span>}
+                {/* キャンペーン：選んだ隊（選んでいなければ全隊）の前へ、まとめて結う。籠城は一筋ずつ */}
+                {b.柵の銭 && ctx.mode !== "castle" && <button className="btn sm" disabled={残 < 12} onClick={() => {
+                  柵結いRef.current = false; set柵結い(false); b.柵結い始点 = null;
+                  const 長 = 隊の前に結う(b, { 隊ら: selC && selC.side === "P" && !selAll ? [selC] : null, 許す: (x, y) => inOwnZone(b, x, y) });
+                  if (!(長 > 0)) set咎め("隊の前に、柵を結べる所がない。");
+                  force((n) => (n + 1) % 1000);
+                }}>{selC && selC.side === "P" && !selAll ? "この隊の前に結う" : "全隊の前に結う"}</button>}
                 <button className={`btn sm ${柵結い ? "on" : ""}`} onClick={() => {
                   const v = !柵結い; set柵結い(v); 柵結いRef.current = v;
                   if (!v) { b.柵結い始点 = null; }
@@ -1535,6 +1545,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
           })()}
           <button className="btn dark" onClick={() => {
             柵結いRef.current = false; set柵結い(false); b.柵結い始点 = null;
+            柵を締める(b);                          // 結った柵の費えが決まる（battle/saku.js）
             if (b.朝の布陣) { if (b.attacker !== "P") 朝の受け持ちを決める(b, MAP, "P"); b.朝の布陣 = false; }
             b.phase = "fight"; setPhase("fight"); setSpeed(0.3);
             効果を鳴らす("法螺貝");                 // 合戦の始まり（城攻めの翌朝に寄せ直すときも一度）

@@ -6,7 +6,7 @@ import { VILLAGES, fieldScale } from "./field.js";
 import { clamp } from "../core/util.js";
 import { 縦の縮み, 画の縦, 画の横, 視, 揚げ, 画の揚げ, 斜め, 向きの角, 今の向き, 盤の筆を回す, 視の筆へ, 地の札, 札を控える, 札を控え止める, 地の字, 隠れの際 } from "./naname.js";
 import { 一人ずつ描く隊, 野の川筋, 組の見た目 } from "./shinga.js";
-import { 城を立てて描く, 天守の置き場, 城を預ける, 預けた城を立てる, 柵を立てて描く } from "./tachimono.js";
+import { 城を立てて描く, 天守の置き場, 城を預ける, 預けた城を立てる, 柵を立てて描く, 柵の眺めを決める, 柵の足元を描く } from "./tachimono.js";
 import { 柵の一覧 } from "./saku.js";
 import { 川の流れを描く, 立木を描く } from "./mori.js";
 import { 里を描く } from "./sato.js";
@@ -1686,30 +1686,6 @@ export function drawCastleBuildings(ctx, m, 画k, 立体, 区) {
 
 /* 付城（castleMap.js 付城を据える）。真上の眺めで毎コマ描く（城の画布は城山の区だけ
    なので、城山の外の付城はそこに焼けない）。柵の杭を並べ、井楼を立て、陣幕を張る */
-/* 柵を真上から描く（battle/saku.js）。杭を四歩ごとに打つ。破れた柵は杭が疎らに残る。
-   b.柵結い始点 は布陣で結っている途中の一点目（ui/BattleScreen.jsx） */
-export function 柵を描く(ctx, b) {
-  for (const s of 柵の一覧()) {
-    const a = Math.atan2(s.y1 - s.y0, s.x1 - s.x0), L = s.長;
-    ctx.save(); ctx.translate(s.x0, s.y0); ctx.rotate(a);
-    if (!s.破れ) {
-      ctx.fillStyle = "rgba(60,48,30,0.3)"; ctx.fillRect(2, -1 + 3, L, 3);          // 影
-      ctx.fillStyle = "#6A5236";
-      for (let u = 1; u < L; u += 4.2) ctx.fillRect(u, -1.6, 2, 3.2);
-      ctx.fillStyle = "rgba(90,71,47,0.8)"; ctx.fillRect(0, -0.5, L, 1);                // 横木
-    } else {
-      ctx.fillStyle = "#8A7A5A";
-      for (let u = 3; u < L; u += 12.6) { ctx.save(); ctx.translate(u, 0); ctx.rotate(((u * 7) % 5 - 2) * 0.25); ctx.fillRect(-1, -1.6, 2, 3.2); ctx.restore(); }
-    }
-    ctx.restore();
-  }
-  const 始 = b && b.phase === "deploy" && b.柵結い始点;
-  if (始) {
-    ctx.fillStyle = "#E8D9B0"; ctx.beginPath(); ctx.arc(始.x, 始.y, 3, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "rgba(60,48,30,0.8)"; ctx.lineWidth = 1; ctx.stroke();
-  }
-}
-
 export function 付城を描く(ctx, m) {
   if (!m || !m.付城) return;
   for (const f of m.付城) {
@@ -2513,12 +2489,13 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
     城の傷みを描く(ctx, b.map);          // 帯だけは毎コマ。画布は門が破れるまで焼き直さない
     付城を描く(ctx, b.map);               // 付城は城山の外にあるので、城の画布に焼けない
   }
-  /* 柵（battle/saku.js）。地の画布には焼かない（結う・破れるで変わる）。真上からの眺めでは杭の列を
-     地に打ち、斜めの眺めでは立てて描く。兵を一人ずつ描く寄りでは新絵の兵描きが兵と前後を重ねて
-     立てる（shinga.js → tachimono.js 柵の物を並べる）ので、ここでは描かない */
+  /* 柵（battle/saku.js）。地の画布には焼かない（結う・破れるで変わる）。足元の土と影を地に貼り、柵は
+     立つ物として描く（tachimono.js）。兵を一人ずつ描く寄りでは新絵の兵描きが兵と前後を重ねて
+     立てる（shinga.js → tachimono.js 柵の物を並べる）ので、ここでは足元だけ */
+  柵の眺めを決める(cam.s, 縮);
   if (柵の一覧().length || (b.phase === "deploy" && b.柵結い始点)) {
-    if (縮 < 1) { if (!個人絵) 柵を立てて描く(ctx, b); }
-    else 柵を描く(ctx, b);
+    柵の足元を描く(ctx);
+    if (!個人絵) 柵を立てて描く(ctx, b);
   }
   /* 地の札（峰・村・渡し／曲輪・門・堀の名）。地と一緒に回さず、画面に向けて立てる。
      字の大きさは画面の点で決める。焼いていたころは焼きの細かさ（粗焼きか本焼きか）で
@@ -2936,16 +2913,40 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
      置き場を上へ（足りねば下へ）ずらして、空いている所へ逃がす。
      置き場が見つからなければ、そのまま重ねて描く――名が消えるよりはましである。 */
   const 札の跡 = [];
-  const 札の場 = (x, y, w, h) => {
+  const 札の場 = (x0, y, w, h) => {
     for (const dy of [0, -17, 17, -34, 34, -51, 51, -68, 68]) {
+      const x = 柵をよける(x0, y + dy, w);           // 縦に立つ柵を避けた横の所（下の 縦柵）
       const r = [x - w / 2 - 4, y + dy - h, w + 8, h + 2];
       let 当 = false;
       for (const o of 札の跡) {
         if (r[0] < o[0] + o[2] && o[0] < r[0] + r[2] && r[1] < o[1] + o[3] && o[1] < r[1] + r[3]) { 当 = true; break; }
       }
-      if (!当) { 札の跡.push(r); return y + dy; }
+      if (!当) { 札の跡.push(r); return [x, y + dy]; }
     }
-    return y;
+    return [柵をよける(x0, y, w), y];
+  };
+
+  /* 柵に名札を被せない（遊ぶ人の申し出「柵が非常に見にくい」。引いた眺めでは、隊の七十歩前の柵がちょうど名札の
+     下に隠れていた）。画の上で縦に立つ柵は、名札を隊のいる側の横へずらして避ける。横に寝る柵は、名札の跡と同じに
+     扱い、上か下へ逃がす（跡は、札を描く所より札の丈（十六）だけ上で比べているので、それに合わせる） */
+  const 縦柵 = [];
+  for (const s of 柵の一覧()) {
+    const [ax, ay] = S(s.x0, s.y0), [bx, by] = S(s.x1, s.y1);
+    if (Math.max(ax, bx) < -80 || Math.min(ax, bx) > W + 80 || Math.max(ay, by) < -80 || Math.min(ay, by) > H + 80) continue;
+    if (Math.abs(by - ay) >= Math.abs(bx - ax)) 縦柵.push([ax, ay, bx, by]);
+    else { const n = Math.max(1, Math.ceil(Math.abs(bx - ax) / 24));
+      for (let i = 0; i < n; i++) { const u = i / n, v = (i + 1) / n, y0 = ay + (by - ay) * u, y1 = ay + (by - ay) * v; 札の跡.push([Math.min(ax + (bx - ax) * u, ax + (bx - ax) * v), Math.min(y0, y1) - 3 - 16, Math.abs(bx - ax) / n, Math.abs(y1 - y0) + 6]); } }
+  }
+  const 柵をよける = (x, y, w) => {                  // y … 名札の上の端
+    let 左 = -Infinity, 右 = Infinity;
+    for (const [ax, ay, bx, by] of 縦柵) {
+      const u0 = Math.max(Math.min(ay, by), y - 2), u1 = Math.min(Math.max(ay, by), y + 18); if (u0 > u1) continue;
+      const 所 = (v) => (Math.abs(by - ay) < 1e-6 ? ax : ax + (bx - ax) * (v - ay) / (by - ay)), p = 所(u0), q = 所(u1);
+      if (Math.max(p, q) <= x) 左 = Math.max(左, Math.max(p, q) + 7); else if (Math.min(p, q) > x) 右 = Math.min(右, Math.min(p, q) - 7);
+    }
+    const 半 = w / 2 + 4;
+    if (右 - 左 < 半 * 2) return x;                  // 柵と柵のあいだに入らないほど狭ければ、動かさない
+    return Math.max(左 + 半, Math.min(右 - 半, x));
   };
 
   // 標識・文字は画面座標で描く
@@ -3057,27 +3058,27 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
     ctx.font = c.detach ? "11px 'Hiragino Sans',sans-serif" : "600 13px 'Hiragino Sans',sans-serif";
     const w = ctx.measureText(label).width + (狙える ? 15 : 0);
     const ly0 = (c.gen.lord && !c.detach ? 34 : 26) + 14;
-    const ly = y - 札の場(x, y - ly0, w, 16);
+    const [札x, 札y] = 札の場(x, y - ly0, w, 16), ly = y - 札y;
     ctx.fillStyle = 狙える ? "rgba(255,246,240,0.96)" : "rgba(255,255,255,0.85)";
-    ctx.fillRect(x - w / 2 - 4, y - ly, w + 8, 16);
+    ctx.fillRect(札x - w / 2 - 4, y - ly, w + 8, 16);
     if (狙える) {
-      b.狙い札.push({ id: c.id, x: x - w / 2 - 8, y: y - ly - 4, w: w + 16, h: 24 });
+      b.狙い札.push({ id: c.id, x: 札x - w / 2 - 8, y: y - ly - 4, w: w + 16, h: 24 });
       ctx.strokeStyle = side; ctx.lineWidth = 1.4;
-      ctx.strokeRect(x - w / 2 - 4, y - ly, w + 8, 16);
+      ctx.strokeRect(札x - w / 2 - 4, y - ly, w + 8, 16);
       // 的の輪
-      const tx2 = x - w / 2 + 3, ty2 = y - ly + 8;
+      const tx2 = 札x - w / 2 + 3, ty2 = y - ly + 8;
       ctx.strokeStyle = side; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(tx2, ty2, 4.6, 0, 7); ctx.stroke();
       ctx.fillStyle = side;
       ctx.beginPath(); ctx.arc(tx2, ty2, 1.7, 0, 7); ctx.fill();
     }
     /* 名札が駒から離れたら、細い線で結ぶ。どの隊の名かが分からなくなる。 */
-    if (Math.abs(ly - ly0) > 4) {
+    if (Math.abs(ly - ly0) > 4 || Math.abs(札x - x) > w / 2) {
       ctx.strokeStyle = "rgba(60,58,50,0.45)"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x, y - ly + 8); ctx.lineTo(x, y - 10); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(札x, y - ly + 8); ctx.lineTo(x, y - 10); ctx.stroke();
     }
     ctx.fillStyle = c.detach ? "#5B5850" : "#33332F";
-    ctx.fillText(label, x - w / 2 + (狙える ? 15 : 0), y - ly + 12);
+    ctx.fillText(label, 札x - w / 2 + (狙える ? 15 : 0), y - ly + 12);
 
     // 士気（上段）と陣形維持（下段）を分けて示す
     const coh = c.squads.length ? c.squads.reduce((a, q) => a + q.cohesion, 0) / c.squads.length : 0;

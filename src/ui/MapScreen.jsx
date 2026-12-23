@@ -39,6 +39,7 @@ import { checkUnified } from "../govern/unify.js";
 import { sackCastle, 城を委ねる, 軍を解く, 在陣させる, 城に合流する, 将を除く } from "../govern/war.js";
 import { BattleScreen } from "./BattleScreen.jsx";
 import { 出陣前の問い } from "./Shutsujin.jsx";
+import { 柵の銭を持たせる, 柵の費え, 結った長さ } from "../battle/saku.js";
 /* 風雲モード（一人の侍の立身）。遊ぶ家もAIに任せ（見物と同じ）、主人公の上司が野で戦うときだけ盤を開く。
    政務の画面は全国地図を真ん中に出し、主人公の屋敷の欄をその横に置く（hitori/fuun.js・hitori/FuunYashiki.jsx） */
 import { 風雲の戦か, 風雲の一人, 戦の勲功を記す, 風雲の問いに答える, 風雲の月の初め, 風雲の城攻めか, 風雲の隊を選ぶ, 風雲の城攻めの隊,
@@ -1482,6 +1483,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
         bb.log.push({ t: 0, text: "城中に内応を約した者がいる。頃合いを見て旗を翻させられる。" });
       }
     }
+    if (!playerIsAtk && 柵を買えるか()) 柵の銭を持たせる(bb, g.factions[g.player].gold);      // 籠城の柵（battle/saku.js 金で結う）
     const 城の自ら = !!(風雲の城の選び && 風雲の城の選び.自ら);      // 家老から上の自ら率いる城攻め・籠城（上の野戦と同じ）
     setBattle({
       出陣前: !風雲城攻め || 城の自ら,
@@ -1544,6 +1546,10 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       return s;
     });
   };
+
+  /* 柵を金で結えるのは、遊ぶ人が家の蔵を預かる身のときだけ（キャンペーンと、風雲で大名になったあと）。
+     風雲で主家に仕えるあいだは、これまでどおり（蔵は主家のもので、受け手なら兵の数だけで結える） */
+  const 柵を買えるか = () => !!g.factions[g.player] && (!g.風雲 || 風雲の大名か(g));
 
   // 攻め口の方角。出陣元と目標の位置関係から東西南北に振り分ける。
   const attackFace = (fromId, toId) => {
@@ -1875,6 +1881,9 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     /* 家老から上で主人公が自ら率いる戦（自城の守りも）は、キャンペーンのふだんの合戦と同じに、出陣前の問い（自ら采を執るか
        委ねるか）を経て、総大将の下知で戦う（盤の身分は無し。勲功は主人公の隊で数える。hitori/fuun.js 主人公の戦の隊） */
     const 自ら = !!(風雲の選び && 風雲の選び.自ら);
+    /* 柵を金で結う（battle/saku.js）。城へ寄せる側は結えない。軍と軍の野戦（foe：街道の行き合い・囲みを衝く・城下で
+       迎え撃つ）は、盤の印では遊ぶ側が寄せ手になることが多いが、城へ寄せるのではないので結える */
+    if ((!playerIsAtk || foe) && 柵を買えるか()) 柵の銭を持たせる(bb, g.factions[g.player].gold);
     setBattle({
       出陣前: !風雲戦 || 自ら,
       ...(風雲戦 ? { 一人: { ...風雲の一人(g), 隊id: 風雲の選び.隊id, 陣借り: 風雲の選び.陣借り, ...(自ら ? { 身分: null, 自ら: true } : {}) } } : {}),
@@ -2473,6 +2482,17 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   };
 
   const finishBattle = (b, ctx) => {
+    /* 柵の費え（battle/saku.js 金で結う）。開戦までに遊ぶ側が結った柵のぶんを、蔵から払う */
+    const 柵代 = 柵の費え(b);
+    if (柵代 > 0) {
+      const 歩 = Math.round(結った長さ(b.柵, "P"));
+      setG((prev) => {
+        const s = structuredClone(prev), f = s.factions[s.player];
+        f.gold = Math.max(0, f.gold - 柵代);
+        s.chronicle.push({ y: s.year, m: s.month, text: `${ctx.place || "野"}の戦に柵${歩}歩を結った（費え${柵代}貫）。` });
+        return s;
+      });
+    }
     /* 風雲モード：主命の山賊退治の盤のあと。働きを記して屋敷へ戻り、それからその月を送る（選んでいた月の行い ctx.行い。
        上の 務めのあとで月を送る） */
     if (ctx.mode === "主命") { 務めのあとで月を送る(ctx.行い, (s) => 山賊退治の果て(s, b, ctx.務め || null)); return; }

@@ -364,54 +364,135 @@ function 天守(p) {
   } };
 }
 
-/* 柵（battle/saku.js）。丸太の杭を六歩ごとに立て、横木を二本渡す。二十四歩ずつの束で一つの
-   立つ物にする（板塀と同じ刻み）。破れた柵は、杭が三本に一本だけ低く残り、横木は無い。
-   b.柵結い始点（布陣で柵を結っている途中の一点目。ui/BattleScreen.jsx）は、明るい杭を一本立てて示す。
-   遊ぶ人の申し出：盤の見やすさ。柵は細い杭の列にとどめ、帯や文字を盤に載せない */
-const 杭の間 = 6, 杭の丈 = 5, 杭の幅 = 1.3;
-function 杭列(x0, y0, x1, y1, 破れ) {
-  const v = 視の矩(x0, y0, x1, y1);
-  const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 杭の間));
-  return { 鍵: v.y1 - 0.02, 柵: true, 描: (ctx, k) => {
-    const 足 = [];
-    for (let i = 0; i <= n; i++) {
-      if (破れ && i % 3 !== 0) continue;
-      const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n;
-      const [vx, vy] = 視(x, y);
-      const yb = vy * k - 浮き(x, y);
-      const H = 破れ ? 杭の丈 * (0.35 + ((i * 7) % 5) / 12) : 杭の丈;
-      ctx.fillStyle = 破れ ? "#7C6A4E" : "#6E5A40";
-      ctx.fillRect(vx - 杭の幅 / 2 + (破れ ? ((i * 3) % 3) - 1 : 0) * 0.4, yb - H, 杭の幅, H);
-      ctx.fillStyle = "rgba(255,240,210,0.35)";                 // 杭の頭（切り口）
-      ctx.fillRect(vx - 杭の幅 / 2, yb - H, 杭の幅, 0.5);
-      足.push([vx, yb]);
-    }
-    if (!破れ && 足.length >= 2) {
-      ctx.strokeStyle = "#5A472F"; ctx.lineWidth = 0.7; ctx.lineCap = "round";
-      for (const h of [杭の丈 * 0.42, 杭の丈 * 0.8]) {
-        ctx.beginPath();
-        for (let i = 0; i < 足.length; i++) { const [x, y] = 足[i]; i ? ctx.lineTo(x, y - h) : ctx.moveTo(x, y - h); }
-        ctx.stroke();
+/* 柵（battle/saku.js）。遊ぶ人の申し出：「柵ですが、まず非常に見にくいので、見え方を再度検討してください」。
+
+   もとは焦げ茶の細い杭（幅一.三歩）だけで、草の緑に沈み、引けば画面の〇.二点の線になって消え、
+   縦に走る柵は寄っても一本の筋にしか見えなかった。次のように改める。
+   ・丸太は切り出したばかりの明るい木の色にし、濃い縁を回す。杭の頭は結った側の色（味方は藍、敵は朱）。引いた眺めでは縁をその色にする。
+   ・太さと丈は歩で決めつつ、画面の点で下を限る（柵の眺めを決める）。引いても細らない。
+   ・引いた眺め（寄り 柵の遠近 未満）は、線に直角の桟を並べた柵の印。どちらへ走る柵でも同じに読める。
+   ・寄った眺めは、杭・横木二本に、結った側（柵の内）へ斜めの控え杭を添える。縦に走る柵も奥行きが見える。
+   ・破れた所は横木が無く、折れた杭がまばらに残る。引いた眺めでは印が途切れ、短い折れ杭だけになる。
+   文字や広い帯は盤に載せない（これまでどおり）。
+   b.柵結い始点（布陣で柵を結っている途中の一点目。ui/BattleScreen.jsx）は、明るい杭を一本立てて示す。 */
+const 杭の間 = 6, 杭の丈 = 6.4, 杭の幅 = 1.15, 柵の遠近 = 1.5;
+const 丸太 = "#E2C48C", 丸太の陰 = "#BE9660", 折れ杭 = "#B59A6C", 丸太の縁 = "#3A2A18";
+const 柵の縁 = { P: "#1C3E6C", E: "#7A2016" }, 柵の頭 = { P: "#3F7FC4", E: "#D2483A" };
+let 一点 = 1;                                   // 画面の一点が何歩か（柵の眺めを決める）
+let 真上 = false;
+export function 柵の眺めを決める(倍, 縮) { 一点 = 1 / Math.max(0.01, 倍); 真上 = !(縮 < 1); }
+const 太さ = (歩, 点) => Math.max(歩, 点 * 一点);
+const 立つ所 = (x, y, k) => { const [vx, vy] = 視(x, y); return [vx, vy * k - 浮き(x, y)]; };
+
+/* 柵の足元の土と影。地に貼るので、兵より先に描く（draw.js）。寄った眺めだけ */
+export function 柵の足元を描く(ctx) {
+  if (!柵の一覧().length || 1 / 一点 < 柵の遠近) return;
+  const k = 縦の縮み();
+  ctx.save(); 視の筆へ(ctx); ctx.scale(1, 1 / k); ctx.lineCap = "butt";
+  for (const [色, 幅, dx, dy] of [["rgba(158,128,84,0.4)", 6, 0, 0], ["rgba(34,26,14,0.26)", 1.6, 1.5, 1]]) {
+    ctx.strokeStyle = 色; ctx.lineWidth = 幅; ctx.beginPath();
+    for (const s of 柵の一覧()) {
+      if (s.破れ && dx) continue;
+      const n = Math.max(1, Math.ceil(s.長 / 24));
+      for (let i = 0; i <= n; i++) {
+        const [x, y] = 立つ所(s.x0 + (s.x1 - s.x0) * i / n, s.y0 + (s.y1 - s.y0) * i / n, k);
+        i ? ctx.lineTo(x + dx, y + dy) : ctx.moveTo(x + dx, y + dy);
       }
     }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* 引いた眺めの柵。線と、線に直角の桟。縁（側の色）を先に、丸太の色をあとに引く */
+function 遠い柵(ctx, k) {
+  const 桟間 = 太さ(杭の間, 7), 桟 = 太さ(2.2, 3.9);
+  const 線ら = { P: [], E: [] }, 折れ = { P: [], E: [] };
+  for (const s of 柵の一覧()) {
+    const A = 立つ所(s.x0, s.y0, k), B = 立つ所(s.x1, s.y1, k);
+    const L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, ux = (B[0] - A[0]) / L, uy = (B[1] - A[1]) / L;
+    const 側 = s.side === "P" ? "P" : "E", n = Math.max(1, Math.round(L / 桟間));
+    if (!s.破れ) 線ら[側].push([A[0], A[1], B[0], B[1]]);
+    for (let i = 0; i < n; i++) {
+      if (s.破れ && i % 2) continue;
+      const t = (i + 0.5) / n * L, x = A[0] + ux * t, y = A[1] + uy * t;
+      if (s.破れ) { const a = ((i * 5) % 3 - 1) * 0.6, c = Math.cos(a), d = Math.sin(a), h = 桟 * 0.55;
+        折れ[側].push([x - (-uy * c - ux * d) * h, y - (ux * c - uy * d) * h, x + (-uy * c - ux * d) * h, y + (ux * c - uy * d) * h]); }
+      else 線ら[側].push([x + uy * 桟, y - ux * 桟, x - uy * 桟, y + ux * 桟]);
+    }
+  }
+  const 引く = (並, 色, 幅) => { if (!並.length) return; ctx.strokeStyle = 色; ctx.lineWidth = 幅; ctx.beginPath();
+    for (const [x0, y0, x1, y1] of 並) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); } ctx.stroke(); };
+  ctx.lineCap = "round";
+  for (const 側 of ["P", "E"]) {
+    引く(線ら[側], 柵の縁[側], 太さ(1.6, 4.2)); 引く(折れ[側], 柵の縁[側], 太さ(1.4, 3));
+    引く(線ら[側], 丸太, 太さ(0.8, 2.1)); 引く(折れ[側], 折れ杭, 太さ(0.7, 1.3));
+  }
+}
+
+function 杭列(s, x0, y0, x1, y1) {
+  const v = 視の矩(x0, y0, x1, y1), 破れ = s.破れ, 側 = s.side === "P" ? "P" : "E";
+  const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 杭の間));
+  return { 鍵: v.y1 - 0.02, 柵: true, 描: (ctx, k) => {
+    const 幅 = 太さ(杭の幅, 2.6), 縁 = 太さ(0.16, 0.8), H0 = 太さ(杭の丈, 9);
+    const 棒 = (ax, ay, bx, by, w, 色) => {
+      ctx.lineCap = "butt";
+      ctx.strokeStyle = 丸太の縁; ctx.lineWidth = w + 縁 * 2; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      ctx.strokeStyle = 色; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    };
+    const 足 = [];
+    for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; 足.push([...立つ所(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, k), i]); }
+    if (破れ) {
+      for (const [x, y, i] of 足) { if (i % 2) continue; const a = ((i * 7) % 5 - 2) * 0.32, h = H0 * (0.3 + ((i * 3) % 4) / 14); 棒(x, y, x + Math.sin(a) * h, y - Math.cos(a) * h, 幅 * 0.85, 折れ杭); }
+      const [x, y] = 足[足.length >> 1]; 棒(x - 4, y + 1.2, x + 3.4, y - 0.4, 幅 * 0.7, 折れ杭);       // 倒れた横木
+      return;
+    }
+    const [ax, ay] = 立つ所(x0, y0, k), [bx, by] = 立つ所(x1, y1, k);
+    // 控え杭。柵の線に直角、内の向き（柵の内 s.内）へ。一本おき
+    const 内 = s.内 || [0, 0], [ox, oy] = 視(0, 0), [ix, iy] = 視(内[0], 内[1]), cx = (ix - ox) * 5, cy = (iy - oy) * 5 * k;
+    const 控える = (手前) => { if (!内[0] && !内[1]) return; if ((cy > 0) !== 手前) return;
+      for (const [x, y, i] of 足) if (i % 2 === 0) 棒(x + cx, y + cy, x, y - H0 * 0.72, 幅 * 0.7, 丸太の陰); };
+    控える(false);
+    for (const h of [0.36, 0.74]) 棒(ax, ay - H0 * h, bx, by - H0 * h, 幅 * 0.62, 丸太の陰);
+    for (const [x, y] of 足) {
+      棒(x, y, x, y - H0, 幅, 丸太);
+      ctx.fillStyle = 丸太の陰; ctx.fillRect(x + 幅 * 0.16, y - H0, 幅 * 0.34, H0);              // 日は左上から
+      ctx.fillStyle = 柵の頭[側]; ctx.fillRect(x - 幅 / 2, y - H0, 幅, H0 * 0.16);
+    }
+    控える(true);
   } };
+}
+/* 柵の内の向き。結った側の兵の重心のある方（盤の所での単位の向き）。片ごとに一度だけ決める */
+export function 柵の内を決める(b) {
+  const 心 = {};
+  for (const s of 柵の一覧()) {
+    if (s.内) continue;
+    if (!心[s.side]) { let x = 0, y = 0, n = 0; for (const c of (b && b.corps) || []) if (c.side === s.side && !c.dead && !c.destroyed) { x += c.x; y += c.y; n++; } 心[s.side] = n ? [x / n, y / n] : null; }
+    const m = 心[s.side]; if (!m) continue;
+    const L = s.長 || 1, nx = -(s.y1 - s.y0) / L, ny = (s.x1 - s.x0) / L;
+    const d = (m[0] - (s.x0 + s.x1) / 2) * nx + (m[1] - (s.y0 + s.y1) / 2) * ny;
+    s.内 = d >= 0 ? [nx, ny] : [-nx, -ny];
+  }
 }
 export function 柵の物を集める(b) {
   const 物 = [];
-  for (const s of 柵の一覧()) {
+  柵の内を決める(b);
+  if (真上 || 1 / 一点 < 柵の遠近) { if (柵の一覧().length) 物.push({ 鍵: -1e9, 柵: true, 描: 遠い柵 }); }
+  else for (const s of 柵の一覧()) {
     const L = s.長, n = Math.max(1, Math.ceil(L / 24));
     for (let i = 0; i < n; i++) {
-      物.push(杭列(s.x0 + (s.x1 - s.x0) * i / n, s.y0 + (s.y1 - s.y0) * i / n,
-        s.x0 + (s.x1 - s.x0) * (i + 1) / n, s.y0 + (s.y1 - s.y0) * (i + 1) / n, s.破れ));
+      物.push(杭列(s, s.x0 + (s.x1 - s.x0) * i / n, s.y0 + (s.y1 - s.y0) * i / n,
+        s.x0 + (s.x1 - s.x0) * (i + 1) / n, s.y0 + (s.y1 - s.y0) * (i + 1) / n));
     }
   }
   const 始 = b && b.phase === "deploy" && b.柵結い始点;
   if (始) {
     const v = 視の矩(始.x - 1, 始.y - 1, 始.x + 1, 始.y + 1);
     物.push({ 鍵: v.y1, 柵: true, 描: (ctx, k) => {
-      const [vx, vy] = 視(始.x, 始.y), yb = vy * k - 浮き(始.x, 始.y);
-      ctx.fillStyle = "#E8D9B0"; ctx.fillRect(vx - 1, yb - 8, 2, 8);
-      ctx.fillStyle = "rgba(232,217,176,0.45)"; ctx.beginPath(); ctx.arc(vx, yb, 3, 0, Math.PI * 2); ctx.fill();
+      const [x, y] = 立つ所(始.x, 始.y, k), w = 太さ(1.6, 4), h = 太さ(8, 18);
+      ctx.fillStyle = 柵の縁.P; ctx.fillRect(x - w / 2 - 一点, y - h - 一点, w + 一点 * 2, h + 一点 * 2);
+      ctx.fillStyle = 丸太; ctx.fillRect(x - w / 2, y - h, w, h);
+      ctx.fillStyle = 柵の頭.P; ctx.fillRect(x - w / 2, y - h, w, h * 0.2);
     } });
   }
   return 物;

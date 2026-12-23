@@ -56,7 +56,8 @@ import { 地のGLで描く, 地のGLが使えるか, 地の色, 地のGLの様�
 /* 城攻め・籠城（遊ぶ人の申し出の C）。城の造作を背中越しに立てる（hitori/shiro_senaka.js）。
    壁ぎわの兵は、盤の斜めの眺めと同じく自分の組の側にとどめる（battle/tachimono.js 城壁をよける） */
 import { 城の箱を集める, 堀の帯 } from "./shiro_senaka.js";
-import { 城壁をよける } from "../battle/tachimono.js";
+import { 城壁をよける, 柵の内を決める } from "../battle/tachimono.js";
+import { 柵の一覧, 柵を挟む, 柵を踏めるか } from "../battle/saku.js";
 import { 兵を討つ, 将を討つ, 総大将か, 組の隊 } from "./tsunagi.js";
 import { 人形を描く, 倒れ人形を描く, 人形の近さ } from "./ningyo.js";
 import { 矢玉を集める } from "./yadama.js";
@@ -728,6 +729,14 @@ function 与平を動かす(b, 態, vx, vz, dt, 敵ら) {
     const 元x = 我.x - vx * dt, 元z = 我.z - vz * dt;
     const 通れる = (x, z) => 城で通れるか(b, 態.隊, 元x, 元z, x, z);
     if (!通れる(我.x, 我.z)) {
+      if (通れる(我.x, 元z)) 我.z = 元z; else if (通れる(元x, 我.z)) 我.x = 元x; else { 我.x = 元x; 我.z = 元z; }
+    }
+  }
+  /* 破れていない敵の柵も通り抜けない（盤の組と同じ決まり。battle/saku.js）。柵に沿って滑らせ、それも無理なら留まる */
+  if (態.隊 && 柵の一覧().length) {
+    const 元x = 我.x - vx * dt, 元z = 我.z - vz * dt, 側 = 態.隊.side;
+    const 通れる = (x, z) => !柵を挟む(元x / 尺, -元z / 尺, x / 尺, -z / 尺, 側);
+    if (柵を踏めるか({ side: 側 }, 元x / 尺, -元z / 尺) && !通れる(我.x, 我.z)) {
       if (通れる(我.x, 元z)) 我.z = 元z; else if (通れる(元x, 我.z)) 我.x = 元x; else { 我.x = 元x; 我.z = 元z; }
     }
   }
@@ -1457,6 +1466,7 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
     木を集める(物);
     家を集める(物筆, 物);
     葦を集める(物筆, 物);
+    柵の内を決める(b); 柵を集める(物筆, 物);
     let 城の前 = 0;                                            // 写しと与平のあいだに立つ造作の数（与平を上から透かして描き直す）
     if (城) {
       const [hx, , hz] = P(我.x, 0, 我.z), 我d = 奥(我.x, 我.z), 我の幅 = 0.5 * F / Math.max(0.5, hz);
@@ -1716,6 +1726,56 @@ function 家を描く(ctx, o, 基, d) {
     ctx.fillStyle = 霞([f.色[0] * 明, f.色[1] * 明, f.色[2] * 明], d, 110);
     ctx.beginPath(); ctx.moveTo(画[0][0], 画[0][1]); for (let k = 1; k < 画.length; k++) ctx.lineTo(画[k][0], 画[k][1]); ctx.closePath(); ctx.fill();
   }
+}
+/* 柵（battle/saku.js）。盤の柵と同じ所に、丸太の杭と横木三本を立て、柵の内へ斜めの控え杭を添える。およそ四m ずつの
+   一区切りを奥行きで並べる。杭の頭は結った側の色（盤の眺めと同じ。battle/tachimono.js）。破れた片は、折れた杭と倒れた
+   横木だけが残る。写しから百八十m まで。遠い区切りは杭を間引く */
+const 柵の木 = [214, 184, 130], 柵の横木 = [176, 142, 94], 柵の折れ = [168, 142, 102], 柵の丈 = 2.1;
+const 柵の頭の色 = { P: [63, 127, 196], E: [210, 72, 58] };
+function 柵を集める(ctx, 物) {
+  for (const s of 柵の一覧()) {
+    const [ax, az] = 世へ(s.x0, s.y0), [bx, bz] = 世へ(s.x1, s.y1), 長 = Math.hypot(bx - ax, bz - az);
+    if (Math.hypot((ax + bx) / 2 - C.x, (az + bz) / 2 - C.z) > 180 + 長 / 2) continue;
+    const n = Math.max(1, Math.round(長 / 4)), 内 = s.内 ? [s.内[0], -s.内[1]] : null;
+    for (let i = 0; i < n; i++) {
+      const x0 = lerp(ax, bx, i / n), z0 = lerp(az, bz, i / n), x1 = lerp(ax, bx, (i + 1) / n), z1 = lerp(az, bz, (i + 1) / n);
+      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, d = 奥(mx, mz);
+      if (d < -2 || d > 180) continue;
+      const 基 = 地(mx, mz), 陰 = 起伏 ? 地の陰(mx, mz, 基, 柵の丈) : null; if (陰 === "隠") continue;
+      const g0 = 地(x0, z0), g1 = 地(x1, z1);
+      const 画 = [P(x0, g0, z0), P(x1, g1, z1)].filter((q) => q[2] > 0.3), 透 = 画.length > 0 && 与平に被るか(Math.min(...画.map((q) => q[0])), Math.max(...画.map((q) => q[0])), Math.max(0.6, d));
+      if (透) 透かしの的.数++;
+      物.push({ d, f: () => 立てて描く(ctx, mx, mz, 基, 0, 陰, (al) => { ctx.globalAlpha = al; 柵の一区切りを描く(ctx, s, i, [x0, g0, z0], [x1, g1, z1], 内, d); ctx.globalAlpha = 1; }, 透 ? 0.4 : 1) });
+    }
+  }
+}
+function 柵の一区切りを描く(ctx, s, 番, A, B, 内, d) {
+  const 所 = (u) => [lerp(A[0], B[0], u), lerp(A[1], B[1], u), lerp(A[2], B[2], u)];
+  /* 二点を結ぶ丸太。写しに向いた帯として塗る。太さは m。下の三分の一を陰にする */
+  const 丸太を描く = (p, q, 太, rgb) => {
+    const vx = q[0] - p[0], vy = q[1] - p[1], vz = q[2] - p[2], wx = C.x - (p[0] + q[0]) / 2, wy = C.h - (p[1] + q[1]) / 2, wz = C.z - (p[2] + q[2]) / 2;
+    let nx = vy * wz - vz * wy, ny = vz * wx - vx * wz, nz = vx * wy - vy * wx; const L = Math.hypot(nx, ny, nz); if (!(L > 1e-6)) return;
+    if (ny > 0 || (ny === 0 && nx < 0)) { nx = -nx; ny = -ny; nz = -nz; }                 // 陰は下（立つ杭では片側）
+    const t = Math.max(太, d * 0.0022) / 2 / L; nx *= t; ny *= t; nz *= t;
+    const 帯 = (a, b2, c) => 面を塗る(ctx, [[p[0] + nx * a, p[1] + ny * a, p[2] + nz * a], [q[0] + nx * a, q[1] + ny * a, q[2] + nz * a], [q[0] + nx * b2, q[1] + ny * b2, q[2] + nz * b2], [p[0] + nx * b2, p[1] + ny * b2, p[2] + nz * b2]], 霞(c, d, 140));
+    帯(-1, 1, rgb); if (d < 70) 帯(0.3, 1, 濃く(rgb, 0.68));
+  };
+  if (s.破れ) {
+    for (const [u, 傾, 丈] of [[0.18, 0.5, 0.9], [0.62, -0.35, 0.55]]) { const p = 所(u), k = 傾 * (番 % 2 ? 1 : -1); 丸太を描く(p, [p[0] + k, p[1] + 丈, p[2] + k * 0.6], 0.14, 柵の折れ); }
+    if (番 % 2 === 0) { const p = 所(0.1), q = 所(0.85); 丸太を描く([p[0] + 0.5, p[1] + 0.08, p[2] - 0.4], [q[0] - 0.6, q[1] + 0.1, q[2] + 0.5], 0.11, 柵の折れ); }
+    return;
+  }
+  const 杭 = d < 70 ? 5 : d < 120 ? 3 : 2;
+  const 控 = () => { if (!内 || d > 90) return; const p = 所(0.5); 丸太を描く([p[0] + 内[0] * 1.5, p[1], p[2] + 内[1] * 1.5], [p[0], p[1] + 柵の丈 * 0.74, p[2]], 0.12, 柵の横木); };
+  const 写しは内 = 内 && (C.x - A[0]) * 内[0] + (C.z - A[2]) * 内[1] > 0;
+  if (!写しは内) 控();
+  for (const h of [0.55, 1.15, 1.7]) 丸太を描く([A[0], A[1] + h, A[2]], [B[0], B[1] + h, B[2]], 0.1, 柵の横木);
+  for (let i = 0; i < 杭; i++) {
+    const p = 所((i + 0.5) / 杭), 丈 = 柵の丈 + ((番 * 5 + i * 3) % 4) * 0.05;
+    丸太を描く(p, [p[0], p[1] + 丈, p[2]], 0.15, 柵の木);
+    丸太を描く([p[0], p[1] + 丈 - 0.2, p[2]], [p[0], p[1] + 丈, p[2]], 0.17, 柵の頭の色[s.side === "P" ? "P" : "E"]);
+  }
+  if (写しは内) 控();
 }
 /* 葦。盤の湿地の葦の株（battle/sato.js 葦を据える）を、写しから五十m まで（近い順に六百株） */
 function 葦を集める(ctx, 物) {

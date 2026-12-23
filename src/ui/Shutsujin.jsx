@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from "react";
 import { corpsMen } from "../battle/corps.js";
 import { stepBattle } from "../battle/engine.js";
 import { U } from "../core/util.js";
+import { inOwnZone } from "../battle/draw.js";
+import { 結えるか, 結える長さ, 結った長さ, 柵の費え, 一歩の費え, 隊の前に結う } from "../battle/saku.js";
 
 /* 持ち場を解く（GDD 12.6）。合戦画面のそれと同じ。
    手ずから動かした隊を委任に戻すとき、元の持ち場へ戻らせる筋はない。 */
@@ -85,6 +87,16 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate }) {
     setTimeout(一区切り, 0);
   };
 
+  /* 柵の用意（battle/saku.js 金で結う）。遊ぶ人の申し出：「合戦前に金銭を使って開戦前に設置できるように工夫して
+     導入してください」。ここで隊の前にまとめて結わせておけば、諸将に委ねる戦でも柵が立つ。自ら采を執るなら、
+     布陣の画面で足し引きできる。籠城は隊が門ごとに散るので、布陣の画面で一筋ずつ結う */
+  const 柵を出す = !!b.柵の銭 && 結えるか(b, "P");
+  const [柵の割, set柵の割] = useState(0);
+  const 柵を用意する = (割) => {
+    if (立て中) return;
+    隊の前に結う(b, { 割, 結い直す: true, 許す: (x, y) => inOwnZone(b, x, y) });
+    set柵の割(割); set見(null);                    // 見込みは立て直し
+  };
   const 委ねる = () => {
     const b2 = b;
     for (const c of b2.corps) if (c.side === "P") { c.auto = true; 持ち場を解く(c); }
@@ -116,6 +128,32 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate }) {
           自ら采を執れば、隊ごとに下知を出して戦える。諸将に委ねれば、絵を描かずに
           決着まで進む。委ねた戦も、手ずから戦う戦と同じ理屈で決まる。
         </div>
+        {柵を出す && (() => {
+          const 限 = 結える長さ(b, "P"), 済 = Math.round(結った長さ(b.柵, "P"));
+          return (
+            <div style={{ border: `1px solid ${U.line}`, borderRadius: 4, padding: "8px 10px", marginBottom: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 5 }}>
+                <span>柵の用意</span>
+                <span className="num" style={{ color: U.dim, fontSize: 11.5 }}>蔵 {b.柵の銭.蔵.toLocaleString()}貫</span>
+              </div>
+              {ctx.mode === "castle" ? null : 限 < 12
+                ? <div style={{ fontSize: 11.5, color: U.dim }}>兵か金が足りず、柵は結えない。</div>
+                : <div className="柵の割" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 5, marginBottom: 5 }}>
+                  {[[0, "結わない"], [0.5, "半分"], [1, "いっぱい"]].map(([割, 名]) => (
+                    <button key={名} className={`btn sm ${柵の割 === 割 ? "on" : ""}`} disabled={立て中} onClick={() => 柵を用意する(割)}>
+                      {名}{割 > 0 && <span className="num" style={{ display: "block", fontSize: 10.5, opacity: 0.75 }}>{Math.ceil(Math.floor(限 * 割) * 一歩の費え)}貫まで</span>}
+                    </button>
+                  ))}
+                </div>}
+              <div style={{ fontSize: 11, color: U.dim, lineHeight: 1.7 }}>
+                {ctx.mode === "castle"
+                  ? `籠城の柵は、自ら采を執って布陣の画面で一筋ずつ結う（一歩${一歩の費え}貫、${限}歩まで）。`
+                  : <>{済 > 0 ? <b style={{ color: U.text }}>隊の前に{済}歩、費え{柵の費え(b)}貫。</b> : null}
+                    柵は敵の足と突撃を止める。自ら采を執れば、布陣の画面で足し引きできる。費えは開戦で決まる。</>}
+              </div>
+            </div>
+          );
+        })()}
         {見 && (
           <div style={{ border: `1px solid ${U.line}`, borderRadius: 4, padding: "8px 10px", marginBottom: 10 }}>
             <div style={{ fontSize: 12.5, marginBottom: 4 }}>

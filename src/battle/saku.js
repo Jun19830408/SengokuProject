@@ -34,6 +34,14 @@
      空けた柵を結う（下の 受け手の柵を結う）。筋書きの一戦（関ヶ原など）は布陣のとおり
      （b.柵 に書かれたもの）だけ。
 
+   ・金で結う（キャンペーン）。遊ぶ人の申し出：「キャンペーンで柵を設置する方法として、合戦前に金銭を
+     使って開戦前に設置できるように工夫して導入してください」。b.柵の銭 = { 蔵 }（ui/MapScreen.jsx が
+     盤を組むときに持たせる）があれば、遊ぶ側の柵は一歩〇.五貫。結える長さは、兵の数÷十二歩と、
+     蔵の金で買える長さの、短いほう。出陣前の問い（ui/Shutsujin.jsx）でまとめて用意し、布陣の画面で
+     足し引きできる。開戦までは出し入れ自由で、開戦（柵を締める）で費えが決まる。払いは戦のあと
+     （ui/MapScreen.jsx finishBattle）。盤の印で「寄せ手」でも、城へ寄せるのでない戦（街道の行き合い・
+     囲みを衝く・城下で迎え撃つ）では結える（長篠も、囲みを救いに出た側が結った）。
+
    一覧はこの綴りの中に一つだけ持つ（castleMap.js の MAP と同じ作り）。盤を組むたびに
    createBattle（engine.js）が 柵を解く／柵を置く で据え直す。b.柵 は同じ配列を指す。 */
 import { FIELD, TERRAIN, terrainAt, 地形を改めた, 線の障りを据える } from "./field.js";
@@ -41,6 +49,7 @@ import { FIELD, TERRAIN, terrainAt, 地形を改めた, 線の障りを据える
 export const 柵の厚 = 8;              // 歩。盤の判じの帯の厚み
 export const 一歩の耐久 = 6;          // 長さ一歩あたりの耐久
 export const 結う歩の割 = 12;         // 兵の数 ÷ これ ＝ 結える長さ（歩）
+export const 一歩の費え = 0.5;       // 貫。キャンペーンで遊ぶ側が払う（b.柵の銭 があるとき）
 export const 斬る率 = { yari: 1.0, yumi: 0.4, kiba: 0.3, teppo: 0.2 };   // 兵科ごとの壊す速さの倍
 export const 一人の斬り = 0.04;       // 一人が一秒に削る耐久
 export const 取り付く間 = 12;         // 柵の芯からこの歩数の内の組が壊せる
@@ -66,7 +75,7 @@ function 片にする(s) {
       x0, y0, x1, y1, side: s.side || "E", 長: 片長, 線, 片: true,
       耐久の初め: s.耐久の初め != null ? s.耐久の初め : (s.耐久 != null ? s.耐久 : 片長 * 一歩の耐久),
       耐久: s.耐久 != null ? s.耐久 : 片長 * 一歩の耐久,
-      破れ: !!s.破れ,
+      破れ: !!s.破れ, 済: !!s.済,                 // 済 … 費えの決まった柵（柵を締める）。布陣に戻っても外せない
       bx0: Math.min(x0, x1) - h, bx1: Math.max(x0, x1) + h,
       by0: Math.min(y0, y1) - h, by1: Math.max(y0, y1) + h,
     });
@@ -225,17 +234,25 @@ export function 柵を斬る(b, alive, dt) {
 export function 結える長さ(b, side) {
   let men = 0;
   for (const c of b.corps) if (c.side === side && !c.dead && !c.destroyed) for (const q of c.squads) men += Math.max(0, q.men);
-  return Math.floor(men / 結う歩の割);
+  const 人手 = Math.floor(men / 結う歩の割);
+  return side === "P" && b.柵の銭 ? Math.min(人手, Math.floor(b.柵の銭.蔵 / 一歩の費え)) : 人手;
 }
 export function 結った長さ(list, side) {
   let L = 0;
   for (const s of list || []) if (s.side === side) L += s.長;
   return L;
 }
-/* 柵を結えるか（布陣のあいだ、受け手だけ。筋書きの一戦は結えない） */
+/* 柵を結えるか（布陣のあいだ、受け手だけ。筋書きの一戦は結えない）。
+   柵の銭を持つ遊ぶ側は、行き合い・囲みを衝く・城下で迎え撃つ戦でも結える（持たせるかは ui/MapScreen.jsx が決める） */
 export function 結えるか(b, side) {
-  return !!b && b.phase === "deploy" && !b.筋書き && b.attacker !== side;
+  return !!b && b.phase === "deploy" && !b.筋書き && (b.attacker !== side || (side === "P" && !!b.柵の銭));
 }
+/* 金で結う（キャンペーン）。蔵 … 遊ぶ家の持ち金（貫） */
+export function 柵の銭を持たせる(b, 蔵) { b.柵の銭 = { 蔵: Math.max(0, Math.floor(蔵 || 0)) }; }
+/* 遊ぶ側の柵の費え（貫）。破れた柵も払う。銭を持たない盤（合戦モードなど）では〇 */
+export function 柵の費え(b) { return b && b.柵の銭 ? Math.ceil(結った長さ(b.柵, "P") * 一歩の費え - 1e-6) : 0; }
+/* 開戦。ここまでに結った柵の費えを決め、翌朝の布陣でも外せなくする */
+export function 柵を締める(b) { for (const s of (b && b.柵) || []) if (s.side === "P") s.済 = true; }
 /* 線分が柵を結べる地か（淵・塀・門・堀を跨がない。盤の内） */
 export function 結える地か(x0, y0, x1, y1) {
   const n = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6));
@@ -253,17 +270,18 @@ export function 結える地か(x0, y0, x1, y1) {
    条件：兵二千以上、鉄砲の割一割五分以上。結える長さの内で、隊の並びの幅いっぱいに引く。
    虎口は三百歩ごとに九十歩（道さがしの升は四十八歩。虎口は二升分以上空ける）。 */
 export const 柵を結う兵 = 2000, 柵を結う鉄砲の割 = 0.15, 虎口の間 = 300, 虎口の幅 = 90, 柵の前 = 70;
-export function 受け手の柵を結う(b, side) {
-  const 隊 = b.corps.filter((c) => c.side === side && !c.dead && !c.destroyed && !c.detach);
+export function 受け手の柵を結う(b, side, { 問わず = false, 限り = Infinity, 隊ら = null, 向き = null, 許す = null } = {}) {
+  const 隊 = 隊ら || b.corps.filter((c) => c.side === side && !c.dead && !c.destroyed && !c.detach);
   if (!隊.length) return [];
   let men = 0, 鉄 = 0;
   for (const c of 隊) for (const q of c.squads) { men += Math.max(0, q.men); if (q.type === "teppo") 鉄 += Math.max(0, q.men); }
-  if (men < 柵を結う兵 || 鉄 / Math.max(1, men) < 柵を結う鉄砲の割) return [];
+  if (!問わず && (men < 柵を結う兵 || 鉄 / Math.max(1, men) < 柵を結う鉄砲の割)) return [];
   /* 向き：敵の重心へ。隊の重心から見て、前へ 柵の前 だけ出た所に、向きと直角の線を引く */
   const 敵 = b.corps.filter((c) => c.side !== side && !c.dead && !c.destroyed);
   const gx = 隊.reduce((a, c) => a + c.x, 0) / 隊.length, gy = 隊.reduce((a, c) => a + c.y, 0) / 隊.length;
   let ux, uy;
-  if (敵.length) {
+  if (向き != null) { ux = Math.cos(向き); uy = Math.sin(向き); }
+  else if (敵.length) {
     const ex = 敵.reduce((a, c) => a + c.x, 0) / 敵.length, ey = 敵.reduce((a, c) => a + c.y, 0) / 敵.length;
     const d = Math.hypot(ex - gx, ey - gy) || 1; ux = (ex - gx) / d; uy = (ey - gy) / d;
   } else { ux = Math.cos(隊[0].facing); uy = Math.sin(隊[0].facing); }
@@ -283,8 +301,14 @@ export function 受け手の柵を結う(b, side) {
   const 中 = (左 + 右) / 2;
   let 幅 = 右 - 左;
   let 切 = Math.max(0, Math.floor(幅 / 虎口の間));
-  const 予算 = 結える長さ(b, side);
-  if (幅 - 切 * 虎口の幅 > 予算) { 幅 = 予算 + 切 * 虎口の幅; 切 = Math.max(0, Math.floor(幅 / 虎口の間)); }
+  const 予算 = Math.max(0, Math.min(限り, 結える長さ(b, side) - 結った長さ(b.柵, side)));
+  if (幅 - 切 * 虎口の幅 > 予算) {
+    /* 縮めた幅に見合う虎口の数を、〇から数え上げて決める。もとは広いままの虎口の数で幅を出してから数だけ減らして
+       いたので、減らした虎口のぶんまで柵で埋まり、結える長さの二倍を超えることがあった（兵五千で四百二十六歩のはずが千五十六歩） */
+    切 = 0;
+    for (let i = 0; i < 40; i++) { const 次 = Math.floor((予算 + 切 * 虎口の幅) / 虎口の間); if (次 === 切) break; 切 = 次; }
+    幅 = 予算 + 切 * 虎口の幅;
+  }
   左 = 中 - 幅 / 2; 右 = 中 + 幅 / 2;
   const 前線 = 前 + 柵の前;
   const 点 = (s) => [gx + ux * 前線 + px * s, gy + uy * 前線 + py * s];
@@ -299,7 +323,8 @@ export function 受け手の柵を結う(b, side) {
     let 始 = null;
     for (let k = 0; k <= n; k++) {
       const u = a + (z - a) * k / n;
-      const 良 = k < n && 結える地か(...点(u), ...点(a + (z - a) * (k + 1) / n));
+      const 次 = a + (z - a) * (k + 1) / n;
+      const 良 = k < n && 結える地か(...点(u), ...点(次)) && (!許す || (許す(...点(u)) && 許す(...点(次))));
       if (良 && 始 == null) 始 = u;
       if (!良 && 始 != null) {
         const [x0, y0] = 点(始), [x1, y1] = 点(u);
@@ -311,6 +336,24 @@ export function 受け手の柵を結う(b, side) {
   }
   if (list !== 柵) 柵を置く(list);
   return list;
+}
+
+/* 遊ぶ側の隊の前に、まとめて結う（出陣前の問いと、布陣の画面の「隊の前に結う」）。軍師の柵と同じ引き方で、
+   隊の向いている方へ七十歩出た所に、虎口を空けて引く。兵の数や鉄砲の割は問わない。
+     割 … 結える長さのうち、どれだけ使うか（〇〜一）。隊ら … その隊の前だけに引く。許す(x, y) … 結べる所か（自陣の帯）
+     結い直す … まだ費えの決まっていない柵を、先にみな外す
+   返すのは、結った長さ（歩） */
+export function 隊の前に結う(b, { 割 = 1, 隊ら = null, 許す = null, 結い直す = false } = {}) {
+  if (!結えるか(b, "P")) return 0;
+  if (!b.柵) b.柵 = [];
+  if (柵 !== b.柵) 柵を置く(b.柵);                    // 見込み（盤の写し）が一覧を取り替えていることがある
+  if (結い直す) { for (let i = b.柵.length - 1; i >= 0; i--) if (b.柵[i].side === "P" && !b.柵[i].済) b.柵.splice(i, 1); 地形を改めた(); }
+  const 前 = 結った長さ(b.柵, "P");
+  const 隊 = 隊ら || b.corps.filter((c) => c.side === "P" && !c.dead && !c.destroyed && !c.detach);
+  if (!(割 > 0) || !隊.length) return 0;
+  const 向き = Math.atan2(隊.reduce((a, c) => a + Math.sin(c.facing), 0), 隊.reduce((a, c) => a + Math.cos(c.facing), 0));
+  受け手の柵を結う(b, "P", { 問わず: true, 限り: Math.floor(結える長さ(b, "P") * 割), 隊ら: 隊, 向き, 許す });
+  return 結った長さ(b.柵, "P") - 前;
 }
 
 /* 盤の初めに柵を整える（受け手の軍師の柵）。stepBattle の初めと、布陣の画面が呼ぶ。一度だけ */
