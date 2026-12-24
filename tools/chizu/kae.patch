@@ -1,0 +1,594 @@
+--- a/src/battle/draw.js
++++ b/src/battle/draw.js
+@@ -10,6 +10,9 @@
+ import { 柵の一覧 } from "./saku.js";
+ import { 川の流れを描く, 立木を描く } from "./mori.js";
+ import { 里を描く } from "./sato.js";
++import { 地を上から描く } from "./chi_ue.js";      // 【試作】
++import { 城の倍を決める } from "./shiro_e.js";
++import { 橋を細かく描く } from "./hashi.js";     // 【試作】
+ import { 新絵か, 新絵の兵描き, 新絵の城の地, 新絵の画布上限, 個人で描くか, 近景の肌理, 本陣の所, 川辺の茂り } from "./shinga.js";
+ import { 立体を休める } from "./rittai_fuda.js";
+ 
+@@ -2439,15 +2442,19 @@
+   ctx.translate(W / 2 - 視cx * cam.s, H / 2 - 視cy * 縮 * cam.s);
+   ctx.scale(cam.s, cam.s * 縮);
+   盤の筆を回す(ctx);
++  城の倍を決める(cam.s * dpr);
+   盤の外を塗る(ctx, terrainCanvas);                  // 盤の外（上の 盤の外を塗る）。地はこの上に貼る
++  /* 【試作】地を GPU で描く（window.__試し地 が立っているときだけ） */
++  const 上地 = typeof window !== "undefined" && window.__試し地 && 縮 < 1 && 斜め地 && 斜め地.画 ? 地を上から描く(b, terrainCanvas, 斜め地.版, cam, W, H, dpr, performance.now() / 1000, true) : null;
+   /* 地の画布は、広い野では間引いて焼いてある（画面の側の 画布の倍 を参照）。
+      貼るときに野の寸法まで引き伸ばす。斜めに焼いた地は、傾けずに（既に写してあるので）
+      せり出しの分だけ上から貼る。 */
+   if (斜め地 && 斜め地.画 && 縮 < 1) {
+     ctx.save(); 視の筆へ(ctx); ctx.scale(1, 1 / 縮);
+-    ctx.drawImage(斜め地.画, 0, -斜め地.上, 斜め地.横 || FIELD.w, 斜め地.縦);
++    if (上地) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(上地, 0, 0, ctx.canvas.width, ctx.canvas.height); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); 橋を細かく描く(ctx, cam, W, H); ctx.restore(); }
++    else ctx.drawImage(斜め地.画, 0, -斜め地.上, 斜め地.横 || FIELD.w, 斜め地.縦);
+     /* 城攻めの広い盤では、城のまわり（区）を細かく焼いた画を野の上に重ねる。縁は透かしてある */
+-    if (斜め地.区 && 斜め地.区.画) { const q = 斜め地.区; ctx.drawImage(q.画, q.原.x, q.原.y - q.上, q.横, q.縦); }
++    if (!上地 && 斜め地.区 && 斜め地.区.画) { const q = 斜め地.区; ctx.drawImage(q.画, q.原.x, q.原.y - q.上, q.横, q.縦); }
+     /* 稜線。頂の縁を画面の点の太さで引く（naname.js 斜めに焼く の 稜線）。焼いた画の筋は
+        寄れば滲み、頂と奥の野が溶け合って見えた。向こうが深く隠れる所ほど濃い */
+     if (斜め地.稜線) {
+@@ -2472,13 +2479,13 @@
+   境の線を引く(ctx, S, dpr, cam);                    // 盤の縁（上の 境の線を引く）。兵はこの上に立つ
+   /* 近景の肌理（GDD 8.11）。寄ったときだけ、地の肌理を画面の縮尺で刻む。
+      焼いた地を引き伸ばすと滲むので、兵と同じ寸法の草と石を上から置く。 */
+-  if (個人絵) 近景の肌理(ctx, cam, W, H, dpr, b.map || null);
++  if (個人絵 && !上地) 近景の肌理(ctx, cam, W, H, dpr, b.map || null);
+   /* 城に立つもの（石垣・門・櫓・天守）。地とは別の画布に焼いてある。
+      肌理のあとに貼るので、草や砂の粒が石垣の上に乗ることもない。 */
+   if (城Canvas && 斜め地 && 斜め地.城 && 斜め地.城.画 && 縮 < 1) {
+     /* 斜めの眺めでは、石垣・門・櫓も地と同じだけ持ち上げて写したものを貼る */
+     ctx.save(); 視の筆へ(ctx); ctx.scale(1, 1 / 縮);
+-    { const q = 斜め地.城, o = q.原 || { x: 0, y: 0 };
++    if (!上地) { const q = 斜め地.城, o = q.原 || { x: 0, y: 0 };
+       ctx.drawImage(q.画, o.x, o.y - q.上, q.横 || FIELD.w, q.縦); }
+     ctx.restore();
+     /* 門・櫓・塀・御殿・蔵を立てて描く。兵を一人ずつ描く寄りでは、兵と前後を重ねるため
+@@ -2541,7 +2548,7 @@
+   if (b.phase === "deploy" && !b.筋書き && (!b.map || (b.map.広い && (b.attacker === "P" || b.朝の布陣)))) 自陣の帯を描く(ctx, ownZone(b), S, cam.s, dpr);
+ 
+   // 川の流れ（mori.js）。水面の筋が下手へ流れる
+-  if (!b.map || b.map.広い) 川の流れを描く(ctx, (typeof performance !== "undefined" ? performance.now() : 0) / 1000, 1);
++  if (!上地 && (!b.map || b.map.広い)) 川の流れを描く(ctx, (typeof performance !== "undefined" ? performance.now() : 0) / 1000, 1);
+   // 集落の家と湿地の葦（sato.js）。兵を一人ずつ描く寄りでは、兵と前後を重ねて描く
+   if ((!b.map || b.map.広い) && 縮 < 1 && !個人絵) {
+     // 引いた眺めは、木・家・葦を一度だけ焼いておいた画を貼る（無ければ一本ずつ）
+@@ -2549,7 +2556,8 @@
+        家と木だけがぼやけて映った） */
+     const 焼きで足りる = 斜め地 && 斜め地.木 && 斜め地.木.画
+       && cam.s * dpr <= 3 * 斜め地.木.画.width / (斜め地.木.横 || FIELD.w);   // 画素が三倍に伸びるまでは焼いた画で足りる
+-    if (焼きで足りる) {
++    if (上地) 里を描く(ctx, cam, W, H);
++    else if (焼きで足りる) {
+       ctx.save(); 視の筆へ(ctx); ctx.scale(1, 1 / 縮);
+       ctx.drawImage(斜め地.木.画, 0, -斜め地.木.上, 斜め地.木.横 || FIELD.w, 斜め地.木.縦);
+       ctx.restore();
+--- a/src/battle/mori.js
++++ b/src/battle/mori.js
+@@ -14,6 +14,8 @@
+ import { FORESTS, WOODS, ROADS, 水際まで, 節までの隔たり } from "./field.js";
+ import { 揚げ, 画の横, 画の縦, 斜め, 見える範囲, 視の筆へ, 縦の縮み, 隠して描く, 隠れの際 } from "./naname.js";
+ import { 野の川筋, 野の橋, 川辺の茂り } from "./shinga.js";
++import { 野の場 } from "./shinga.js";
++import { 木の絵ら, 木の変 } from "./kie.js";
+ import { 立つ家々, 家の棟, 葦を据える, 葦を描く } from "./sato.js";
+ import { MAP } from "./castleMap.js";
+ 
+@@ -115,6 +117,18 @@
+   return 木立;
+ }
+ 
++/* 【試作】森を埋める木。広い盤の森は、毎コマ一本ずつ描く手間のために木を間引いてある（f.密）。GPU なら
++   手間がほとんど増えないので、間引いた分を足して森らしい密さに戻す。兵に重ねて描く木（木立を据える）は増やさない */
++export const 木の倍 = 1.55;
++export function 埋め木() {
++  const 並 = [];
++  for (const f of [...FORESTS, ...WOODS]) { const 濃 = FORESTS.includes(f), 間 = 濃 ? 10 : 17, 全 = Math.PI * f.r * f.r / (間 * 間), 今 = Math.min(9000, 全 * (f.密 != null ? f.密 : 1)), n = Math.round(Math.min(9000, 全 - 今)); if (!(n > 0)) continue;
++    const R = 種乱(Math.round(f.x * 3 + f.y * 17 + f.r) + 991);
++    for (let i = 0; i < n; i++) { const a = R() * Math.PI * 2, rr = f.r * Math.sqrt(R()) * 1.02, x = f.x + Math.cos(a) * rr, y = f.y + Math.sin(a) * rr * 0.92; if (rr > f.r * 0.82 && R() < 0.5) continue; if (木を置かぬ所か(x, y, R)) continue;
++      const 種 = 濃 ? (R() < 0.55 ? 0 : R() < 0.35 ? 1 : 2) : (R() < 0.7 ? 2 : 1); 並.push({ x, y, 丈: (濃 ? 13 : 10) * (0.7 + R() * 0.6), 種 }); } }
++  return 並;
++}
++
+ /* 木の型紙。〇 杉（細い円錐を重ねる）、一 松（横に張る）、二 広葉（丸い梢） */
+ let 型紙 = null;
+ function 木の型紙() {
+@@ -140,6 +154,12 @@
+ 
+ /* 一本描く（視の筆・縦の縮みを戻した筆の中で。x は画の横、y は画の縦） */
+ export function 木を描く(ctx, t, x, y) {
++  if (typeof window !== "undefined" && window.__試し地) {           // 【試作】
++    const h = t.丈 * 木の倍, w = h * 0.5, m = ctx.getTransform ? Math.abs(ctx.getTransform().d) : 1, 段ら = 木の絵ら()[t.種][Math.abs(Math.round(t.x * 13 + t.y * 7)) % 木の変];
++    let i = 0; while (i < 4 && 段ら[i + 1].height >= h * m * 1.15) i++;
++    ctx.fillStyle = "rgba(20,26,10,0.22)"; ctx.beginPath(); ctx.ellipse(x + w * 0.34, y - w * 0.02, w * 0.62, w * 0.2, -0.12, 0, 7); ctx.fill(); ctx.beginPath(); ctx.ellipse(x + w * 0.12, y, w * 0.34, w * 0.13, 0, 0, 7); ctx.fill();
++    ctx.drawImage(段ら[i], x - w / 2, y - h * 0.984, w, h); return;
++  }
+   const 紙 = 木の型紙(); if (!紙) return;
+   const c = 紙[t.種]; if (!c) return;
+   const h = t.丈, w = h * 0.5;
+@@ -148,10 +168,25 @@
+   ctx.drawImage(c, x - w / 2, y - h, w, h);
+ }
+ 
++/* 【試作】野に散らした一本立ちの木。城の区の内は城の絵のほうの木が受け持つ（堀の水や塀の上に、野の木が立っていた） */
++let 散木元 = null, 散木区 = "", 散木 = [];
++export function 野の散木() {
++  if (!野の場.有) return [];
++  const 区 = MAP && MAP.域 && MAP.区 ? MAP.区 : null, 鍵 = 区 ? `${区.x0},${区.y0},${区.w},${区.h}` : "";
++  if (散木元 !== 野の場.散木 || 散木区 !== 鍵) { 散木元 = 野の場.散木; 散木区 = 鍵; 散木 = 区 ? 散木元.filter((t) => t.x < 区.x0 || t.y < 区.y0 || t.x > 区.x0 + 区.w || t.y > 区.y0 + 区.h) : 散木元; }
++  return 散木;
++}
++
+ /* 見えている木を、兵の並びへ入れる（新絵の兵描き から）。見える(x,y) は盤の所の判定 */
+ export function 木立を並べる(並, 見える) {
+   if (斜め.森 !== "木") return;
+   const 木ら = 木立を据える();
++  /* 【試作】木はすべて GPU が下に描いてある。兵の前後に掛かる木だけを、兵の並びへもう一度入れる（同じ所に同じ絵なので二重に見えない） */
++  if (typeof window !== "undefined" && window.__試し地) {
++    const b = window.__合戦, 隊ら = b ? b.corps.filter((c) => !c.dead && !c.destroyed).map((c) => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const q of c.squads) if (q.men > 0) { const x = q.x != null ? q.x : c.x, y = q.y != null ? q.y : c.y; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0 - 40, x1 + 40, y0 - 40, y1 + 70]; }) : [];
++    for (const t of [...木ら, ...野の散木()]) if (見える(t.x, t.y) && 隊ら.some((r) => t.x > r[0] && t.x < r[1] && t.y > r[2] && t.y < r[3])) 並.push({ wx: t.x, wy: t.y, 地y: t.y, 木: t });
++    return;
++  }
+   for (const t of 木ら) if (見える(t.x, t.y)) 並.push({ wx: t.x, wy: t.y, 地y: t.y, 木: t });
+ }
+ 
+--- a/src/battle/naname.js
++++ b/src/battle/naname.js
+@@ -94,6 +94,8 @@
+ }
+ export function 区の高さ図を外す() { 区図 = null; 図の版++; }
+ export const 区の図があるか = () => !!区図;
++export const 区の丈 = (x, y) => (区図 ? 図を引く(区図, x, y) : 0);                     // 【試作】区の図をそのまま引く（円の縁で薄めない）
++export const 野の丈 = (x, y) => (図 ? 図を引く(図, x, y) : 0);
+ /* 区の図の効き（〇〜一）。区の画の縁と同じ（castleMap.js 区の縁の度） */
+ export function 区の効き(x, y) {
+   return 区図 ? 区の縁の度(区図, x, y) : 0;
+--- a/src/battle/seaDraw.js
++++ b/src/battle/seaDraw.js
+@@ -1,5 +1,6 @@
+ import { SEA, fleetCrew, fleetShips, 海の状, 風の呼び名 } from "./sea.js";
+ import { SHIPS } from "../data/ships.js";
++import { 海を上から描く, 海の縮み } from "./umi_ue.js";
+ 
+ 
+ /* ==========================================================================
+@@ -191,12 +192,14 @@
+ export function drawSea(ctx, b, sel, terrainCanvas, cam, W, H, dpr, side色) {
+   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+   ctx.clearRect(0, 0, W, H);
+-  const S = (wx, wy) => [(wx - cam.x) * cam.s + W / 2, (wy - cam.y) * cam.s + H / 2];
++  const 新 = typeof window !== "undefined" && window.__試し海, 縮 = 新 ? 海の縮み : 1, 海画 = 新 ? 海を上から描く(b, cam, W, H, dpr, performance.now() / 1000, side色) : null;
++  const S = (wx, wy) => [(wx - cam.x) * cam.s + W / 2, (wy - cam.y) * 縮 * cam.s + H / 2];
++  if (海画) ctx.drawImage(海画, 0, 0, W, H);
+ 
+   ctx.save();
+-  ctx.translate(W / 2 - cam.x * cam.s, H / 2 - cam.y * cam.s);
+-  ctx.scale(cam.s, cam.s);
+-  ctx.drawImage(terrainCanvas, 0, 0);
++  ctx.translate(W / 2 - cam.x * cam.s, H / 2 - cam.y * 縮 * cam.s);
++  ctx.scale(cam.s, cam.s * 縮);
++  if (!海画) ctx.drawImage(terrainCanvas, 0, 0);
+ 
+   const alive = b.fleets.filter((f) => !f.dead);
+   for (const f of alive) {
+@@ -204,6 +207,8 @@
+     const on = sel === f.id;
+     const live = f.ships.filter((s) => !s.sunk);
+     if (!live.length) continue;
++    if (海画) for (const s of live) { const r = Math.max(0, s.hp / s.max), 的 = SHIPS[s.t].的; if (r >= 0.98) continue; const h = 2 / 縮; ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.fillRect(s.x - 的, s.y + 的 * 0.95, 的 * 2, h); ctx.fillStyle = r > 0.5 ? "#5C8C4A" : r > 0.24 ? "#C89A3A" : "#B0483C"; ctx.fillRect(s.x - 的, s.y + 的 * 0.95, 的 * 2 * r, h); }
++    if (海画 && !on) continue;
+     // 船団のまとまり
+     const xs = live.map((s) => s.x), ys = live.map((s) => s.y);
+     const x0 = Math.min(...xs) - 22, x1 = Math.max(...xs) + 22;
+@@ -220,7 +225,7 @@
+     ctx.closePath(); ctx.fill(); ctx.stroke();
+     ctx.setLineDash([]);
+     // 奥の船から手前の船へ
+-    for (const s of [...live].sort((a, c) => a.y - c.y)) drawShip(ctx, s, col, f.side === "P");
++    if (!海画) for (const s of [...live].sort((a, c) => a.y - c.y)) drawShip(ctx, s, col, f.side === "P");
+   }
+ 
+   // 戦の気配
+@@ -328,6 +333,7 @@
+   矢(海の状.tide, 12, "rgba(70,120,150,0.75)", 2);
+   矢(海の状.wind, 22, "#2F5D8C", 2.6);
+   ctx.fillStyle = "#26262A"; ctx.font = "11px sans-serif";
++  if (新) { ctx.strokeStyle = "rgba(255,255,255,0.88)"; ctx.lineWidth = 3.4; ctx.lineJoin = "round"; ctx.strokeText(`風 ${風の呼び名()}`, px2 - 18, py2 + 46); ctx.strokeText("細い矢＝潮", px2 - 26, py2 + 60); }   // 【試作】海の色に沈まぬよう、文字を白く縁取る
+   ctx.fillText(`風 ${風の呼び名()}`, px2 - 18, py2 + 46);
+   ctx.fillStyle = "rgba(70,120,150,0.95)";
+   ctx.fillText("細い矢＝潮", px2 - 26, py2 + 60);
+--- a/src/battle/shinga.js
++++ b/src/battle/shinga.js
+@@ -1799,7 +1799,10 @@
+ 
+ export function 新絵の野(g, 画k, opt) { const it = 野を焼く(g, 画k, opt); while (!it.next().done) { /* 一息で焼く */ } }
+ /* 帯で止められる焼き手。頁はこちらを汲み、試験や道具は上の一息版を使う。 */
++/* 【試作】焼いた場の控え（battle/chi_ue.js が読む） */
++export const 野の場 = { 有: false };
+ export function* 野を焼く(g, 画k, opt = {}) {
++  const 素 = !!opt.素;
+   計始();
+   面を据える(null);                     // 石垣の肌は城の盤だけのもの
+   const k = 画k || 1;
+@@ -2069,9 +2072,11 @@
+     yield* 刻む(r.節, r.幅, 道度, 2 * 倍, (d) => Math.min(1, (半幅 - d) / (2.5 * 倍)));
+   }
+   /* 城下の家のまわりの、踏み固めた土（城攻めの広い盤）。城の区の画と同じ濃さで敷き、区の縁で切れないようにする */
++  const 里土 = 素 && opt.城山 ? new Float32Array(道度.length) : null;   // 【試作】道は GPU の帯が描く。素の焼きには城下の土だけを敷く
+   if (opt.城山) for (const h of 城下の家々()) {
+     const r = Math.max(h.hw, h.hh) + 城下の土の幅;
+     yield* 刻む([[PX(h.x), PY(h.y)], [PX(h.x) + 1, PY(h.y)]], PX(r) * 2 - 4 * 倍, 道度, 2 * 倍, (d) => 城下の土(d / k, r));
++    if (里土) yield* 刻む([[PX(h.x), PY(h.y)], [PX(h.x) + 1, PY(h.y)]], PX(r) * 2 - 4 * 倍, 里土, 2 * 倍, (d) => 城下の土(d / k, r));
+   }
+   /* 岸を水位まで下ろし、川床を掘る（GDD 8.11）。斜めから見ると、両岸の土手が
+      面として立ち、水面は岸より一段低く沈む。底は平らに近く、岸だけを切り立たせる
+@@ -2136,7 +2141,7 @@
+       const d = Math.hypot(x - fx, y - fy) / r;
+       const ほつれ = (襞(x / (4.5 * 倍), y / (4.5 * 倍), 3) - 0.5) * 0.52;
+       const t = 1 - (d + ほつれ);
+-      if (t > 0) 林[y * hw + x] = Math.max(林[y * hw + x], Math.min(1, t * 2.2));
++      if (t > 0) 林[y * hw + x] = Math.max(林[y * hw + x], Math.min(1, t * 2.2) * (素 && WOODS.includes(f) ? 0.42 : 1));   // 【試作】林は木がまばらなので床を草地に寄せる
+     }
+   }
+   /* 梢は水の上に張り出さない。森の円をそのまま塗ってから水を塗っていたので、森が
+@@ -2234,16 +2239,16 @@
+       const 露 = 挟((傾 - 0.72) * 1.1, 0, 1);
+       if (露 > 0.01) c = 混色(c, 混色([186, 170, 130], [156, 140, 106], 襞(x / (3.6 * 倍), y / (3.6 * 倍), 2)), 露 * 0.62);
+       /* 道 */
+-      const 道t = 引伸(道度, hw, hh, x, y, 半);
+-      if (道t > 0.01) {
++      const 道t = 引伸(里土 || 道度, hw, hh, x, y, 半);
++      if ((!素 || 里土) && 道t > 0.01) {
+         const t = 挟(道t + (襞(x / (2.6 * 倍), y / (2.6 * 倍), 2) - 0.5) * 0.5, 0, 1);
+         c = 混色(c, [214, 182, 162], t * 0.92);
+       }
+       /* 川。岸の砂、浅い所は底が透け、深い所は空を映す */
+       const 岸t = 引伸(川岸, hw, hh, x, y, 半);
+-      if (岸t > 0.01) c = 混色(c, [202, 194, 166], 岸t * 0.85);
++      if (!素 && 岸t > 0.01) c = 混色(c, [202, 194, 166], 岸t * 0.85);
+       const 深 = 引伸(川深, hw, hh, x, y, 半);
+-      if (深 > 0.004) {
++      if (!素 && 深 > 0.004) {
+         const 底 = 混色([152, 142, 112], [100, 104, 86], 襞(x / (3 * 倍), y / (3 * 倍), 2));
+         const 透 = Math.exp(-深 * 3.2);
+         let 面 = 混色(混色([120, 154, 190], [62, 96, 148], 挟(深 * 1.1, 0, 1)), 底, 透 * 0.72);
+@@ -2271,7 +2276,7 @@
+   /* 草の穂。短く、多く、薄く */
+   野種を置く(31337);
+   g.lineCap = "butt";
+-  const 穂数 = Math.min(160000, Math.round(W * H * 0.035));
++  const 穂数 = 素 ? 0 : Math.min(160000, Math.round(W * H * 0.035));
+   const 穂帯 = 帯幅(穂数, 48);
+   for (let i = 0; i < 穂数; i++) {
+     if (i % 穂帯 === 0) yield;
+@@ -2318,7 +2323,7 @@
+     q.putImageData(im, 0, 0);
+     g.drawImage(c, x0, y0);
+   };
+-  for (const m of MARSH) {
++  if (!素) for (const m of MARSH) {
+     const mx = PX(m.x), my = PY(m.y), r = PX(m.r);
+     水の外へ描く(mx, my, r * 1.05 + 4 * 倍, (q) => {
+       const gr = q.createRadialGradient(mx, my, r * 0.2, mx, my, r);
+@@ -2372,34 +2377,39 @@
+   計("沼と集落");
+   /* 木。林の只中は塊で描いたので、木は縁と野にだけ立てる */
+   野種を置く(606);
++  /* 【試作】野乱 は掛け算が五十三桁（二進）を超えて丸められ、短い周期で繰り返す（木が百八か所に三十本ずつ重なっていた）。
++     試作の地では、桁の落ちない乱数で散らす。いまの地図の絵は変えない */
++  let 散種 = 606; const 散乱 = 素 ? () => { 散種 = (散種 + 0x6D2B79F5) | 0; let t = Math.imul(散種 ^ (散種 >>> 15), 1 | 散種); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; } : 野乱;
+   const 木 = [];
+   const 試 = Math.min(200000, Math.round(W * H * 0.05));
+   const 試帯 = 帯幅(試, 40);
+   for (let i = 0; i < 試; i++) {
+     if (i % 試帯 === 0) yield;
+-    const x = 野乱() * W, y = 野乱() * H;
++    const x = 散乱() * W, y = 散乱() * H;
+     const fr = 引伸(林, hw, hh, x, y, 半);
+     const 群 = 襞(x / (20 * 倍), y / (20 * 倍), 3);
+     let 生 = false;
+     if (fr > 0.5) 生 = false;
+-    else if (fr > 0.08) 生 = 野乱() < 0.1;
+-    else if (群 > 0.58) 生 = 野乱() < 0.05;
+-    else 生 = 野乱() < 0.008;
++    else if (fr > 0.08) 生 = 散乱() < 0.1;
++    else if (群 > 0.58) 生 = 散乱() < 0.05;
++    else 生 = 散乱() < 0.008;
+     if (!生) continue;
+     if (引伸(川深, hw, hh, x, y, 半) > 0.004) continue;
+     if (引伸(川岸, hw, hh, x, y, 半) > 0.1) continue;
+     if (引伸(道度, hw, hh, x, y, 半) > 0.05) continue;
+-    木.push([x, y, (2.6 + 野乱() * 3.2) * 倍, 野乱(), 明関(x, y)]);
++    木.push([x, y, (2.6 + 散乱() * 3.2) * 倍, 散乱(), 明関(x, y)]);
+   }
+   木.sort((a, b) => a[1] - b[1]);
+-  for (const [x, y, r, 振, 日] of 木) 繁木(g, x, y, r, 振, 日);
++  if (素) Object.assign(野の場, { 有: true, hw, hh, 半, k, 林, 山度, 高: 地べた, 散木: 木.map(([x, y, r, 振]) => ({ x: x / k, y: y / k, 丈: Math.min(17, r / k * 1.1), 種: 振 < 0.3 ? 1 : 2, 振 })) });
++  else for (const [x, y, r, 振, 日] of 木) 繁木(g, x, y, r, 振, 日);
+   計("木");
+ 
+   /* 渡し場と、名のある峰・村の札。野の座標で描く */
+   g.setTransform(k, 0, 0, k, 0, 0);
+   札を控える(地の札.野);                       // 札の字は焼かずに控え、描くたびに立てる（naname.js 地の札）
+   try {
+-  for (const r of 野の川) for (const w of (r.渡し || [])) 渡し場を描く(g, r, w, Math.max(1, 倍 / k));
++  if (素) { for (const r of 野の川) for (const w of (r.渡し || [])) if (!w.札なし) { const f = 渡しの形(r, w, Math.max(1, 倍 / k)), 向 = Math.cos(f.角) > 0 ? -1 : 1; 名札(g, f.cx - Math.sin(f.角) * 向 * (f.半 + 3), f.cy + Math.cos(f.角) * 向 * (f.半 + 3), w.種 === "橋" ? (RIVER.仮橋 ? "仮橋" : "橋") : w.種 === "落橋" ? "落ちた橋" : "浅瀬", Math.max(1, 倍 / k) * 0.7); } }
++  else for (const r of 野の川) for (const w of (r.渡し || [])) 渡し場を描く(g, r, w, Math.max(1, 倍 / k));
+   { const 札倍 = Math.max(1, 0.7 * 倍 / k);
+     for (const o of [...HILLS, ...MOUNTAINS]) if (o.札 && o.名) 名札(g, o.x, o.y - o.r * 0.36, o.名, 札倍);
+     for (const v of VILLAGES) if (v.札 && v.名) 名札(g, v.x, v.y + (v.r || 40) + 12, v.名, 札倍); }
+@@ -2429,9 +2439,11 @@
+   const c = document.createElement("canvas"); c.width = w; c.height = h;
+   return c.getContext("2d") && c.getContext("2d").createImageData ? c : null;
+ }
+-export function* 城の地を焼く(g, m, 画k, 区) {
+-  if (!区) 高さ図を外す();
+-  面を据える(null);   // 焼き上がるまでは傾けるだけ（下で高さの図を据える）
++/* 【試作】素 … 高さの図・面を据え直さず、草の穂と木を描かない素の焼き（GPU で描く地の下地）。城の場 に要る値を控える */
++export const 城の場 = { 有: false };
++export function* 城の地を焼く(g, m, 画k, 区, 素) {
++  if (!区 && !素) 高さ図を外す();
++  if (!素) 面を据える(null);   // 焼き上がるまでは傾けるだけ（下で高さの図を据える）
+   const k = 画k || 1;
+   const OX = 区 ? 区.x0 : 0, OY = 区 ? 区.y0 : 0;
+   const W = Math.max(1, Math.round((区 ? 区.w : FIELD.w) * k)), H = Math.max(1, Math.round((区 ? 区.h : FIELD.h) * k));
+@@ -2755,9 +2767,9 @@
+      遊ぶ側の申し出は「城も五十五度の角度からにできないか。堀や壁、城門がリアルに
+      なると思う」であった。曲輪の段の手前の面は石垣、堀の縁は石垣か土の切岸として
+      塗らせる（面を据える）。 */
+-  if (区) 区の高さ図を据える(高.slice(), gw, gh, 半 / k, 半 / k, { x0: OX, y0: OY, cx: m.域.x, cy: m.域.y, r: m.域.r, 堀外: m.堀外 });
++  if (素) { /* 据え直さない */ } else if (区) 区の高さ図を据える(高.slice(), gw, gh, 半 / k, 半 / k, { x0: OX, y0: OY, cx: m.域.x, cy: m.域.y, r: m.域.r, 堀外: m.堀外 });
+   else 高さ図を据える(高.slice(), gw, gh, 半 / k, 半 / k);
+-  面を据える((wx, wy) => {
++  if (!素) 面を据える((wx, wy) => {
+     const x = (wx - OX) * k / 半, y = (wy - OY) * k / 半;
+     if (坂の上か(x, y)) return 0;                        // 門の坂は土のまま
+     if (土橋ら.length && 土橋の上か(x, y, 1.5)) return 1;   // 土橋の両脇は石で固める
+@@ -2897,8 +2909,8 @@
+   /* 草の穂。城の外と、曲輪の隅に */
+   野種を置く(24601);
+   g.lineCap = "butt";
+-  const 穂数 = Math.min(140000, Math.round(W * H * 0.03));
+-  const 穂帯 = 帯幅(穂数, 48);
++  const 穂数 = 素 ? 0 : Math.min(140000, Math.round(W * H * 0.03));
++  const 穂帯 = 帯幅(Math.max(1, 穂数), 48);
+   for (let i = 0; i < 穂数; i++) {
+     if (i % 穂帯 === 0) yield;
+     const x = 野乱() * W, y = 野乱() * H;
+@@ -2934,20 +2946,23 @@
+       const mx = 挟(口.x0 + (ux / uL) * 寄, r + 6, W - r - 6);
+       const my = 挟(口.y0 + (uy / uL) * 寄, r + 6, H - r - 6);
+       if (矩距(mx / 半, my / 半, 堀外) > r * 0.5 / 半 && !(出外 && 矩距(mx / 半, my / 半, 出外) < r * 1.1 / 半)) {
+-        集落(g, mx, my, r, Math.round(m.cx + m.cy), 明関, 倍);
+-      }
++        if (!素) 集落(g, mx, my, r, Math.round(m.cx + m.cy), 明関, 倍); if (素) 城の場.里 = [mx / k + OX, my / k + OY, r / k];
++      } else if (素) 城の場.里 = null;
+     }
+   }
+ 
+   計("城下");
+   /* 木。林の只中は塊で描いたので、縁と野にだけ立てる */
+   野種を置く(8086);
++  /* 【試作】桁の落ちない乱数で散らす（野の木と同じ直し）。重なりが解けて本数が三十倍になるので、野の地と同じ疎らさに合わせる */
++  let 散種 = 8086; const 散乱 = 素 ? () => { 散種 = (散種 + 0x6D2B79F5) | 0; let t = Math.imul(散種 ^ (散種 >>> 15), 1 | 散種); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; } : 野乱;
+   const 木 = [];
+   const 試 = Math.min(160000, Math.round(W * H * 0.04));
++  const 疎 = 素 ? Math.min(200000, FIELD.w * FIELD.h * 0.05 * k * k) / (FIELD.w * FIELD.h) / (試 / (W * H / (k * k))) : 0;   // 【試作】一度の試しを、野の地の一度分の広さに直す
+   const 試帯 = 帯幅(試, 40);
+   for (let i = 0; i < 試; i++) {
+     if (i % 試帯 === 0) yield;
+-    const x = 野乱() * W, y = 野乱() * H;
++    const x = 散乱() * W, y = 散乱() * H;
+     let 生 = false;
+     if (!外か(x, y)) {
+       /* 城の中。三層より多い城の外曲輪（惣構）は広すぎて砂の原に見えたので、
+@@ -2955,28 +2970,30 @@
+       if (郭ら.length < 3) continue;
+       if (引伸(郭, gw, gh, x, y, 半) < 0.5) continue;
+       if (矩距(x / 半, y / 半, 郭ら[1]) < 0) continue;
+-      生 = 野乱() < 0.02;
++      生 = 散乱() < (素 ? 0.008 * 疎 : 0.02);
+     } else {
+       const fr = 引伸(林, gw, gh, x, y, 半);
+       const 群 = 襞(x / (20 * 倍), y / (20 * 倍), 3);
+       if (fr > 0.5) 生 = false;
+-      else if (fr > 0.08) 生 = 野乱() < 0.1;
+-      else if (群 > 0.60) 生 = 野乱() < 0.035;
+-      else 生 = 野乱() < 0.006;
++      else if (fr > 0.08) 生 = 散乱() < (素 ? 0.1 * 疎 : 0.1);
++      else if (群 > 0.60) 生 = 散乱() < (素 ? 0.05 * 疎 : 0.035);
++      else 生 = 散乱() < (素 ? 0.008 * 疎 : 0.006);
+     }
+     if (!生) continue;
+     if (出外 && 矩距(x / 半, y / 半, 出外) < 8 * 倍 / 半) continue;   // 出城の台と空堀には立てない
+     if (引伸(道度, gw, gh, x, y, 半) > 0.05) continue;
+     if (引伸(堀域, gw, gh, x, y, 半) > 0.02) continue;
+-    木.push([x, y, (2.6 + 野乱() * 3.2) * 倍, 野乱(), 明関(x, y)]);
++    木.push([x, y, (2.6 + 散乱() * 3.2) * 倍, 散乱(), 明関(x, y)]);
+   }
+   木.sort((a, b) => a[1] - b[1]);
+-  for (const [x, y, r, 振, 日] of 木) 繁木(g, x, y, r, 振, 日);
++  if (素) Object.assign(城の場, { 有: true, gw, gh, 単: 半 / k, x0: OX, y0: OY, w: 区 ? 区.w : FIELD.w, h: 区 ? 区.h : FIELD.h, 林, 郭, 堀域, 岸, 道度, 木: 木.map(([x, y, r]) => [x / k + OX, y / k + OY, r / k]), 帯: band, 空堀,
++    土橋: 土橋ら.map((q) => ({ x0: q.x0 * 半 / k + OX, x1: q.x1 * 半 / k + OX, y0: q.y0 * 半 / k + OY, y1: q.y1 * 半 / k + OY })) });
++  else for (const [x, y, r, 振, 日] of 木) 繁木(g, x, y, r, 振, 日);
+   計("木");
+ 
+   /* 広い盤の区は、城山の円と堀の矩形の縁で透かす（野の画の上に重ねて溶かす。naname.js 区の効き と同じ縁）。縁は粗い
+      升で引き、なめらかに引き伸ばして抜く */
+-  if (区) {
++  if (区 && !素) {
+     g.setTransform(1, 0, 0, 1, 0, 0);
+     const 縁 = { cx: m.域.x, cy: m.域.y, r: m.域.r, 堀外: m.堀外 }, 升 = 8, 紙 = 縁の紙(Math.ceil(区.w / 升) + 1, Math.ceil(区.h / 升) + 1);
+     if (紙) {
+--- a/src/battle/tachimono.js
++++ b/src/battle/tachimono.js
+@@ -19,6 +19,7 @@
+ import { axisOf, fromUV, gatePos, 出城の塀, 付城の柵, 枡形の切れ目 } from "./castleMap.js";
+ import { 視, 浮き, 縦の縮み, 視の筆へ } from "./naname.js";
+ import { 柵の一覧 } from "./saku.js";
++import { 試し城か, 細かい屋根, 細かい壁, 地の影, 石の面, 細かい塀, 御殿の割り, 瓦色, 板色, 茅色 } from "./shiro_e.js";
+ 
+ // 光は左上から。屋根の面ごとの色（奥・左・右・手前）
+ export const 瓦 = { 奥: "#8A919C", 左: "#7B838F", 右: "#525A66", 前: "#646C78", 縁: "rgba(36,38,44,0.55)" };
+@@ -84,6 +85,9 @@
+   const v = 視の矩(x0, y0, x1, y1);
+   return { 鍵: v.y1, 描: (ctx, k) => {
+     const L = 足元(x0, y0, x1, y1);
++    if (試し城か()) { 地の影(ctx, k, v, L, 丈 + 屋丈 * 0.5); 細かい壁(ctx, v.x0, v.y1 * k - L - 丈, v.x1 - v.x0, 丈, 種.壁種 || (種.屋根 === 板葺 ? "板壁" : 種.腰 ? "白壁" : 種.壁 ? "土壁" : "白壁"), 種.窓 ? (種.窓.間 ? 種.窓 : { 間: 9 }) : null);
++      if (種.扉) { const w = v.x1 - v.x0, y = v.y1 * k - L - 丈; ctx.fillStyle = 種.扉; ctx.fillRect(v.x0 + w * 0.2, y + 丈 * 0.2, w * 0.6, 丈 * 0.8); ctx.fillStyle = "rgba(16,10,6,0.8)"; ctx.fillRect(v.x0 + w * 0.5 - 0.2, y + 丈 * 0.2, 0.4, 丈 * 0.8); }
++      if (屋丈 > 0) 細かい屋根(ctx, k, v, L + 丈, 屋丈, 軒, 種.屋根 === 板葺 ? 板色 : 種.屋根 && 種.屋根 !== 瓦 ? 茅色 : 瓦色, 種.形 || (種.屋根 === 板葺 ? "切妻" : 種.屋根 && 種.屋根 !== 瓦 ? "寄棟" : "入母屋")); return; }
+     const 壁 = 種.壁 || 白壁;
+     箱(ctx, k, v, L, 丈, 壁, null, (x, y, w, h) => {
+       if (種.腰) { ctx.fillStyle = 腰板; ctx.fillRect(x, y + h * 0.62, w, h * 0.38); }
+@@ -106,9 +110,11 @@
+ }
+ 
+ /* 塀。石垣の天端の外寄りに、白い壁と瓦の笠を通す */
+-function 塀(x0, y0, x1, y1, 丈) {
++/* 【試作】塀の足元。際から曲輪の内へ六歩入った天端の高さ（際は焼きの滲みで下がる） */
++const 塀の足 = ([x, y], 横, 外, 芯) => { const 寄 = (v, c) => (c == null || Math.abs(v - c[0]) < c[1] - 7 ? v : c[0] + Math.sign(v - c[0]) * (c[1] - 7)); return 横 ? 浮き(寄(x, 芯), y - (外 || 0) * 6) : 浮き(x - (外 || 0) * 6, 寄(y, 芯)); };
++function 塀(x0, y0, x1, y1, 丈, 外 = 0, 芯 = null) {
+   const v = 視の矩(x0, y0, x1, y1);
+-  return { 鍵: v.y1 - 0.01, 描: (ctx, k) => 塀を描く(ctx, k, v, 足元(x0, y0, x1, y1), 丈) };
++  return { 鍵: v.y1 - 0.01, 描: (ctx, k) => { if (!試し城か()) return 塀を描く(ctx, k, v, 足元(x0, y0, x1, y1), 丈); const 横 = x1 - x0 >= y1 - y0, 厚 = 横 ? y1 - y0 : x1 - x0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, a = 横 ? [x0, cy] : [cx, y0], b = 横 ? [x1, cy] : [cx, y1]; 細かい塀(ctx, k, 視(...a), 視(...b), 厚, 丈, 塀の足(a, 横, 外, 芯), 塀の足(b, 横, 外, 芯), 1); } };
+ }
+ function 塀を描く(ctx, k, v, L, 丈) {
+   箱(ctx, k, v, L, 丈, 白壁, 白壁陰, (x, y, w, h) => {
+@@ -242,6 +248,7 @@
+         for (const 扉 of 開いた扉) 箱(ctx, k, 扉, 足(), 通丈 * 0.96, 扉色, 扉色);
+         return;
+       }
++      if (試し城か() && 縦通) { const x = 扉矩.x0, w2 = 扉矩.x1 - 扉矩.x0, h = 通丈 * 0.96, y = 扉矩.y1 * k - 足() - h; ctx.fillStyle = 扉色; ctx.fillRect(x, y, w2, h); const n = Math.round(w2 / 2.4); ctx.fillStyle = "rgba(16,10,4,0.42)"; for (let i = 0; i <= n; i++) ctx.fillRect(x + w2 * i / n - 0.12, y, 0.3, h); ctx.fillStyle = "#2E2A28"; for (const t of [0.14, 0.46, 0.78]) ctx.fillRect(x, y + h * t, w2, h * 0.085); ctx.fillStyle = "rgba(206,198,178,0.75)"; for (const t of [0.18, 0.50, 0.82]) for (let i = 0; i < n; i++) ctx.fillRect(x + (i + 0.5) * w2 / n - 0.22, y + h * t - 0.2, 0.44, 0.44); ctx.fillStyle = "#1C1612"; ctx.fillRect(x + w2 / 2 - 0.35, y, 0.7, h); ctx.fillStyle = "#5A4630"; for (const t of [0.0, 0.335, 0.665, 1]) ctx.fillRect(x + (w2 - 2.2) * t, y - 0.4, 2.2, h + 0.4); ctx.fillStyle = "rgba(10,8,6,0.42)"; ctx.fillRect(x, y, w2, h * 0.24); return; }
+       箱(ctx, k, 扉矩, 足(), 通丈 * 0.96, 扉色, 扉色, (x, y, w2, h) => {
+         ctx.strokeStyle = "rgba(20,14,8,0.8)"; ctx.lineWidth = 0.7;
+         ctx.beginPath(); ctx.moveTo(x + w2 / 2, y); ctx.lineTo(x + w2 / 2, y + h); ctx.stroke();
+@@ -264,11 +271,12 @@
+     } });
+   }
+   // 門柱（石の袖。出城の門は木の柱）。それぞれの手前の端で
+-  for (const c of 柱ら) 物.push({ 鍵: c.y1, 描: (ctx, k) => (木 ? 箱(ctx, k, c, 足(), 通丈, "#6A5438", "#7C6648")
++  for (const c of 柱ら) 物.push({ 鍵: c.y1, 描: (ctx, k) => (試し城か() && !木 ? (石の面(ctx, [[c.x0, c.y1 * k - 足() - 通丈], [c.x1, c.y1 * k - 足() - 通丈], [c.x1, c.y1 * k - 足()], [c.x0, c.y1 * k - 足()]], c.x0), 地の四角(ctx, k, c, 足() + 通丈, "#A8A190")) : 木 ? 箱(ctx, k, c, 足(), 通丈, "#6A5438", "#7C6648")
+     : 箱(ctx, k, c, 足(), 通丈, 石色, "#B4AD9C", 石の目(ctx))) });
+   // 櫓。門柱の上に渡す
+   物.push({ 鍵: v.y1 + 0.01, 描: (ctx, k) => {
+     const L0 = 足() + 通丈;
++    if (試し城か()) { const y = v.y1 * k - L0; ctx.fillStyle = "rgba(18,14,10,0.55)"; ctx.fillRect(v.x0, y, v.x1 - v.x0, 1.6); 細かい壁(ctx, v.x0 - 1, y - 櫓丈, v.x1 - v.x0 + 2, 櫓丈, "白壁", { 間: 8, 幅: 4.2, 上: 0.18, 丈: 0.32 }); ctx.fillStyle = "#4A3826"; ctx.fillRect(v.x0 - 1.4, y - 1.1, v.x1 - v.x0 + 2.8, 1.5); 細かい屋根(ctx, k, v, L0 + 櫓丈, 屋丈 * 1.15, 3.4, 瓦色, "入母屋"); return; }
+     箱(ctx, k, v, L0, 櫓丈, 白壁, null, (x, y, w2, h) => {
+       ctx.fillStyle = 腰板; ctx.fillRect(x, y + h * 0.6, w2, h * 0.4);
+       ctx.fillStyle = "rgba(40,36,30,0.78)";                      // 格子窓
+@@ -305,11 +313,14 @@
+   seg(g.off - g.w * 1.05, c0); seg(c1, g.off + g.w * 1.05);
+   return 物;
+ }
++const 道4 = (ctx, a, b, c, d, 色) => { ctx.fillStyle = 色; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...c); ctx.lineTo(...d); ctx.closePath(); ctx.fill(); };
+ /* 石塁。石を積んだ低い土台に、細い塀を載せる */
+ function 石塁(x0, y0, x1, y1, 石丈, 塀丈) {
+   const v = 視の矩(x0, y0, x1, y1);
+   return { 鍵: v.y1, 描: (ctx, k) => {
+     const L = 足元(x0, y0, x1, y1);
++    if (試し城か()) { const 横 = x1 - x0 >= y1 - y0, a = 横 ? [x0, (y0 + y1) / 2] : [(x0 + x1) / 2, y0], b = 横 ? [x1, (y0 + y1) / 2] : [(x0 + x1) / 2, y1]; let p = 視(...a), q = 視(...b), Lp = 浮き(...a), Lq = 浮き(...b); const 画横 = Math.abs(q[0] - p[0]) >= Math.abs(q[1] - p[1]); if (画横) { if (p[0] > q[0]) { [p, q] = [q, p]; [Lp, Lq] = [Lq, Lp]; } 石の面(ctx, [[v.x0, v.y1 * k - Lp - 石丈], [v.x1, v.y1 * k - Lq - 石丈], [v.x1, v.y1 * k - Lq + 0.5], [v.x0, v.y1 * k - Lp + 0.5]], v.x0 % 72); 道4(ctx, [v.x0, v.y0 * k - Lp - 石丈], [v.x1, v.y0 * k - Lq - 石丈], [v.x1, v.y1 * k - Lq - 石丈], [v.x0, v.y1 * k - Lp - 石丈], "#A8A190"); } else { if (p[1] > q[1]) { [p, q] = [q, p]; [Lp, Lq] = [Lq, Lp]; } 道4(ctx, [v.x0, v.y0 * k - Lp - 石丈], [v.x1, v.y0 * k - Lp - 石丈], [v.x1, v.y1 * k - Lq - 石丈], [v.x0, v.y1 * k - Lq - 石丈], "#A8A190"); 石の面(ctx, [[v.x0, v.y1 * k - Lq - 石丈], [v.x1, v.y1 * k - Lq - 石丈], [v.x1, v.y1 * k - Lq + 0.5], [v.x0, v.y1 * k - Lq + 0.5]], v.x0 % 72); }
++      細かい塀(ctx, k, p, q, 2.4, 塀丈, Lp + 石丈, Lq + 石丈, 1); return; }
+     箱(ctx, k, v, L, 石丈, 石色, "#B4AD9C", 石の目(ctx));
+     const w2 = Math.min(3, (v.x1 - v.x0) * 0.4), h2 = Math.min(3, (v.y1 - v.y0) * 0.4);
+     const 細 = (v.x1 - v.x0) > (v.y1 - v.y0) ? { ...v, y0: (v.y0 + v.y1) / 2 - h2 / 2, y1: (v.y0 + v.y1) / 2 + h2 / 2 }
+@@ -318,6 +329,9 @@
+   } };
+ }
+ 
++/* 【試作】隅の矢倉。二重の櫓（下の重に腰屋根を回し、上の重に入母屋を載せる） */
++function 二重櫓(x, y, r) { const a = r * 0.86, b = r * 0.62, v = 視の矩(x - a, y - a, x + a, y + a), u = 視の矩(x - b, y - b, x + b, y + b); return { 鍵: v.y1, 描: (ctx, k) => { const L = 足元(x - a, y - a, x + a, y + a), h1 = r * 0.72, h2 = r * 0.62; 地の影(ctx, k, v, L, h1 + h2 + 6); 細かい壁(ctx, v.x0, v.y1 * k - L - h1, v.x1 - v.x0, h1, "白壁", { 間: 7, 幅: 3, 上: 0.2, 丈: 0.28 }); 細かい屋根(ctx, k, v, L + h1, r * 0.30, 2.2, 瓦色, "寄棟"); 細かい壁(ctx, u.x0, u.y1 * k - L - h1 - r * 0.14 - h2, u.x1 - u.x0, h2, "白壁", { 間: 6, 幅: 3, 上: 0.2, 丈: 0.32 }); 細かい屋根(ctx, k, u, L + h1 + r * 0.14 + h2, r * 0.50, 2.4, 瓦色, "入母屋"); } }; }
++
+ /* 天守の置き場。本丸の奥寄り（御殿の北、蔵と井戸のあいだ）。真上の絵と同じ所 */
+ export function 天守の置き場(m) {
+   if (!m || !m.天守 || !m.layers || !m.layers.length) return null;
+@@ -334,6 +348,11 @@
+   return { 鍵: v台.y1 + 0.02, 描: (ctx, k) => {
+     const L0 = 足元(p.x - p.半, p.y - p.半, p.x + p.半, p.y + p.半);
+     const 台丈 = p.半 * 0.42;
++    if (試し城か()) { const y1 = v台.y1 * k - L0; 地の影(ctx, k, v台, L0, p.半 * 1.6); 石の面(ctx, [[v台.x0, y1 - 台丈], [v台.x1, y1 - 台丈], [v台.x1 + 台丈 * 0.16, y1 + 1], [v台.x0 - 台丈 * 0.16, y1 + 1]], 0); 地の四角(ctx, k, v台, L0 + 台丈, "#A8A190"); let L = L0 + 台丈, 半 = p.半 * 0.94; const 重丈 = p.半 * (p.重 >= 4 ? 0.36 : 0.42);
++      for (let i = 0; i < p.重; i++) { const 上 = i === p.重 - 1, v = 視の矩(p.x - 半, p.y - 半, p.x + 半, p.y + 半); 細かい壁(ctx, v.x0, v.y1 * k - L - 重丈, v.x1 - v.x0, 重丈, "白壁", { 間: 7, 幅: 3.4, 上: 0.18, 丈: 0.34 }); L += 重丈; const R = 上 ? 半 * 0.62 : 半 * 0.34; 細かい屋根(ctx, k, v, L, R, 半 * 0.13 + 1.2, 瓦色, 上 ? "入母屋" : "寄棟");
++        if (!上 && i % 2 === 0) { const cx = (v.x0 + v.x1) / 2, w = 半 * 0.42, yb = v.y1 * k - L + 1; ctx.beginPath(); ctx.moveTo(cx - w, yb); ctx.lineTo(cx + w, yb); ctx.lineTo(cx, yb - w * 0.86); ctx.closePath(); ctx.fillStyle = "#E9E2D0"; ctx.fill(); ctx.strokeStyle = 瓦色.棟; ctx.lineWidth = Math.max(1, 半 * 0.05); ctx.beginPath(); ctx.moveTo(cx - w * 1.12, yb + 0.6); ctx.lineTo(cx, yb - w * 0.95); ctx.lineTo(cx + w * 1.12, yb + 0.6); ctx.stroke(); }
++        if (上) { const cx = (v.x0 + v.x1) / 2, yy = ((v.y0 + v.y1) / 2) * k - L - R; ctx.fillStyle = "#D2AE4C"; for (const d of [-1, 1]) { ctx.beginPath(); ctx.ellipse(cx + d * 半 * 0.62, yy - 2.4, 0.9, 2.2, d * 0.35, 0, 7); ctx.fill(); } } 半 *= 0.79; }
++      return; }
+     箱(ctx, k, v台, L0, 台丈, "#A39C8C", null, (x, y, w, h) => {      // 天守台の石垣
+       ctx.strokeStyle = "rgba(80,76,66,0.45)"; ctx.lineWidth = 0.5;
+       for (let u = 3; u < h; u += 3) { ctx.beginPath(); ctx.moveTo(x, y + u); ctx.lineTo(x + w, y + u); ctx.stroke(); }
+@@ -556,7 +575,7 @@
+         const n = Math.max(1, Math.ceil((b - a) / 24));
+         for (let i = 0; i < n; i++) {
+           const a2 = a + (b - a) * i / n, b2 = a + (b - a) * (i + 1) / n;
+-          物.push(horiz ? 塀(a2, fixed, b2, fixed + 厚, 丈) : 塀(fixed, a2, fixed + 厚, b2, 丈));
++          物.push(horiz ? 塀(a2, fixed, b2, fixed + 厚, 丈, face === "S" ? 1 : -1, [lx, l.hw + t]) : 塀(fixed, a2, fixed + 厚, b2, 丈, face === "E" ? 1 : -1, [ly, l.hh + t]));
+         }
+       };
+       for (const g of gs) {
+@@ -608,7 +627,8 @@
+   for (const f of m.fac) {
+     if (f.hp <= 0) continue;
+     const r = f.r;
+-    if (f.kind === "矢倉") 物.push(棟(f.x - r * 0.8, f.y - r * 0.8, f.x + r * 0.8, f.y + r * 0.8, r * 1.5, r * 0.75, 1.8, { 腰: true, 窓: true, 陰: true }));
++    if (f.kind === "矢倉" && 試し城か()) 物.push(二重櫓(f.x, f.y, r));
++    else if (f.kind === "矢倉") 物.push(棟(f.x - r * 0.8, f.y - r * 0.8, f.x + r * 0.8, f.y + r * 0.8, r * 1.5, r * 0.75, 1.8, { 腰: true, 窓: true, 陰: true }));
+     else 物.push(棟(f.x - r * 0.7, f.y - r * 0.7, f.x + r * 0.7, f.y + r * 0.7, r * 0.9, r * 0.6, 1.6, { 壁: "#9B7A50", 陰: true }));
+   }
+   /* 普請。御殿は入母屋の大屋根、蔵は白壁、馬屋は低い板葺き。井戸は地の上の絵のまま */
+@@ -616,6 +636,11 @@
+     const { x, y, w, h, kind } = f;
+     if (!Number.isFinite(x) || !(w > 2) || !(h > 2) || kind === "井戸") continue;
+     const s = Math.min(w, h);
++    if (試し城か()) { const 置 = (r, 丈, 屋, o) => 物.push(棟(r[0], r[1], r[2], r[3], 丈, 屋, 2.2, o)); const x0 = x - w / 2, y0 = y - h / 2;
++      if (kind === "御殿") for (const b of 御殿の割り(x, y, w, h)) 置(b.r, b.丈, b.屋, { 壁種: b.壁, 屋根: b.板 ? 板葺 : 瓦, 形: b.廊 ? "切妻" : "入母屋" });
++      else if (kind === "蔵") { const n = Math.max(1, Math.round(w / 38)); for (let i = 0; i < n; i++) 置([x0 + w * (i + 0.08) / n, y0 + h * 0.12, x0 + w * (i + 0.92) / n, y0 + h * 0.88], 13, 8.5, { 壁種: "海鼠", 窓: { 間: 14, 幅: 3, 上: 0.18, 丈: 0.22 }, 屋根: 瓦, 形: "切妻" }); }
++      else 置([x0, y0 + h * 0.2, x0 + w, y0 + h * 0.8], 9, 9, { 壁種: "板壁", 窓: { 間: 11, 幅: 7, 上: 0.3, 丈: 0.62 }, 屋根: 板葺, 形: "切妻" });
++      continue; }
+     if (kind === "御殿") 物.push(棟(x - w / 2, y - h / 2, x + w / 2, y + h / 2, s * 0.22, s * 0.42, 2.4, { 腰: false, 窓: true, 陰: true }));
+     else if (kind === "蔵") 物.push(棟(x - w / 2, y - h / 2, x + w / 2, y + h / 2, s * 0.9, s * 0.45, 1.4, { 腰: true, 陰: true }));
+     else 物.push(棟(x - w / 2, y - h / 2, x + w / 2, y + h / 2, s * 0.5, s * 0.4, 1.4, { 壁: "#8C7452", 屋根: 板葺, 陰: true }));
+--- a/src/ui/BattleScreen.jsx
++++ b/src/ui/BattleScreen.jsx
+@@ -889,6 +889,7 @@
+     /* 湿地の見本を撮るための取っ手。沼を一つ足して地を焼き直す（撮る道具だけが使う。足した沼は理の地形にも効きうる） */
+     window.__沼を足す = (x, y, r) => { MARSH.push({ x, y, r, seed: 7 }); paintTerrain(); return MARSH.length; };
+     window.__向き = (r) => { 向きRef.current = 向きを据える(r, FIELD.w, FIELD.h); force((n) => (n + 1) % 1000); return 向きRef.current; };
++    window.__写し = camRef;                              // 【試作】速さの測り（tools/chizu）が写しを動かす
+     window.__カメラ = (x, y, 倍) => {
+       const cam = camRef.current;
+       ({ x: cam.x, y: cam.y } = 真ん中に据える(x, y)); cam.s = clamp(倍, 縮みの限り(), 寄りの限り());
+--- a/src/ui/SeaScreen.jsx
++++ b/src/ui/SeaScreen.jsx
+@@ -1,3 +1,4 @@
++import { 海の縮み } from "../battle/umi_ue.js";      // 【試作】
+ import React, { useEffect, useRef, useState } from "react";
+ import { U, clamp, fmt } from "../core/util.js";
+ import { SEA, createSeaBattle, fleetCrew, fleetShips, layoutSea, makeFleet, stepSeaBattle, 並べ直す, 海の状, 海戦を裁く, 風の呼び名, 風向き } from "../battle/sea.js";
+@@ -40,6 +41,8 @@
+   const [退き, set退き] = useState(null);
+   const speedRef = useRef(0), selRef = useRef(null);
+   const camRef = useRef({ x: SEA.w / 2, y: SEA.h / 2, s: 0.7 });
++  if (typeof window !== "undefined") { window.__海写し = (x, y, z) => { camRef.current.x = x; camRef.current.y = y; camRef.current.s = z; }; window.__写し = camRef; }   // 【試作】
++  const 縦縮 = () => (typeof window !== "undefined" && window.__試し海 ? 海の縮み : 1);   // 【試作】斜めの眺めでは、縦が縮む
+   const gesture = useRef(null);
+   const setSpeed = (v) => { speedRef.current = v; setSpeedState(v); };
+ 
+@@ -121,7 +124,7 @@
+   const toSea = (cx, cy) => {
+     const w = wrap.current, cam = camRef.current;
+     const r = w.getBoundingClientRect();
+-    return { x: (cx - r.left - w.clientWidth / 2) / cam.s + cam.x, y: (cy - r.top - w.clientHeight / 2) / cam.s + cam.y };
++    return { x: (cx - r.left - w.clientWidth / 2) / cam.s + cam.x, y: (cy - r.top - w.clientHeight / 2) / (cam.s * 縦縮()) + cam.y };
+   };
+   const hit = (p, mineOnly) => {
+     const cands = b.fleets.filter((f) => !f.dead && !f.destroyed && (!mineOnly || f.side === "P"));
+@@ -156,7 +159,7 @@
+     gz.moved = Math.max(gz.moved, Math.hypot(p.clientX - gz.sx, p.clientY - gz.sy));
+     if (gz.moved > 6) {
+       camRef.current.x = gz.camX - (p.clientX - gz.sx) / camRef.current.s;
+-      camRef.current.y = gz.camY - (p.clientY - gz.sy) / camRef.current.s;
++      camRef.current.y = gz.camY - (p.clientY - gz.sy) / (camRef.current.s * 縦縮());
+     }
+   };
+   const onUp = (e) => {

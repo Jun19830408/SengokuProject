@@ -1,0 +1,121 @@
+/* 【試作】海の盤を GPU で描く。陸の盤と同じ斜めの眺めにし、波・海岸・立体の船・航跡・火と煙を毎コマ描く。船の居場所と向きは海戦の理のまま。 */
+import { SEA, 海の状 } from "./sea.js";
+import { SHIPS } from "../data/ships.js";
+import { 書, 貼, 束, 精, 木頂, 木面 } from "./chi_ue.js";
+import { 木の絵ら, 草の肌理, 土の肌理, 水の肌理, 木幅, 木高, 木の種, 木の変 } from "./kie.js";
+export const 海の縮み = 0.58; const 船の倍 = 1.2;
+const 岸の式 = `float kishi(float x) { float a = texture2D(u_grass, vec2(x / 2900.0, 0.31)).g, b = texture2D(u_grass, vec2(x / 610.0, 0.77)).g; return -62.0 - (a - 0.5) * 330.0 - (b - 0.5) * 70.0; }`;
+const 面頂 = `attribute vec2 a_p; varying vec2 v_s; void main() { v_s = a_p; gl_Position = vec4(a_p, 0.999, 1.0); }`;
+const 海面 = `${精}
+uniform sampler2D u_wave, u_grass, u_soil; uniform vec3 u_w; uniform vec4 u_c; uniform float u_time, u_pow; uniform vec2 u_wind; varying vec2 v_s;
+${岸の式}
+void main() {
+  vec2 g = vec2(v_s.x * u_w.x * 0.5, -v_s.y * u_w.y * 0.5) / u_c.z + u_c.xy, p = vec2(g.x, g.y / u_c.w); float t = u_time, k = kishi(p.x), d = p.y - k;
+  vec2 w = u_wind, q = vec2(dot(p, w), dot(p, vec2(-w.y, w.x)));                                     /* 風に沿う・直角 */
+  vec3 a = texture2D(u_wave, vec2(q.x - t * 7.0, q.y * 0.55) / 230.0).rgb, b = texture2D(u_wave, vec2(q.x - t * 11.0, q.y * 0.60 + 40.0) / 97.0).rgb, c = texture2D(u_wave, vec2(q.x - t * 9.0, q.y * 0.7) / 37.0).rgb, e = texture2D(u_wave, vec2(q.x - t * 5.0, q.y) / 611.0).rgb;
+  vec2 n0 = (a.rg - 0.5) * 1.0 + (b.rg - 0.5) * 0.95 + (c.rg - 0.5) * 0.75 + (e.rg - 0.5) * 0.7, n = vec2(n0.x * w.x - n0.y * w.y, n0.x * w.y + n0.y * w.x);
+  float h = a.b * 0.42 + b.b * 0.34 + c.b * 0.24, big = texture2D(u_grass, p / 1700.0).g;
+  float sh = exp(-max(d, 0.0) / 62.0);
+  vec3 co = mix(vec3(0.085, 0.235, 0.315), vec3(0.135, 0.330, 0.400), clamp(big * 0.9 + (h - 0.5) * 1.5, 0.0, 1.0)); co = mix(co, vec3(0.26, 0.53, 0.52), sh * 0.85);
+  co *= 0.86 + 0.52 * h;
+  float sky = clamp(0.10 + n.y * 1.25 - n.x * 0.30, 0.0, 0.75); co = mix(co, vec3(0.63, 0.75, 0.82), sky * 0.62);
+  float gl = clamp(dot(n, vec2(-0.62, -0.72)) * 2.2 - 0.66, 0.0, 1.0); co += gl * gl * vec3(0.85, 0.85, 0.78);
+  float cap = smoothstep(0.605, 0.70, a.b * 0.5 + b.b * 0.5) * smoothstep(0.50, 0.66, c.b) * smoothstep(0.35, 0.60, texture2D(u_grass, (p + w * t * -3.0) / 300.0).g) * clamp(u_pow - 0.35, 0.0, 1.2); cap *= 0.35 + 0.65 * smoothstep(0.62, 0.40, texture2D(u_wave, p / 19.0).b); co = mix(co, vec3(0.80, 0.87, 0.90), clamp(cap * 0.62, 0.0, 0.55));
+  /* 磯。寄せて返す白波と、濡れた砂 */
+  float yose = 9.0 + 5.0 * sin(t * 0.55 + b.b * 7.0 + p.x * 0.006), f1 = smoothstep(4.6, 0.0, abs(d - yose + (c.b - 0.5) * 9.0)), f2 = smoothstep(3.0, 0.0, abs(d - yose * 2.6 - 8.0 + (b.b - 0.5) * 22.0)) * 0.6; co = mix(co, vec3(0.93, 0.96, 0.96), clamp((f1 + f2) * (0.55 + c.b * 0.7), 0.0, 0.9));
+  if (d < 3.0) {
+    vec3 so = texture2D(u_soil, p / 34.0).rgb, gr = texture2D(u_grass, vec2(g.x, g.y) / 58.0).rgb, g2 = texture2D(u_grass, p / 263.0).rgb;
+    vec3 sand = mix(vec3(0.70, 0.62, 0.46), vec3(0.86, 0.80, 0.64), so.g) * (0.86 + 0.28 * so.r); sand = mix(sand * vec3(0.66, 0.63, 0.60), sand, smoothstep(-2.0, -13.0, d));
+    vec3 kusa = mix(vec3(0.36, 0.46, 0.21), vec3(0.56, 0.58, 0.29), g2.b * 0.6 + g2.g * 0.4) * (0.78 + 0.42 * gr.r) * (0.80 + 0.4 * g2.g);
+    float yama = smoothstep(-60.0, -330.0, d); kusa = mix(kusa, vec3(0.22, 0.33, 0.17) * (0.7 + 0.6 * gr.g), yama * 0.7);
+    vec3 la = mix(sand, kusa, smoothstep(-22.0, -40.0, d + (g2.g - 0.5) * 46.0 + (gr.r - 0.468) * 16.0));
+    co = mix(la, co, smoothstep(-3.0, 1.5, d + (c.b - 0.5) * 5.0));
+  }
+  gl_FragColor = vec4(co, 1.0);
+}`;
+const 船頂 = `attribute vec3 a_p; attribute vec4 a_q; attribute vec2 a_s; uniform vec4 u_c, u_ship; uniform vec3 u_w; uniform vec4 u_side; uniform float u_time, u_seed, u_sail; varying vec3 v_c, v_o; varying float v_m;
+void main() { vec3 p = a_p; float m = a_s.y; vec3 n = vec3(a_q.w, a_s.x, 0.0); float ph = u_time * 1.9 + u_seed;
+  if (m > 4.5 && m < 5.5) { float tip = a_q.w; p.x += sin(ph * 1.5 + a_p.x * 0.6) * 0.045 * tip; p.z += max(0.0, cos(ph * 1.5 + a_p.x * 0.6)) * 0.030 * tip; n = vec3(0.0, 0.0, 0.0); }
+  if (m > 5.5 && m < 6.5) { float tip = a_q.w; p.y += sin(ph * 2.6 + a_p.z * 22.0 + a_p.x * 9.0) * 0.012 * tip; n = vec3(0.0); }
+  if (m > 6.5 && m < 7.5) p = mix(vec3(p.x, p.y, 0.30), p, u_sail);
+  float ro = sin(ph * 0.7) * 0.045, pi = sin(ph * 0.53 + 1.0) * 0.018; p.z += p.y * ro + p.x * pi;
+  float cs = cos(u_ship.z), sn = sin(u_ship.z); vec2 r = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs) * u_ship.w + u_ship.xy; float z = p.z * u_ship.w + sin(ph * 0.8) * 0.5;
+  vec2 s = (vec2(r.x, r.y * u_c.w - z) - u_c.xy) * u_c.z; gl_Position = vec4(s.x * 2.0 / u_w.x, -s.y * 2.0 / u_w.y, -((r.y * u_c.w - u_c.y) * 0.81 + z * 0.58) / 2600.0, 1.0);
+  float nz = sqrt(max(0.0, 1.0 - dot(n.xy, n.xy))); vec2 nw = vec2(n.x * cs - n.y * sn, n.x * sn + n.y * cs); float li = clamp(dot(vec3(nw, nz), vec3(-0.46, -0.40, 0.79)), 0.0, 1.0); if (dot(n, n) < 0.001) li = 0.79;
+  vec3 c = a_q.x < 0.0 ? mix(u_side.rgb, vec3(1.0), a_q.y) * a_q.z : a_q.xyz; v_c = c * (0.40 + 0.78 * li); v_o = a_p; v_m = m; }`;
+const 船面 = `${精}
+uniform float u_burn, u_hiki; uniform vec4 u_side; varying vec3 v_c, v_o; varying float v_m;
+void main() { vec3 c = v_c; float m = v_m, x = v_o.x * 60.0;
+  if (m > 0.5 && m < 1.5) { float l = fract(v_o.y * 78.0); c *= 1.0 - 0.34 * smoothstep(0.80, 0.98, l); c *= 0.94 + 0.12 * fract(sin(floor(v_o.y * 78.0) * 12.9) * 43.7); }          /* 甲板の板目 */
+  else if (m < 0.5) { float l = fract(v_o.z * 46.0); c *= 1.0 - 0.32 * smoothstep(0.76, 0.98, l); }                                                                              /* 舷の板の継ぎ目 */
+  else if (m < 2.5) { float l = fract(x * 0.72); c *= 1.0 - 0.36 * smoothstep(0.84, 0.98, l); float u = fract(x * 0.24) - 0.5, v = fract((v_o.z - 0.085) / 0.058) - 0.52; if (abs(u) < 0.075 && abs(v) < 0.20) c = vec3(0.10, 0.08, 0.07); if (abs(v + 0.46) < 0.05) c *= 0.55; }      /* 楯板と狭間 */
+  else if (m < 3.5) { vec2 g = fract(vec2(x * 0.42, v_o.z * 34.0)); c *= 1.0 - 0.38 * max(smoothstep(0.90, 0.99, g.x), smoothstep(0.86, 0.99, g.y)); vec2 r = fract(vec2(x * 1.26, v_o.z * 34.0)) - vec2(0.5, 0.82); if (dot(r, r) < 0.022) c *= 1.55; float u = fract(x * 0.21) - 0.5, v = fract((v_o.z - 0.085) / 0.058) - 0.5; if (abs(u) < 0.08 && abs(v) < 0.20) c = vec3(0.04); }  /* 鉄板と鋲 */
+  else if (m > 7.5 && m < 8.5) { float w = v_o.z * 60.0; float s = step(0.62, fract(v_o.z * 17.2 + 0.18)); c = mix(c, vec3(0.93, 0.91, 0.86) * (0.62 + 0.38 * v_c.r / max(0.001, u_side.r)), s * 0.0); float h = fract(v_o.x * 14.0); c *= 0.90 + 0.14 * sin(v_o.x * 95.0); }
+  else if (m > 6.5 && m < 7.5) { float l = fract(v_o.y * 15.0); c *= 1.0 - 0.16 * smoothstep(0.86, 0.99, l); vec2 r = vec2(v_o.y, (v_o.z - 0.42) * 0.9); float d = length(r); if (d < 0.082 && d > 0.056 || d < 0.030) c = mix(c, u_side.rgb * 0.85, 0.92); }
+  if (m < 0.5 || (m > 1.5 && m < 3.5)) c = mix(c, u_side.rgb * (0.45 + 0.75 * dot(v_c, vec3(0.5))), u_hiki * 0.78); else if (m < 1.5) c = mix(c, mix(c, u_side.rgb, 0.5), u_hiki * 0.45);   /* 引くほど、船体に家の色を差す */
+  c = mix(c, c * vec3(0.34, 0.28, 0.25), clamp(u_burn, 0.0, 1.0) * 0.7); gl_FragColor = vec4(c, 1.0); }`;
+/* 航跡・水の影・火・煙の板。a_q：u・v・種・番 */
+const 板頂 = `attribute vec3 a_p; attribute vec4 a_q; uniform vec4 u_c; uniform vec3 u_w; varying vec4 v_q; varying vec2 v_x; void main() { vec2 s = (vec2(a_p.x, a_p.y * u_c.w - a_p.z) - u_c.xy) * u_c.z; gl_Position = vec4(s.x * 2.0 / u_w.x, -s.y * 2.0 / u_w.y, 0.0, 1.0); v_q = a_q; v_x = a_p.xy; }`;
+const 板面 = `${精}
+uniform sampler2D u_wave, u_grass; uniform float u_time; varying vec4 v_q; varying vec2 v_x;
+void main() { vec2 u = v_q.xy; float m = v_q.z, a = fract(v_q.w), no = texture2D(u_wave, v_x / 31.0 + vec2(0.0, u_time * 0.02)).b, n2 = texture2D(u_wave, v_x / 11.0).b;
+  if (m < 0.5) { float w = abs(u.x), l = u.y, ha = smoothstep(0.16, 0.0, abs(w - (0.30 + l * 0.62))) * (1.0 - l), na = smoothstep(0.34 + l * 0.2, 0.0, w) * (1.0 - l) * 0.8; float f = clamp((ha + na) * (no * 0.9 + n2 * 0.9 - 0.38) * 1.5, 0.0, 1.0) * a; gl_FragColor = vec4(vec3(0.90, 0.95, 0.96) * f, f); }
+  else if (m < 1.5) { float d = 1.0 - dot(u, u); if (d <= 0.0) discard; float f = min(1.0, d * 1.7) * a; gl_FragColor = vec4(vec3(0.02, 0.09, 0.12) * f, f); }
+  else if (m < 2.5) { vec2 p = vec2(u.x, u.y); float n = texture2D(u_wave, vec2(p.x * 0.22 + a, p.y * 0.20 - u_time * 0.30 + a * 7.0)).b; float s = (1.0 - p.y) * 0.62, f = smoothstep(s, s * 0.25, abs(p.x) + (n - 0.5) * 1.1) * smoothstep(1.0, 0.55, p.y + (n - 0.5) * 0.9); vec3 c = mix(vec3(0.92, 0.32, 0.06), vec3(1.0, 0.90, 0.55), clamp(f * 1.3 - p.y * 0.7, 0.0, 1.0)); gl_FragColor = vec4(c * f, f * 0.55); }
+  else { float n = texture2D(u_wave, u * 0.16 + a * 3.0 + vec2(u_time * 0.012, 0.0)).b, d = length(u) + (n - 0.5) * 1.3, f = smoothstep(0.95, 0.25, d) * a; vec3 c = mix(vec3(0.16, 0.15, 0.14), vec3(0.44, 0.42, 0.40), clamp(n * 1.2 - u.y * 0.35, 0.0, 1.0)); gl_FragColor = vec4(c * f, f); } }`;
+
+/* ---- 船の立体。長さを一とし、舳先を +x に置く。頂は 所 3・色 3・向き 2・種 1（九つ） ---- */
+const 木地 = [0.60, 0.46, 0.30], 白木 = [0.74, 0.64, 0.47], 楯色 = [0.66, 0.55, 0.38], 鉄 = [0.23, 0.24, 0.26], 甲 = [0.70, 0.60, 0.43], 側 = (白 = 0, 明 = 1) => [-1, 白, 明];
+function 形を作る(t) {
+  const v = [], i = []; let n = 0; const 点 = (p, c, N, m) => { v.push(p[0], p[1], p[2], c[0], c[1], c[2], N[0], N[1], m); return n++; }, 四 = (a, b, c, d, col, N, m = 0) => { const q = [a, b, c, d].map((p) => 点(p, col, N, m)); i.push(q[0], q[1], q[2], q[0], q[2], q[3]); };
+  const 箱 = (x0, x1, y0, y1, z0, z1, 横色, 上色, m = 0, 上m = 1) => { 四([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], 横色, [0, 1], m); 四([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 横色, [0, -1], m); 四([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], 横色, [1, 0], m); 四([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], 横色, [-1, 0], m); 四([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 上色, [0, 0.02], 上m); };
+  const 胴 = (幅, 丈, 舳, 艫, 色) => { const N = 16, 半 = (u) => 幅 * Math.min(1, 0.80 + u * 2.6) * (u < 0.58 ? 1 : Math.max(舳, 1 - Math.pow((u - 0.58) / 0.42, 1.7) * (1 - 舳))), 上 = (u) => 丈 * (1 + 0.62 * Math.pow(Math.max(0, (u - 0.62) / 0.38), 2) + 艫 * Math.pow(Math.max(0, (0.18 - u) / 0.18), 1.5)); let 前 = null;
+    for (let j = 0; j <= N; j++) { const u = j / N, x = -0.5 + u * 1.06, b = 半(u), z = 上(u), 今 = { x, b, z }; if (前) for (const s of [1, -1]) { const nx = -(b - 前.b) / Math.max(0.01, x - 前.x); const L = Math.hypot(nx, 1); 四([前.x, s * 前.b * 0.74, -0.01], [x, s * b * 0.74, -0.01], [x, s * b, z], [前.x, s * 前.b, 前.z], 色, [nx / L * 0.95, s / L * 0.95], 0); 四([前.x, s * 前.b, 前.z], [x, s * b, z], [x, s * b * 0.93, z], [前.x, s * 前.b * 0.93, 前.z], [0.42, 0.31, 0.20], [0, 0.02], 1); }
+      if (前) 四([前.x, -前.b * 0.94, 前.z - 0.012], [x, -b * 0.94, z - 0.012], [x, b * 0.94, z - 0.012], [前.x, 前.b * 0.94, 前.z - 0.012], 甲, [0, 0.02], 1); 前 = 今; if (j === 0) 四([x, -b * 0.74, -0.01], [x, b * 0.74, -0.01], [x, b, z], [x, -b, z], 色, [-0.95, 0], 0); if (j === N) 四([x, -b * 0.74, -0.01], [x, b * 0.74, -0.01], [x, b, z], [x, -b, z], 色, [0.95, 0], 0); } return { 半, 上 }; };
+  const 櫓 = (x0, x1, 幅, 数, z) => { for (let k = 0; k < 数; k++) for (const s of [1, -1]) { const x = x0 + (x1 - x0) * (k + 0.5) / 数, w = 0.0042, c = [0.72, 0.60, 0.42], a = n; v.push(x - w, s * 幅, z, ...c, 0, 0, 5, x + w, s * 幅, z, ...c, 0, 0, 5, x - 0.018 + w, s * (幅 + 0.105), 0.002, ...c, 1, 0, 5, x - 0.018 - w, s * (幅 + 0.105), 0.002, ...c, 1, 0, 5); n += 4; i.push(a, a + 1, a + 2, a, a + 2, a + 3); } };
+  const 兵 = (x, y, z) => { const w = 0.0068; 箱(x - w, x + w, y - w, y + w, z, z + 0.026, 側(0.05, 0.62), 側(0, 0.7), 9, 9); 箱(x - w * 0.8, x + w * 0.8, y - w * 0.8, y + w * 0.8, z + 0.026, z + 0.037, [0.20, 0.18, 0.17], [0.26, 0.24, 0.22], 9, 9); };
+  const 幟 = (x, y, z, 高 = 0.12) => { 箱(x - 0.002, x + 0.002, y - 0.002, y + 0.002, z, z + 高, [0.42, 0.33, 0.22], [0.42, 0.33, 0.22], 9, 9); const a = n, w = 0.034; for (let k = 0; k <= 4; k++) { const zz = z + 高 - (高 * 0.72) * k / 4, c = k === 0 || k === 4 ? 側(0) : k === 2 ? 側(0.9) : 側(0.0); v.push(x, y, zz, ...c, 0, 0, 6, x - w, y, zz, ...c, 1, 0, 6); n += 2; if (k) i.push(a + k * 2 - 2, a + k * 2 - 1, a + k * 2, a + k * 2, a + k * 2 - 1, a + k * 2 + 1); } };
+  const 屋根 = (x0, x1, y, z, h, c) => { const e = 0.012; 四([x0 - e, y + e, z], [x1 + e, y + e, z], [x1 + e, 0, z + h], [x0 - e, 0, z + h], c, [0, 0.62], 1); 四([x0 - e, -y - e, z], [x1 + e, -y - e, z], [x1 + e, 0, z + h], [x0 - e, 0, z + h], c, [0, -0.62], 1); 四([x1, -y, z], [x1, y, z], [x1, 0, z + h * 0.95], [x1, 0, z + h * 0.95], 白木, [0.9, 0], 9); 四([x0, -y, z], [x0, y, z], [x0, 0, z + h * 0.95], [x0, 0, z + h * 0.95], 白木, [-0.9, 0], 9); };
+  const 帆 = (x, z0, 半幅) => { 箱(x - 0.006, x + 0.006, -0.006, 0.006, 0.06, z0 + 0.36, [0.46, 0.35, 0.23], [0.46, 0.35, 0.23], 9, 9); const J = 6, K = 5, a = n; for (let j = 0; j <= J; j++) for (let k = 0; k <= K; k++) { const u = j / J * 2 - 1, w = k / K, 膨 = 0.055 * (1 - u * u) * Math.sin(Math.PI * (0.15 + w * 0.75)); v.push(x + 0.012 + 膨, u * 半幅, z0 + 0.03 + w * 0.29, 0.93, 0.90, 0.82, 0.45 + 膨 * 2, u * 0.25, 7); n++; } for (let j = 0; j < J; j++) for (let k = 0; k < K; k++) { const q = a + j * (K + 1) + k; i.push(q, q + 1, q + K + 1, q + K + 1, q + 1, q + K + 2); } };
+  const 幕 = (x0, x1, y, z0, z1) => { for (const s of [1, -1]) 四([x0, s * y, z0], [x1, s * y, z0], [x1, s * y, z1], [x0, s * y, z1], 側(0, 1.05), [0, s * 0.75], 8); };
+  const 幕端 = (x, 幅, z0, z1, 向) => 四([x, -幅, z0], [x, 幅, z0], [x, 幅, z1], [x, -幅, z1], 側(0, 1.05), [向 * 0.75, 0], 8);
+  if (t === "tekko" || t === "atake") { const 鉄か = t === "tekko", c = 鉄か ? 鉄 : 楯色, m = 鉄か ? 3 : 2, 上 = 鉄か ? [0.34, 0.33, 0.31] : 甲; 胴(0.155, 0.080, 0.62, 0.35, 鉄か ? [0.30, 0.25, 0.20] : 木地); 櫓(-0.40, 0.34, 0.150, 18, 0.060);
+    箱(-0.47, 0.40, -0.168, 0.168, 0.085, 0.200, c, 上, m); for (const s of [1, -1]) 箱(-0.47, 0.40, s * 0.168 - 0.004, s * 0.168 + 0.004, 0.200, 0.226, c, c, 9, 9); 箱(0.396, 0.404, -0.168, 0.168, 0.200, 0.226, c, c, 9, 9); 箱(-0.474, -0.466, -0.168, 0.168, 0.200, 0.226, c, c, 9, 9);
+    箱(-0.20, 0.06, -0.098, 0.098, 0.200, 0.262, 鉄か ? 鉄 : [0.88, 0.85, 0.77], 甲, 鉄か ? 3 : 2); 屋根(-0.21, 0.07, 0.108, 0.262, 0.044, [0.36, 0.38, 0.42]); if (鉄か) { 箱(-0.15, 0.01, -0.062, 0.062, 0.290, 0.335, [0.80, 0.77, 0.70], 甲, 2); 屋根(-0.16, 0.02, 0.070, 0.335, 0.036, [0.33, 0.35, 0.39]); for (const y of [-0.09, 0, 0.09]) 箱(0.40, 0.50, y - 0.012, y + 0.012, 0.125, 0.150, [0.12, 0.12, 0.13], [0.2, 0.2, 0.21], 9, 9); }
+    幕(-0.47, 0.40, 0.1735, 0.168, 0.226); 幕端(-0.4755, 0.168, 0.168, 0.226, -1); 幕端(0.4055, 0.168, 0.168, 0.226, 1); for (let k = 0; k < 10; k++) { 兵(-0.44 + k * 0.088, (k % 2 ? 1 : -1) * 0.135, 0.200); if (k % 3 === 0) 兵(0.14 + k * 0.022, (k % 2 ? 1 : -1) * 0.05, 0.200); } for (let k = 0; k < 5; k++) 幟(-0.44 + k * 0.05, (k % 2 ? 1 : -1) * 0.150, 0.200, 0.15); if (!鉄か) 帆(0.20, 0.20, 0.17); }
+  else if (t === "seki") { 胴(0.118, 0.066, 0.12, 0.7, 木地); 櫓(-0.34, 0.26, 0.112, 15, 0.052); for (const s of [1, -1]) 箱(-0.40, 0.27, s * 0.116 - 0.005, s * 0.116 + 0.005, 0.060, 0.128, 楯色, 楯色, 2, 9); 箱(0.265, 0.275, -0.116, 0.116, 0.060, 0.128, 楯色, 楯色, 2, 9); 幕(-0.40, 0.27, 0.1225, 0.092, 0.130); 幕端(0.2765, 0.116, 0.092, 0.130, 1); 箱(-0.42, -0.22, -0.085, 0.085, 0.060, 0.150, [0.85, 0.80, 0.70], 甲, 2); 屋根(-0.43, -0.21, 0.092, 0.150, 0.036, [0.50, 0.42, 0.31]); for (let k = 0; k < 9; k++) 兵(-0.17 + k * 0.05, (k % 2 ? 1 : -1) * (0.05 + (k % 3) * 0.018), 0.066); for (let k = 0; k < 3; k++) 幟(-0.45 + k * 0.03, (k - 1) * 0.07, 0.09, 0.16); 帆(0.04, 0.10, 0.15); }
+  else { 胴(0.092, 0.050, 0.06, 0.9, [0.55, 0.42, 0.28]); 櫓(-0.30, 0.26, 0.088, 10, 0.044); for (let k = 0; k < 10; k++) 兵(-0.32 + k * 0.064, (k % 2 ? 1 : -1) * 0.040, 0.040); for (const s of [1, -1]) 箱(-0.06, 0.30, s * 0.090 - 0.004, s * 0.090 + 0.004, 0.046, 0.082, 楯色, 楯色, 2, 9); 幕(-0.06, 0.30, 0.0955, 0.050, 0.084); 幟(-0.42, 0, 0.06, 0.24); }
+  return { v: new Float32Array(v), i: new Uint16Array(i) };
+}
+let 状 = null, 試みた = false, 足の刻 = null; const 足 = new WeakMap();
+function 据える() { if (試みた) return 状; 試みた = true; try { const cv = document.createElement("canvas"), gl = cv.getContext("webgl", { alpha: false, antialias: true, depth: true }); if (!gl) return null; const t0 = performance.now();
+  const 木絵 = 木の絵ら(), 板 = document.createElement("canvas"); 板.width = 1024; 板.height = 256; { const q = 板.getContext("2d"), w = 1024 / (木の種 * 木の変); 木絵.forEach((s, i) => s.forEach((v, j) => q.drawImage(v[0], (i * 木の変 + j) * w, 0, w, 256))); }
+  const 形 = {}; for (const t of ["tekko", "atake", "seki", "kobaya"]) { const m = 形を作る(t); 形[t] = { v: 束(gl, m.v), i: 束(gl, m.i, gl.ELEMENT_ARRAY_BUFFER), 数: m.i.length, 三: m.i.length / 3 }; }
+  状 = { cv, gl, 海: 書(gl, 面頂, 海面), 船: 書(gl, 船頂, 船面), 板: 書(gl, 板頂, 板面), 木: 書(gl, 木頂, 木面), 形, 面: 束(gl, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1])), 板束: gl.createBuffer(), 板順: gl.createBuffer(), 草: 貼(gl, 草の肌理(), true), 土: 貼(gl, 土の肌理(), true), 波: 貼(gl, 水の肌理(), true), 木絵: 貼(gl, 板, false, { 前掛け: true }) };
+  状.支度 = Math.round(performance.now() - t0); if (typeof window !== "undefined") window.__海の計 = { 支度: 状.支度, 三角: Object.fromEntries(Object.entries(形).map(([k, v]) => [k, v.三])) }; return 状; } catch (e) { console.warn("海を GPU で描けない", e && e.message); 状 = null; return null; } }
+const 色 = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+export function 海を上から描く(b, cam, W, H, dpr, 秒, 側色) {
+  const st = 据える(); if (!st) return null; const gl = st.gl, k = 海の縮み, t0 = performance.now(), pw = Math.round(W * dpr), ph = Math.round(H * dpr); if (st.cv.width !== pw || st.cv.height !== ph) { st.cv.width = pw; st.cv.height = ph; }
+  gl.viewport(0, 0, pw, ph); gl.clearColor(0.1, 0.25, 0.33, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  const 使う = (P, 絵ら = []) => { gl.useProgram(P.p); const u = P.u; if (u.u_c) gl.uniform4f(u.u_c, cam.x, cam.y * k, cam.s, k); if (u.u_w) gl.uniform3f(u.u_w, W, H, 4000); if (u.u_time) gl.uniform1f(u.u_time, 秒 % 3600); if (u.u_wind) gl.uniform2f(u.u_wind, Math.cos(海の状.wind), Math.sin(海の状.wind)); if (u.u_pow) gl.uniform1f(u.u_pow, 海の状.windPow); let i = 0; for (const [n, t] of 絵ら) { if (!u[n]) continue; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[n], i++); } return u; };
+  const 肌 = [["u_wave", st.波], ["u_grass", st.草], ["u_soil", st.土]]; gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); 使う(st.海, 肌); gl.bindBuffer(gl.ARRAY_BUFFER, st.面); gl.enableVertexAttribArray(0); gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  const 船ら = []; for (const f of b.fleets) if (!f.dead) for (const s of f.ships) if (!s.sunk) 船ら.push([s, f]);
+  /* 船の足（航跡の濃さ）と、敵の近さ（帆を下ろす）。盤の刻が進んだぶんの動きから出す。理の側には書き足さない */
+  { const t = b.t || 0; if (足の刻 == null || t < 足の刻 || t - 足の刻 > 0.2) { const 間 = 足の刻 == null ? 0 : t - 足の刻; for (const [s, f] of 船ら) { const p = 足.get(s) || { x: s.x, y: s.y, 速: 0, 近い: false }; if (間 > 0) p.速 += (Math.hypot(s.x - p.x, s.y - p.y) / 間 - p.速) * 0.35; p.x = s.x; p.y = s.y; p.近い = 船ら.some(([z, g]) => g.side !== f.side && Math.hypot(z.x - s.x, z.y - s.y) < 190); 足.set(s, p); } 足の刻 = t; } }
+  const 板を描く = (並) => { if (!並.length) return; const v = new Float32Array(並.length * 28), idx = new Uint16Array(並.length * 6); 並.forEach((q, i) => { for (let j = 0; j < 4; j++) v.set(q[j], i * 28 + j * 7); idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6); }); gl.bindBuffer(gl.ARRAY_BUFFER, st.板束); gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, st.板順); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12); gl.disableVertexAttribArray(2); 使う(st.板, 肌); gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0); };
+  const 水上 = [], 長 = (s) => SHIPS[s.t].的 * 2.2 * 船の倍; gl.enable(gl.BLEND);
+  for (const [s] of 船ら) { const L = 長(s), c = Math.cos(s.facing), n = Math.sin(s.facing), P = (u, w) => [s.x + c * u - n * w, s.y + n * u + c * w], 速 = Math.min(1, (足.has(s) ? 足.get(s).速 : 0) / 9), W2 = L * 0.24;
+    if (速 > 0.08) { const 尾 = L * (1.0 + 速 * 1.3); 水上.push([[-1, 0], [1, 0], [-1, 1], [1, 1]].map(([a, d]) => { const q = P(-L * 0.38 - 尾 * d, a * W2 * 2.6); return [q[0], q[1], 0, a, d, 0, Math.min(0.99, 速)]; })); }
+    水上.push([[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, d]) => { const q = P(a * L * 0.60, d * L * 0.21); return [q[0] + L * 0.07, q[1] + L * 0.09, 0, a, d, 1, 0.50]; })); }
+  板を描く(水上);
+  /* 岸の木 */
+  if (!st.岸木) { const R = ((q) => () => { q = (q * 1103515245 + 12345) & 0x7fffffff; return q / 0x7fffffff; })(5), v = [], idx = []; let n = 0; const 列 = []; for (let i = 0; i < 2600; i++) 列.push([-900 + R() * (SEA.w + 1800), -110 - R() * 620, R()]); 列.sort((a, z) => a[1] - z[1]); const 影 = [], 立 = []; for (const [x, y, r] of 列) { if (Math.sin(x * 0.011) * Math.cos(y * 0.013) < -0.15 + r * 0.5 && y > -330) continue; if (y > -262 - 40 * Math.sin(x / 210)) { if (r > 0.12) continue; } const h = 17 * (0.8 + r * 0.6), 種 = r < 0.55 ? 1 : 2, 駒 = 種 * 木の変 + (i3(x) % 木の変); for (const [cx, cy] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) v.push(x, y, 0, cx, cy, -1, 0, h * 0.5, h); 影.push(n, n + 1, n + 2, n + 2, n + 1, n + 3); for (const [cx, cy] of [[-0.5, 0], [0.5, 0], [-0.5, 1], [0.5, 1]]) v.push(x, y, 0, cx, cy, 駒, 0, h * 0.5, h); 立.push(n + 4, n + 5, n + 6, n + 6, n + 5, n + 7); n += 8; } st.岸木 = { v: 束(gl, new Float32Array(v)), i: 束(gl, new Uint16Array([...影, ...立]), gl.ELEMENT_ARRAY_BUFFER), 数: 影.length + 立.length }; }
+  { const u = 使う(st.木, [["u_tree", st.木絵]]); gl.uniform4f(u.u_m, 1, 0, 0, 1); gl.uniform2f(u.u_t, 0, 0); gl.uniform1f(u.u_bias, 0); gl.bindBuffer(gl.ARRAY_BUFFER, st.岸木.v); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 28); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, st.岸木.i); gl.drawElements(gl.TRIANGLES, st.岸木.数, gl.UNSIGNED_SHORT, 0); }
+  /* 船 */
+  gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); const u = 使う(st.船); let 前 = null; for (const [s, f] of 船ら) { const m = st.形[s.t] || st.形.kobaya; if (m !== 前) { gl.bindBuffer(gl.ARRAY_BUFFER, m.v); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 28); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i); 前 = m; }
+    const c = 色(側色(f)); gl.uniform4f(u.u_ship, s.x, s.y, s.facing, 長(s)); gl.uniform4f(u.u_side, c[0], c[1], c[2], 1); gl.uniform1f(u.u_seed, s.seed * 2.3); gl.uniform1f(u.u_burn, s.fire / 60); gl.uniform1f(u.u_sail, 足.has(s) && 足.get(s).近い ? 0 : 1); gl.uniform1f(u.u_hiki, Math.max(0, Math.min(1, (2.2 - cam.s) / 1.5))); gl.drawElements(gl.TRIANGLES, m.数, gl.UNSIGNED_SHORT, 0); }
+  /* 火と煙 */
+  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); const 火 = []; for (const [s] of [...船ら].sort((a, z) => a[0].y - z[0].y)) if (s.fire > 4) { const L = 長(s), 勢 = Math.min(1, s.fire / 60), wx = Math.cos(海の状.wind), wy = Math.sin(海の状.wind); for (let j = 0; j < 7; j++) { const t = ((秒 * 0.11 + j / 7 + s.seed) % 1), r = L * (0.14 + t * 0.62) * (0.6 + 勢 * 0.5), x = s.x + wx * t * L * 1.9, y = s.y + wy * t * L * 1.9, z = L * (0.22 + t * 1.15); 火.push([[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, d]) => [x + a * r, y, z + d * r * 0.8, a, d, 3, Math.min(0.95, (1 - t) * 0.72 * (0.4 + 勢 * 0.6)) + 0.001 + j])); }
+    for (let j = 0; j < 3 + 勢 * 3; j++) { const o = (j - 2) * 0.15 * L, x = s.x + Math.cos(s.facing) * o, y = s.y + Math.sin(s.facing) * o, r = L * (0.09 + 勢 * 0.08), h = L * (0.20 + 勢 * 0.24); 火.push([[-1, 0], [1, 0], [-1, 1], [1, 1]].map(([a, d]) => [x + a * r, y, L * 0.10 + d * h, a, d, 2, ((j * 0.37 + s.seed) % 1)])); } }
+  板を描く(火); if (typeof window !== "undefined" && window.__海の計) window.__海の計.一コマの下知 = +(performance.now() - t0).toFixed(2); return st.cv; }
+const i3 = (x) => Math.abs(Math.round(x * 7));
