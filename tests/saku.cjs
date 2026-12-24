@@ -49,7 +49,6 @@ function 組む({ arms = { yari: 100 }, 兵 = 1200, 下 = 1700, 柵ら = [[580, 
   H.issueOrder(b, E, { order: '守備', tx: E.x, ty: E.y }, { 即: true });
   for (const [x0, x1] of 柵ら) H.柵を足す(b.柵, 'E', x0, 柵y, x1, 柵y);
   b.柵決め = true;                         // 軍師の柵は別に試す（七）
-  b.柵の守り = { E: { 解いた: true, 席: {} } };   // 柵の守り（結った側が柵の後ろへ寄って守る）は別に試す（十一）。ここでは柵の仕組みだけを見る
   return { b, P, E };
 }
 function 進める(b, 秒, 毎 = null) {
@@ -354,7 +353,7 @@ console.log('\n── 十一　柵の後ろで待つ');
   確('敵が寄せて来なければ、一分ほどで柵を出て戦う', 解 != null && 解 > 45 && 解 < 110 && b.log.some((l) => /敵は寄せて来ない/.test(l.text)), `${解 == null ? '―' : 丸(解)}秒`);
   const 席 = P.map((c) => [c.x, c.y]); for (let k = 0; k * 刻み < 20; k++) { 居座る(); H.stepBattle(b, 刻み); }
   const 出 = P.map((c, i) => Math.hypot(c.x - 席[i][0], c.y - 席[i][1]));
-  確('柵を出た隊は席を離れ、柵の無いときの采配に戻る（近くの丘を取るなど）', 出.every((d) => d > 60), 出.map((d) => `${Math.round(d)}歩`).join('、'));
+  確('柵を出た隊は、柵の無いときの采配に戻る（近くの丘へ動くか、丘の上にいればそこで構える）', 出.some((d) => d > 60) && P.every((c, i) => 出[i] > 60 || H.terrainAt(c.x, c.y) === 'hill'), 出.map((d, i) => `${Math.round(d)}歩（${H.terrainAt(P[i].x, P[i].y)}）`).join('、'));
 }
 { /* 解く条件と、掛けない相手 */
   const { b, P, E } = 布陣する(3, { nP: 3, nE: 2, x: 0.74 });
@@ -370,11 +369,12 @@ console.log('\n── 十一　柵の後ろで待つ');
   H.柵の守りを見る(二.b, 'P', 二.b.corps, 委); for (const c of 二.E) for (const q of c.squads) q.men *= 0.3;
   確('敵の勢いが尽きれば解いて追う', H.柵の守りを見る(二.b, 'P', 二.b.corps, 委) === null && 二.b.log.some((l) => /敵の勢いが尽きた/.test(l.text)));
 }
-{ /* 敵が受け手で柵を結ったとき（軍師の柵）も同じ */
-  const { b, E } = 布陣する(3, { nP: 2, nE: 2, 鉄P: 5, 鉄E: 30, attacker: 'P', x: 0.74 });
-  H.柵を整える(b); b.phase = 'fight'; 進める(b, 18); const 守 = b.柵の守り && b.柵の守り.E;
-  確('敵の受け手も、己の柵の後ろで待つ', b.柵.some((s) => s.side === 'E') && !!守 && !守.解いた && E.every((c) => 守.席[c.id] && 前後(守, c) < 4), 守 ? E.map((c) => Math.round(前後(守, c))).join('・') + '歩' : '守りなし');
-  function 前後(守, c) { return (c.x - 守.cx) * 守.ux + (c.y - 守.cy) * 守.uy; }
+{ /* 敵が受け手で柵を結ったとき（軍師の柵）には掛けない。敵の動きも、敵の柵の置き所も、前のまま */
+  const 盤 = () => 布陣する(3, { nP: 2, nE: 2, 鉄P: 5, 鉄E: 30, attacker: 'P', x: 0.74 }), 座 = (b) => b.柵.map((s) => [s.x0, s.y0, s.x1, s.y1].map(Math.round).join()).join('/');
+  const 前 = 盤(); H.受け手の柵を結う(前.b, 'E', { 選ぶ: false }); const 真ん前 = 座(前.b);
+  const { b } = 盤(); H.柵を整える(b); const 結 = 座(b); b.phase = 'fight'; 進める(b, 18);
+  確('敵の受け手には柵の守りを掛けない（柵は結ぶが、席は割らない）', b.柵.length > 0 && b.柵.every((s) => s.side === 'E') && !(b.柵の守り && b.柵の守り.E));
+  確('敵の柵は、敵の並びの真ん前に結ばれる', 結 === 真ん前 && 結.length > 0);
 }
 
 console.log(`\nエラー: ${咎.length ? 咎.join(' / ') : 'なし'}`);
