@@ -9,7 +9,11 @@
      二、矢倉     … 矢倉は己の曲輪の外の敵だけを射る（曲輪の内に入った敵には射かけない）
      三、控えの陰 … 門の順を待つ隊は竹束と仕寄りの陰に控え、浴びる矢玉は三割五分
      四、清洲城   … 采配に委ねて七千で千五百の清洲城を攻めれば、三日のうちに落ちる。寄せ手の損は
-                     半ばに届かない */
+                     半ばに届かない
+     五、攻め口のすべて … 遊ぶ側の申し出は「城攻めについてのAI(敵も自軍委任も)として、攻める側は武将数に問題が
+                     なければ各攻め口全部を攻めるようにしたいです。ダブるようならその時点でどこかの攻め口で待機する
+                     感じです」であった。隊の数が攻められる門の数に足りているあいだは、どの門にも必ず向かう隊がいる。
+                     余る隊はどこかの門の後ろに控える。足りなければ、別々の門に分かれる。手ずから率いる隊は動かさない */
 const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
@@ -18,7 +22,7 @@ const ROOT = path.join(__dirname, '..');
 const entry = path.join(ROOT, 'build', 'semeguchi-entry.js');
 fs.mkdirSync(path.join(ROOT, 'build'), { recursive: true });
 fs.writeFileSync(entry,
-  'export { buildCastleMap, layoutCastleField, setBattleMap, 寄せ手の陣, 付城を据える, SIEGE_CORPS_CAP, nearestOpenGate, inLayer } from "../src/battle/castleMap.js";\n'
+  'export { buildCastleMap, layoutCastleField, setBattleMap, 寄せ手の陣, 付城を据える, SIEGE_CORPS_CAP, nearestOpenGate, inLayer, 攻められる門ら, 本丸が開いたか, 空いた攻め口へ回す, 攻め口の先手 } from "../src/battle/castleMap.js";\n'
 + 'export { makeCorps, placeSquads, corpsMen, 寄せ手の隊数 } from "../src/battle/corps.js";\n'
 + 'export { createBattle, stepBattle, 夜を明かす, 寄せ手の夜の思案, 兵糧攻めに移る, 城攻めの日数, 攻め口を選ぶ, 控えの陰 } from "../src/battle/engine.js";\n'
 + 'export { FIELD, fieldScale, setFieldKind, setFieldSeed, 橋を落とす, MAX_CORPS } from "../src/battle/field.js";\n'
@@ -174,6 +178,65 @@ console.log('■ 四、清洲城（遊ぶ側の申し出の形）');
   確('七千で千五百の清洲城を攻めれば、三日のうちに落ちる', 結果.every((r) => r.落),
     結果.map((r) => r.落 ? `${r.日}日目に落城・寄せ手の損${Math.round(r.損 * 100)}％` : `保つ・寄せ手の損${Math.round(r.損 * 100)}％`).join('／'));
   確('寄せ手の損は半ばに届かない', 結果.every((r) => r.損 < 0.5), 結果.map((r) => `${Math.round(r.損 * 100)}％`).join('・'));
+}
+
+console.log('■ 五、攻め口のすべてを攻める');
+{
+  /* 采配どうしの城攻めを一戦、五秒ごとに見る。空き … 隊は足りているのに向かう隊のいない門がある刻み（門が破れて次を
+     選び直すあいだの一刻みは数えない）。重なり … 隊が足りないのに、空いた門を残して一つの門に二隊が向かう刻み */
+  const 攻めさせる = (城id, 側, 数, 兵, 守, 種0, 限 = 420) => {
+    種 = 0x777 + 種0 * 7919;
+    const s = A.initState('oda'), castle = s.castles.find((x) => x.id === 城id);
+    const defGens = s.generals.filter((x) => x.at === castle.id && x.faction === castle.faction && !x.captive);
+    const 縮 = 守 / (castle.local + defGens.reduce((a, x) => a + (x.retinue || 0), 0));
+    castle.local = Math.round(castle.local * 縮); castle.rost = null;
+    for (const g of defGens) { g.retinue = Math.round((g.retinue || 0) * 縮); g.rost = null; }
+    A.setFieldSeed('nagoya', castle.id); A.setFieldKind('街道');
+    const map = A.layoutCastleField(A.buildCastleMap(castle), { 広く: true, 城id: castle.id });
+    map.天守 = A.天守を見る(s, castle); A.setBattleMap(map); A.橋を落とす(); A.付城を据える(map, 0);
+    const 守側 = 側 === 'P' ? 'E' : 'P', per = Math.floor(兵 / 数);
+    const atk = [...Array(数).keys()].map((i) => {
+      const sp = A.寄せ手の陣(map, i, 数), c = A.makeCorps(側, 将(i), 400, Math.max(100, per - 400), 72, 70, sp.x, sp.y, sp.f, '#2F5D8C');
+      c.formation = '方陣'; A.placeSquads(c, true); c.auto = true; return c;
+    });
+    const def = A.城方の隊を立てる(s, castle, map, { defGens, 割り付け: null, side: 守側, color: '#B0483C' });
+    const b = 側 === 'P' ? A.createBattle(atk, def, 'P') : A.createBattle(def, atk, 'E');
+    b.mode = 'castle'; b.map = map; b.attacker = 側; b.委ねた = true; b.phase = 'fight'; b.sortie = false;
+    if (側 === 'E') for (const c of def) c.auto = true;
+    b.日の長さ = b.dusk = 99999; b.寄せの刻 = 0; b.日数 = 1; b.日 = 1; b.日の始め = 0;
+    const 生 = (c) => !c.dead && !c.destroyed && !c.routed && !c.withdraw;
+    const 見 = { 刻み: 0, 空き: 0, 続く: 0, 最長: 0, 余り無所属: 0, 重なり: 0, 多門: 0, 門ら: new Set(), 刻: 0, 結: null };
+    for (let 前 = -1; !b.result && b.phase === 'fight' && b.t < 限;) {
+      A.stepBattle(b, 0.05);
+      if (b.t - 前 < 5) continue; 前 = b.t;
+      if (b.t < 3 || A.本丸が開いたか(map)) continue;              // 本丸が開けば、みな本丸へ攻め入る
+      const 立 = atk.filter((c) => 生(c) && !c.detach), 門 = A.攻められる門ら(map);
+      if (!門.length || !立.length) continue;
+      見.刻み++; 見.多門 = Math.max(見.多門, 門.length);
+      const 向 = 門.map((g) => 立.filter((c) => c.gate === g).length); 門.forEach((g, i) => { if (向[i]) 見.門ら.add(g.key); });
+      const 空 = 向.filter((n) => !n).length;
+      if (立.length >= 門.length) {
+        if (空) { 見.続く++; if (見.続く > 1) 見.空き++; 見.最長 = Math.max(見.最長, 見.続く); } else 見.続く = 0;
+        if (立.some((c) => !c.gate)) 見.余り無所属++;
+      } else if (空 && 向.some((n) => n > 1)) 見.重なり++;
+    }
+    見.刻 = Math.round(b.t); 見.結 = b.result; return 見;
+  };
+  const 足りる = [['okazaki', 'E', 5, 7000, 1500, 1], ['okazaki', 'P', 5, 7000, 1500, 2], ['iwamura', 'E', 5, 7000, 1500, 1]].map((x) => [x, 攻めさせる(...x)]);
+  for (const [x, r] of 足りる) {
+    const 名 = `${x[0]}・${x[1] === 'E' ? '敵の寄せ手' : '委ねた自軍'}・${x[2]}隊`;
+    確(`${名}：隊が足りているあいだ、向かう隊のいない攻め口が無い`, r.刻み > 10 && r.多門 > 1 && r.空き === 0,
+      `見た刻み ${r.刻み}・門は多い時で${r.多門}・空き ${r.空き}・${r.刻}秒${r.結 ? '（決着）' : ''}`);
+    確(`${名}：余る隊も、どこかの攻め口に付いている`, r.余り無所属 <= 1, `付いていない刻み ${r.余り無所属}`);
+  }
+  const 少 = 攻めさせる('okazaki', 'E', 2, 3000, 900, 3, 200);
+  確('隊が足りなければ、別々の攻め口に分かれる', 少.刻み > 10 && 少.重なり === 0 && 少.門ら.size >= 2, `二隊・見た刻み ${少.刻み}・重なり ${少.重なり}・向かった門 ${[...少.門ら].join('・')}`);
+  /* 先手が崩れて空いた攻め口は、控えの隊が埋める。手ずから率いる隊は動かさない */
+  const m = 清洲の盤(), 門 = A.攻められる門ら(m);
+  const 隊 = [0, 1, 2].map((k) => { const sp = A.寄せ手の陣(m, k, 3); const c = A.makeCorps('P', 将(k), 400, 600, 75, 75, sp.x, sp.y, sp.f, '#2F5D8C'); c.gate = 門[0]; return c; });
+  const 先 = A.攻め口の先手(m, 隊), 回 = A.空いた攻め口へ回す(m, 隊, 先, () => true);
+  確('一つの門に固まった隊は、先手の一隊を残して空いた攻め口へ回る', 門.length > 1 && 回.length === Math.min(門.length - 1, 2) && !回.includes(先.get(門[0])), `門${門.length}・回る隊 ${回.length}`);
+  確('手ずから率いる隊は、回さない', A.空いた攻め口へ回す(m, 隊, 先, () => false).length === 0);
 }
 
 console.log('');

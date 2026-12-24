@@ -13,6 +13,10 @@
      七　軍師の柵 … 受け手の敵が兵二千以上・鉄砲一割五分以上なら、隊の前に虎口を空けて結う。
      九　金で結う … キャンペーンの柵の銭。結える長さは人手と蔵の金の短いほう。寄せ手の印でも結え、開戦で費えが決まる。
      八　控え … 書き出して読み戻しても耐久と破れが保たれる。
+     十　柵の場 … 遊ぶ人へ申し上げて承諾を得た直し「端を回られにくい所に柵を結ぶ」。隊の真ん前に引くより、柵の前から
+         後ろへ回り込む道のりが長くなる。一隊だけを選んで結うときは、その隊の真ん前のまま。
+     十一　柵の後ろで待つ … 同じく「委ねた隊が柵の後ろで待つ」。席に就いて横陣で守り、敵が近づくまで離れない。
+         柵の大半が破られるか、敵の勢いが尽きるか、敵が寄せて来なければ解く。手ずからの隊と筋書きの一戦には掛けない。
    値は仮。 */
 const path = require('path');
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
@@ -45,6 +49,7 @@ function 組む({ arms = { yari: 100 }, 兵 = 1200, 下 = 1700, 柵ら = [[580, 
   H.issueOrder(b, E, { order: '守備', tx: E.x, ty: E.y }, { 即: true });
   for (const [x0, x1] of 柵ら) H.柵を足す(b.柵, 'E', x0, 柵y, x1, 柵y);
   b.柵決め = true;                         // 軍師の柵は別に試す（七）
+  b.柵の守り = { E: { 解いた: true, 席: {} } };   // 柵の守り（結った側が柵の後ろへ寄って守る）は別に試す（十一）。ここでは柵の仕組みだけを見る
   return { b, P, E };
 }
 function 進める(b, 秒, 毎 = null) {
@@ -255,6 +260,121 @@ console.log('\n── 九　金で結う（キャンペーン）');
   b.柵[0].破れ = true;
   確('破れた柵のぶんも払う', H.柵の費え(b) === 代);
   確('据え直しても、費えの決まった印は残る', H.柵を置く(b.柵).every((s) => s.済));
+}
+
+/* 布陣した盤。P が受け手、E が寄せ手。鉄砲は P が三割 */
+function 布陣する(種, { nP = 5, nE = 5, mP = 1000, mE = 1200, 鉄P = 30, 鉄E = 5, attacker = 'E', x = 0.78 } = {}) {
+  乱数(100 + 種); H.setFieldSeed('m' + 種, 'k'); H.setFieldKind('街道'); H.setBattleMap(null); H.layoutField(nP * mP + nE * mE, nP + nE);
+  const w = H.FIELD.w, h = H.FIELD.h, 兵科 = (t) => ({ yari: 80 - t, teppo: t, yumi: 10, kiba: 10 });
+  const P = Array.from({ length: nP }, (_, i) => H.makeCorps('P', 将(i, '味' + i, 兵科(鉄P), mP), 0, mP, 78, 78, w * x, h * (0.5 + 0.12 * (i - (nP - 1) / 2)), Math.PI, '#2F5D8C'));
+  const E = Array.from({ length: nE }, (_, i) => H.makeCorps('E', 将(20 + i, '敵' + i, 兵科(鉄E), mE), 0, mE, 78, 78, w * (1 - x), h * (0.5 + 0.12 * (i - (nE - 1) / 2)), 0, '#B0483C'));
+  const b = H.createBattle(P, E, attacker); b.mode = 'field'; b.phase = 'deploy'; b.dusk = 99999;
+  for (const c of b.corps) { H.placeSquads(c, true); c.auto = true; }
+  return { b, P, E };
+}
+console.log('\n── 十　柵の場（端を回られにくい所）');
+{
+  /* 敵の並びの真ん中から、柵の裏（柵の芯から百六十歩うしろ）へ着くまでの道のりが、柵を引くことでどれだけ延びるか。盤のすべてを
+     四十八歩の升に割り、地の足の遅さを重みに（淵は渡れない、虎口も塞がっているとみなす）、柵の無いときと有るときとで測って
+     差をとる。柵の選び方（saku.js 場を選ぶ・route.js 回り道の延び）とは別に書いた測り方で確かめる */
+  const G = 48, 道のりを測る = (sx, sy, tx, ty, 線, 淵 = Infinity) => {
+    const W = Math.ceil(H.FIELD.w / G), Hh = Math.ceil(H.FIELD.h / G), 芯 = (k) => [(k % W + 0.5) * G, (Math.floor(k / W) + 0.5) * G], 番 = (x, y) => Math.floor(y / G) * W + Math.floor(x / G);
+    const 重 = new Float64Array(W * Hh); for (let k = 0; k < 重.length; k++) { const t = H.terrainAt(...芯(k)), T = H.TERRAIN[t]; 重[k] = !T ? Infinity : t === 'deep' || T.speed < 0.2 ? 淵 : 1 / T.speed; }
+    const 跨 = (ax, ay, bx, by) => { const [x0, y0, x1, y1] = 線, d = (x, y) => (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0), e = (x, y) => (bx - ax) * (y - ay) - (by - ay) * (x - ax); return d(ax, ay) * d(bx, by) < 0 && e(x0, y0) * e(x1, y1) < 0; };
+    const 値 = new Float64Array(重.length).fill(Infinity), S = 番(sx, sy); 値[S] = 0;
+    /* 桶に入れて小さい順に広げる（桶の幅は四十八歩。升の一歩はそれより短くならないので、桶の中の順は問わない） */
+    const 桶 = [[S]]; for (let n = 0; n < 桶.length; n++) for (const k of 桶[n] || []) { if (Math.floor(値[k] / G) < n) continue; const i = k % W, j = Math.floor(k / W), [x, y] = 芯(k);
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, z = j + dj; if ((!di && !dj) || a < 0 || z < 0 || a >= W || z >= Hh) continue; const q = z * W + a, w = (重[k] + 重[q]) / 2; if (!isFinite(w)) continue; const u = 値[k] + w * G * Math.hypot(di, dj);
+        if (u < 値[q] - 1e-9 && !(線 && 跨(x, y, ...芯(q)))) { 値[q] = u; const m = Math.floor(u / G); for (let c = 桶.length; c <= m; c++) 桶.push([]); 桶[m].push(q); } } }
+    return tx == null ? (x, y) => 値[番(x, y)] : 値[番(tx, ty)];
+  };
+  const 回り道 = (b, ex, ey) => {
+    const s = b.柵, 初 = s[0], 末 = s[s.length - 1], L = Math.hypot(末.x1 - 初.x0, 末.y1 - 初.y0); let nx = (末.y1 - 初.y0) / L, ny = -(末.x1 - 初.x0) / L; if (nx > 0) { nx = -nx; ny = -ny; }   // 敵は西（左）
+    const 線 = [初.x0, 初.y0, 末.x1, 末.y1], tx = (初.x0 + 末.x1) / 2 - nx * 160, ty = (初.y0 + 末.y1) / 2 - ny * 160; b.柵 = []; H.柵を置く(b.柵);
+    const 無 = 道のりを測る(ex, ey, tx, ty, null); return isFinite(無) ? Math.min(3000, 道のりを測る(ex, ey, tx, ty, 線) - 無) : 0;
+  };
+  const 前ら = [], 後ら = []; let 最 = 0, 遠 = 0;
+  for (let 種 = 40; 種 < 60; 種++) {
+    const { b } = 布陣する(種), ex = H.FIELD.w * 0.22, ey = H.FIELD.h * 0.5;
+    H.受け手の柵を結う(b, 'P', { 問わず: true, 選ぶ: false }); 前ら.push(回り道(b, ex, ey));
+    const t0 = performance.now(); H.受け手の柵を結う(b, 'P', { 問わず: true }); 最 = Math.max(最, performance.now() - t0);
+    if (H.結った長さ(b.柵, 'P') > H.結える長さ(b, 'P') + 1e-6) 遠++;
+    後ら.push(回り道(b, ex, ey));
+  }
+  const 平 = (a) => a.reduce((x, y) => x + y, 0) / a.length, 届 = (a) => a.filter((v) => v >= 250).length;
+  確('二十の野で、柵の裏へ回るのに敵が強いられる回り道は、隊の真ん前に引くより平均で八割は長い', 平(後ら) > 平(前ら) * 1.8, `真ん前 ${Math.round(平(前ら))}歩 → ${Math.round(平(後ら))}歩（足の遅さを重みにした歩）`);
+  確('二百五十歩以上の回り道になる野が、二十のうち半ばに届く', 届(後ら) >= 10, `真ん前 ${届(前ら)} → ${届(後ら)}　${後ら.map((v, i) => `${Math.round(前ら[i])}→${Math.round(v)}`).join('、')}`);
+  確('結える長さは超えない', 遠 === 0);
+  確('場を選ぶのは一度きりで、待たせない（四分の一秒より短い）', 最 < 250, `最も掛かって ${Math.round(最)}ミリ秒`);
+  /* 遠くへ引きすぎて、己の隊が席に着けないうちに敵が来ては用をなさない。隊ごとに、席までの道のりと、敵のいちばん早い隊が柵の前へ
+     出るまでの道のりを、地の足の遅さで割って比べる（淵は十倍。川の中に立てた隊は除く。ゲームの布陣は川を避ける） */
+  const 比ら = [];
+  for (let 種 = 40; 種 < 60; 種++) {
+    const { b, P, E } = 布陣する(種); H.受け手の柵を結う(b, 'P', { 問わず: true }); b.phase = 'fight';
+    const 守 = H.柵の守りを見る(b, 'P', b.corps, () => true); if (!守) { 比ら.push(Infinity); continue; }
+    const 図 = new Map(), 間 = (c, x, y) => { if (!図.has(c)) 図.set(c, 道のりを測る(c.x, c.y, null, null, null, 10)); return 図.get(c)(x, y); };
+    const 敵着 = Math.min(...E.flatMap((c) => b.柵.map((s) => 間(c, (s.x0 + s.x1) / 2 + 守.ux * 60, (s.y0 + s.y1) / 2 + 守.uy * 60))));
+    比ら.push(Math.max(...P.filter((c) => 守.席[c.id] && H.terrainAt(c.x, c.y) !== 'deep').map((c) => 間(c, 守.席[c.id].x, 守.席[c.id].y))) / 敵着);
+  }
+  確('どの隊も、敵が柵の前へ出るより先に席へ着ける所にだけ引く（二十の野）', 比ら.every((v) => v < 0.8), `席までの道のり÷敵の道のり　最大 ${Math.max(...比ら).toFixed(2)}、平均 ${平(比ら).toFixed(2)}`);
+  /* 一隊だけを選んで結うときは、その隊の真ん前 */
+  const { b, P } = 布陣する(40); H.柵の銭を持たせる(b, 5000); H.隊の前に結う(b, { 隊ら: [P[2]] });
+  const cy = b.柵.reduce((a, s) => a + (s.y0 + s.y1) / 2 * s.長, 0) / H.結った長さ(b.柵, 'P');
+  確('一隊だけを選んで結うときは、その隊の真ん前に引く', Math.abs(cy - P[2].y) < 40 && b.柵.every((s) => s.x0 < P[2].x && s.x0 > P[2].x - 260), `柵の芯と隊の横のずれ ${Math.round(cy - P[2].y)}歩`);
+}
+
+console.log('\n── 十一　柵の後ろで待つ');
+{
+  const 前後 = (守, c) => (c.x - 守.cx) * 守.ux + (c.y - 守.cy) * 守.uy, 席迄 = (守, c) => { const p = 守.席[c.id]; return p ? Math.hypot(p.x - c.x, p.y - c.y) : null; };
+  const { b, P, E } = 布陣する(3, { nP: 2, nE: 2, x: 0.74 });
+  H.柵の銭を持たせる(b, 5000); H.隊の前に結う(b); b.phase = 'fight';
+  let 就 = null, 離れ = 0, 横陣 = true, 解 = null, 越 = 0;
+  for (let k = 0; k * 刻み < 400 && !b.result; k++) {
+    H.stepBattle(b, 刻み); const 守 = b.柵の守り && b.柵の守り.P; if (!守) continue;
+    if (守.解いた) { if (解 == null) 解 = b.t; continue; }
+    if (就 == null) { if (P.every((c) => 席迄(守, c) != null && 席迄(守, c) < 17 && c.order === '守備')) 就 = b.t; continue; }
+    for (const c of P) {
+      const p = 守.席[c.id]; if (!p || c.routed) continue;
+      const 敵近 = E.some((o) => !o.dead && !o.routed && Math.hypot(o.x - p.x, o.y - p.y) < H.守りの縄 + 60);
+      if (!敵近 && 席迄(守, c) > 50 && !c.squads.some((q) => q.engaged)) 離れ++;
+      if (!敵近 && c.formation !== '横陣') 横陣 = false;
+      if (!敵近 && 前後(守, c) > 4) 越++;
+    }
+  }
+  確('委ねた二隊は、柵の後ろの席に就いて守備に入る（三十秒の内）', 就 != null && 就 < 30, `${就 == null ? '―' : 丸(就)}秒`);
+  確('敵が近づくまで席を離れず、柵を越えて出ない', 就 != null && 離れ === 0 && 越 === 0, `離れた刻み ${離れ}、越えた刻み ${越}`);
+  確('柵の後ろでは横陣で並ぶ', 横陣);
+  確('決着まで進む（柵の後ろで固まったままにならない）', !!b.result, `${b.result} ${丸(b.t)}秒`);
+}
+{ /* 敵が寄せて来なければ、柵を出る */
+  const { b, P, E } = 布陣する(3, { nP: 2, nE: 2, x: 0.74 });
+  H.柵の銭を持たせる(b, 5000); H.隊の前に結う(b); b.phase = 'fight';
+  const 居座る = () => { for (const c of E) { c.order = '守備'; c.tx = c.x; c.ty = c.y; c.wp = null; } };     // 敵は初めの所から動かない
+  let 解 = null; for (let k = 0; k * 刻み < 150 && 解 == null; k++) { 居座る(); H.stepBattle(b, 刻み); if (b.柵の守り && b.柵の守り.P && b.柵の守り.P.解いた) 解 = b.t; }
+  確('敵が寄せて来なければ、一分ほどで柵を出て戦う', 解 != null && 解 > 45 && 解 < 110 && b.log.some((l) => /敵は寄せて来ない/.test(l.text)), `${解 == null ? '―' : 丸(解)}秒`);
+  const 席 = P.map((c) => [c.x, c.y]); for (let k = 0; k * 刻み < 20; k++) { 居座る(); H.stepBattle(b, 刻み); }
+  const 出 = P.map((c, i) => Math.hypot(c.x - 席[i][0], c.y - 席[i][1]));
+  確('柵を出た隊は席を離れ、柵の無いときの采配に戻る（近くの丘を取るなど）', 出.every((d) => d > 60), 出.map((d) => `${Math.round(d)}歩`).join('、'));
+}
+{ /* 解く条件と、掛けない相手 */
+  const { b, P, E } = 布陣する(3, { nP: 3, nE: 2, x: 0.74 });
+  H.柵の銭を持たせる(b, 5000); H.隊の前に結う(b); b.phase = 'fight'; P[1].auto = false; const 委 = (c) => c.side !== 'P' || c.auto;
+  const 守 = H.柵の守りを見る(b, 'P', b.corps, 委);
+  確('手ずから率いる隊には席を割らない。委ねた隊には割る', !!守 && !守.席[P[1].id] && !!守.席[P[0].id] && !!守.席[P[2].id]);
+  確('席は柵の後ろにある', !!守 && Object.values(守.席).every((p) => (p.x - 守.cx) * 守.ux + (p.y - 守.cy) * 守.uy < -8), 守 ? Object.values(守.席).map((p) => Math.round((p.x - 守.cx) * 守.ux + (p.y - 守.cy) * 守.uy)).join('・') + '歩' : '');
+  確('柵を結っていない側には掛からない', H.柵の守りを見る(b, 'E', b.corps, 委) === null);
+  b.筋書き = { id: 'x' }; 確('筋書きの一戦には掛けない', H.柵の守りを見る(b, 'P', b.corps, 委) === null); b.筋書き = null;
+  let 残 = H.結った長さ(b.柵, 'P'); for (const s of b.柵) { if (残 < 守.長0 * 0.35) break; s.破れ = true; 残 -= s.長; }
+  確('柵の大半が破られれば解く。解いたあとは戻さない', H.柵の守りを見る(b, 'P', b.corps, 委) === null && b.柵の守り.P.解いた && b.log.some((l) => /柵の大半が破られ/.test(l.text)) && H.柵の守りを見る(b, 'P', b.corps, 委) === null);
+  const 二 = 布陣する(3, { nP: 2, nE: 2, x: 0.74 }); H.柵の銭を持たせる(二.b, 5000); H.隊の前に結う(二.b); 二.b.phase = 'fight';
+  H.柵の守りを見る(二.b, 'P', 二.b.corps, 委); for (const c of 二.E) for (const q of c.squads) q.men *= 0.3;
+  確('敵の勢いが尽きれば解いて追う', H.柵の守りを見る(二.b, 'P', 二.b.corps, 委) === null && 二.b.log.some((l) => /敵の勢いが尽きた/.test(l.text)));
+}
+{ /* 敵が受け手で柵を結ったとき（軍師の柵）も同じ */
+  const { b, E } = 布陣する(3, { nP: 2, nE: 2, 鉄P: 5, 鉄E: 30, attacker: 'P', x: 0.74 });
+  H.柵を整える(b); b.phase = 'fight'; 進める(b, 18); const 守 = b.柵の守り && b.柵の守り.E;
+  確('敵の受け手も、己の柵の後ろで待つ', b.柵.some((s) => s.side === 'E') && !!守 && !守.解いた && E.every((c) => 守.席[c.id] && 前後(守, c) < 4), 守 ? E.map((c) => Math.round(前後(守, c))).join('・') + '歩' : '守りなし');
+  function 前後(守, c) { return (c.x - 守.cx) * 守.ux + (c.y - 守.cy) * 守.uy; }
 }
 
 console.log(`\nエラー: ${咎.length ? 咎.join(' / ') : 'なし'}`);

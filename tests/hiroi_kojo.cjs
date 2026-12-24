@@ -14,7 +14,11 @@
      五、戦       … 寄せ手は川を渡り（淵に浸からず）、日暮れのうちに門へ取り付き、門を破る
      六、数日がかり … 日が暮れれば夜の段に移り、夜を明かせば翌朝また攻める（三日まで）。
                       夜のうちに士気が戻り、城方は門を繕い、寄せ手は矢の届かぬ所へ退き、
-                      兵糧を一日ぶん食う。采配の寄せ手は、弱れば陣を払う */
+                      兵糧を一日ぶん食う。采配の寄せ手は、弱れば陣を払う
+     七、門ごとの道 … 遊ぶ側の申し出は「唐突に道が切れたり、集落と不自然に道が繋がっていたりするので、
+                      修正してください」であった。どの城でも、外の門の一つひとつから道が出て、街道か盤の端まで
+                      切れずに続く。川・堀・出城・集落を突っ切らず、急に折れず、ほかの門の道と重ならない。
+                      堀の四隅は切れていない */
 const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
@@ -27,7 +31,8 @@ fs.writeFileSync(entry,
 + 'export { makeCorps, placeSquads, corpsMen } from "../src/battle/corps.js";\n'
 + 'export { battleAI } from "../src/battle/ai.js";\n'
 + 'export { createBattle, stepBattle, 夜を明かす, 陣を払う, 寄せ手の夜の思案, 今の刻, 兵糧の日, 城攻めの日数, 通しの損 } from "../src/battle/engine.js";\n'
-+ 'export { FIELD, ROAD, ROADS, RIVER, FORESTS, WOODS, HILLS, MOUNTAINS, MARSH, VILLAGES, terrainAt, fieldScale, setFieldKind, hasRiver, riverShift } from "../src/battle/field.js";\n'
++ 'export { FIELD, ROAD, ROADS, RIVER, FORESTS, WOODS, HILLS, MOUNTAINS, MARSH, VILLAGES, terrainAt, fieldScale, setFieldKind, hasRiver, riverShift, 節までの隔たり } from "../src/battle/field.js";\n'
++ 'export { CASTLES } from "../src/data/castles.js";\n'
 + 'export { 持ち場を並べる } from "../src/battle/defense.js";\n');
 const out = path.join(ROOT, 'build', 'hiroi-kojo.cjs');
 esbuild.buildSync({ entryPoints: [entry], bundle: true, format: 'cjs', outfile: out,
@@ -101,6 +106,63 @@ function 組む(id, name, def, s) {
   確('川は城山より南を流れる', 川南 === 川数, `川のある${川数}の盤のうち${川南}`);
   確('街道は城山を避けて通る', 道避け === n, `${道避け}／${n}`);
   確('大手の麓から枝道が出る', 枝道 === n, `${枝道}／${n}`);
+}
+
+/* ------------------------------------------ 七、門ごとの道（全城） */
+{
+  const 種を引く = (id) => { let v = 7; for (const ch of id) v = (Math.imul(v, 31) + ch.charCodeAt(0)) >>> 0; return v; };
+  const 咎ら = { 道なし: [], 離れ: [], 端切れ: [], 川越え: [], 堀: [], 出城: [], 村: [], 急: [], 重なり: [], 隅切れ: [] };
+  let 門数 = 0, 道数 = 0, 隅数 = 0;
+  for (const C of A.CASTLES) {
+    A.setFieldKind('街道');
+    const m = A.layoutCastleField(A.buildCastleMap({ ...C, local: 1200, localTrain: 70, najimi: 70, rost: null }), { 広く: true, 城id: C.id, 種: 種を引く(C.id) });
+    A.setBattleMap(m);
+    const 咎める = (k) => { if (咎ら[k][咎ら[k].length - 1] !== C.id) 咎ら[k].push(C.id); };
+    const 道ら = A.ROADS.filter((r) => r.門), 出 = m.出城, W = A.FIELD.w, H = A.FIELD.h;
+    門数 += m.layers[0].gates.length; 道数 += 道ら.length;
+    if (道ら.length !== m.layers[0].gates.length) 咎める('道なし');
+    for (const r of 道ら) {
+      const n = r.節, 末 = n[n.length - 1];
+      // 始めは城の域の縁（堀の外の際）、終わりは盤の外か街道の上
+      const 始 = n[0], 縁 = Math.max(Math.abs(始.x - m.cx) - m.堀外.hw, Math.abs(始.y - m.cy) - m.堀外.hh);
+      if (Math.abs(Math.hypot(始.x - m.域.x, 始.y - m.域.y) - m.域.r) > 40 && 縁 > 40) 咎める('離れ');
+      const 外 = 末.x < 0 || 末.y < 0 || 末.x > W || 末.y > H;
+      if (!外 && A.節までの隔たり(A.ROAD.節, 末.x, 末.y) > A.ROAD.幅 / 2) 咎める('端切れ');
+      let 前 = null;
+      for (let i = 0; i + 1 < n.length; i++) {
+        const a = n[i], z = n[i + 1], L = Math.hypot(z.x - a.x, z.y - a.y), 向 = Math.atan2(z.y - a.y, z.x - a.x);
+        if (前 != null) { let d = Math.abs(向 - 前); if (d > Math.PI) d = 2 * Math.PI - d; if (d > 0.42) 咎める('急'); }
+        前 = 向;
+        for (let t = 0; t < L; t += 16) {
+          const x = a.x + (z.x - a.x) * t / L, y = a.y + (z.y - a.y) * t / L, 半 = r.幅 / 2;
+          if (A.hasRiver()) { const sh = A.riverShift(x); if (y > A.RIVER.top + sh - 半 && y < A.RIVER.bot + sh + 半) 咎める('川越え'); }
+          if (i > 0 && Math.abs(x - m.cx) < m.堀外.hw + 半 && Math.abs(y - m.cy) < m.堀外.hh + 半) 咎める('堀');
+          if (出 && Math.abs(x - m.cx - 出.ox) < 出.hw + m.t + 出.堀 + 半 && Math.abs(y - m.cy - 出.oy) < 出.hh + m.t + 出.堀 + 半) 咎める('出城');
+          for (const v of A.VILLAGES) if (Math.hypot(v.x - x, v.y - y) < v.r) 咎める('村');
+          if (i > 1) for (const q of 道ら) if (q !== r && A.節までの隔たり(q.節, x, y) < q.幅 / 2 + 半) 咎める('重なり');
+        }
+      }
+    }
+    /* 堀の四隅。堀の帯の真ん中を回る矩形の隅から、辺の側へ少しずつ寄せて見る。ひと所でも野の地（平地・道など）なら切れている */
+    if (m.moat && m.moat.band > 0) {
+      隅数++;
+      const hw = m.堀外.hw - m.moat.band / 2, hh = m.堀外.hh - m.moat.band / 2;
+      const 堀の地 = (x, y) => { const t = A.terrainAt(x, y); return !['plain', 'road', 'forest', 'wood', 'hill', 'mountain', 'marsh', 'village'].includes(t); };
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const [dx, dy] of [[0, 0], [30, 0], [60, 0], [0, 30], [0, 60]]) {
+        const x = m.cx + sx * (hw - dx), y = m.cy + sy * (hh - dy);
+        if (!堀の地(x, y)) 咎める('隅切れ');
+      }
+    }
+  }
+  const 言 = (k) => (咎ら[k].length ? `${咎ら[k].length}城（${咎ら[k].slice(0, 6).join('・')}）` : '');
+  確('どの城でも、外の門の一つひとつから道が出る', !咎ら.道なし.length && 門数 === 道数, `${A.CASTLES.length}城・門${門数}・道${道数}　${言('道なし')}`);
+  確('道は門の前の堀の際から始まる', !咎ら.離れ.length, 言('離れ'));
+  確('道は切れずに、街道か盤の端まで続く', !咎ら.端切れ.length, 言('端切れ'));
+  確('門の道は、川を渡らず、堀と出城を突っ切らない', !咎ら.川越え.length && !咎ら.堀.length && !咎ら.出城.length, [言('川越え'), 言('堀'), 言('出城')].join(''));
+  確('門の道は、集落を突っ切らない', !咎ら.村.length, 言('村'));
+  確('門の道は、急に折れない', !咎ら.急.length, 言('急'));
+  確('門の道どうしは重ならない', !咎ら.重なり.length, 言('重なり'));
+  確('堀の四隅は切れていない', !咎ら.隅切れ.length, `${隅数}城　${言('隅切れ')}`);
 }
 
 /* ------------------------------------------ 二、地の判定 と 三、足の尺 */

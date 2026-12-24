@@ -320,6 +320,57 @@ function 淵をかすめぬよう繕う(道, 番ら, 列, w, x0, y0, x1, y1) {
   return 出;
 }
 
+/* 道のりの図。ある所（x0, y0）から野のどの升へも、道さがしと同じ勘定（通りにくさ）でどれだけ掛かるかを一度に出す。
+   柵の場を選ぶ（saku.js 場を選ぶ）のに使う。返すのは { w, h, 升, 値, 重 }。値も重も「平地の歩」に直してある */
+export function 道のりの図(x0, y0) {
+  const { w, h, 地 } = 網を張る(), N = w * h;
+  const 重 = new Float32Array(N), 値 = new Float32Array(N).fill(Infinity), 済 = new Uint8Array(N);
+  for (let k = 0; k < N; k++) 重[k] = 費(地[k], 通りにくさ);
+  const S = Math.max(0, Math.min(h - 1, Math.floor(y0 / 升))) * w + Math.max(0, Math.min(w - 1, Math.floor(x0 / 升)));
+  const 開 = ヒープ(); 値[S] = 0; 開.push(S, 0);
+  while (開.len()) {
+    const cur = 開.pop(); if (済[cur]) continue; 済[cur] = 1;
+    const ci = cur % w, cj = (cur / w) | 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ni = ci + di, nj = cj + dj; if ((!di && !dj) || ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
+      const nk = nj * w + ni; if (済[nk]) continue;
+      const v = 値[cur] + (重[cur] + 重[nk]) / 2 * 升 * (di && dj ? Math.SQRT2 : 1);
+      if (v < 値[nk]) { 値[nk] = v; 開.push(nk, v); }
+    }
+  }
+  return { w, h, 升, 値, 重 };
+}
+/* 柵を引いたとき、敵（図ら：敵の点それぞれからの 道のりの図）が柵の裏（柵の芯から 奥 歩うしろ）へ回って出る道のりは、柵の無い
+   ときよりどれだけ延びるか。裏から逆に辿り、柵の線の延長を柵の外で越えた升で、敵からの図と継ぐ（柵の前の側はもう辿らない）。
+     線 … { mx, my, ux, uy, 半 }（芯・敵へ向かう向き・柵の幅の半分）。底 … 敵の点ごとの、線の前の升の図の値のいちばん小さいもの
+     限 … これより長い延びは、みな同じとみる（歩）
+   返すのは敵の点ごとの延び（歩）。裏が川の中などで立てなければ null */
+export function 回り道の延び(図ら, 線, 底, { 奥 = 90, 限 = 1200 } = {}) {
+  const { w, h, 重 } = 図ら[0], { mx, my, ux, uy, 半 } = 線;
+  const tx = mx - ux * 奥, ty = my - uy * 奥; if (tx < 10 || ty < 10 || tx > FIELD.w - 10 || ty > FIELD.h - 10) return null;
+  const T = Math.floor(ty / 升) * w + Math.floor(tx / 升); if (重[T] > 3.5) return null;
+  // 作業の帳は図に持たせて使い回し、触れた升だけを戻す（候補ごとに盤のすべてを作り直さない）
+  const 帳 = 図ら[0].帳 || (図ら[0].帳 = { 値: new Float32Array(w * h).fill(Infinity), 済: new Uint8Array(w * h), 触: [] }), { 値, 済, 触 } = 帳;
+  for (const k of 触) { 値[k] = Infinity; 済[k] = 0; } 触.length = 0;
+  const 素 = 図ら.map((z) => z.値[T]), 良 = 素.map((v) => v + 限), 開 = ヒープ(); 値[T] = 0; 触.push(T); 開.push(T, 0);
+  const 前後 = (i, j) => ((i + 0.5) * 升 - mx) * ux + ((j + 0.5) * 升 - my) * uy, 横 = (i, j) => ((j + 0.5) * 升 - my) * ux - ((i + 0.5) * 升 - mx) * uy;
+  while (開.len()) {
+    const cur = 開.pop(); if (済[cur]) continue; 済[cur] = 1;
+    const r = 値[cur]; if (良.every((v, k) => r + 底[k] >= v)) break;
+    const ci = cur % w, cj = (cur / w) | 0, f0 = 前後(ci, cj), s0 = 横(ci, cj);
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ni = ci + di, nj = cj + dj; if ((!di && !dj) || ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
+      const nk = nj * w + ni, v = r + (重[cur] + 重[nk]) / 2 * 升 * (di && dj ? Math.SQRT2 : 1), f1 = 前後(ni, nj);
+      if (f1 > 0) {
+        const s1 = 横(ni, nj), t = f0 >= 0 ? 0 : -f0 / (f1 - f0);
+        if (Math.abs(s0 + (s1 - s0) * t) < 半 + 升 / 2) continue;                   // 柵に塞がれている
+        for (let k = 0; k < 図ら.length; k++) { const u = v + 図ら[k].値[nk]; if (u < 良[k]) 良[k] = u; }
+      } else if (!済[nk] && v < 値[nk]) { if (値[nk] === Infinity) 触.push(nk); 値[nk] = v; 開.push(nk, v); }
+    }
+  }
+  return 良.map((v, k) => Math.max(0, v - 素[k]));
+}
+
 /* この道は、真っすぐ行くのと比べてどれほど高くつくか。
    回り道が法外なら、道さがしを捨てて真っすぐ行かせる目安に使う。 */
 export function 道のり(道, x0, y0) {

@@ -1,5 +1,5 @@
 import { battleAI } from "./ai.js";
-import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか } from "./castleMap.js";
+import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す } from "./castleMap.js";
 import { ROW, SP, corpsMax, corpsMen, notify, placeSquads, 前列を入れ替える, 支えの向き数, 支えの幅, 空 } from "./corps.js";
 import { 組の鍵 } from "../core/roster.js";
 import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 地の高さ, 仮橋を架ける, 率いの刻比 } from "./field.js";
@@ -705,18 +705,21 @@ function 門の傷みを控える(b) {
    出しておく（試験 semeguchi はここから取る） */
 export { 攻め口を選ぶ } from "./castleMap.js";
 /* いまの攻め口を保つか。破れておらず、なお攻められる門で、いま攻められる輪の門なら保つ。
-   外の輪のどこかが破れて内の輪へ進めるようになったら、いまその門に取り付いて破っている隊
-   だけがそのまま破りにかかり（破れば内の輪への口がもう一つ開く）、列に控えている隊も道中の隊も、
-   内の輪の門から選び直す（castleMap.js 攻め口を割り振る）。外の門の列に控えたままでは、破れた口から
-   内へ攻め入る手が細り、内の輪の門に寄せる隊が減って城が落ちにくくなった（稲葉山で測った）。
-   もとはどの隊も門が破れるまで向かい続け、采配（ai.js）だけがいちばん近い内の門へ引いて
-   いたので、二つの的のあいだで揺れた。
+   外の輪のどこかが破れて内の輪へ進めるようになったら、外に残る門の先手（取り付いて破っている隊か、
+   向かっている隊のうちいちばん近い一隊。castleMap.js 攻め口の先手）はそのまま攻め切り、列に控えている
+   隊と二番手から後ろの隊は、内の輪の門から選び直す（castleMap.js 攻め口を割り振る）。みな外の門の列に
+   控えたままでは、破れた口から内へ攻め入る手が細り、内の輪の門に寄せる隊が減って城が落ちにくくなった
+   （稲葉山で測った）。
+   もとは取り付いた隊だけを残し、道中の隊はみな内へ引いていた。裏の搦手門へ回る隊は着く前に表の門が
+   破れて引き返し、搦手門は落城まで誰も攻めなかった。遊ぶ側の申し出は「武将数に問題がなければ各攻め口
+   全部を攻めるようにしたいです」であった。隊の数が攻められる門の数に足りなければ（足りる が偽）、
+   これまでどおり道中の先手も内の輪へ向かう。
    遊ぶ側が手ずから「門を破る」を命じた隊（委任していない隊）は、その門が破れるまで向かい続ける */
-function 攻め口を保つ(c, cur, 内) {
+function 攻め口を保つ(c, cur, 内, 先, 足りる) {
   if (!cur || cur.broken || cur.出城 || !gateReachable(MAP, cur)) return false;
   if (cur.layer >= 内) return true;
   if (c.side === "P" && !c.auto) return true;
-  return cur.slot === c.id;
+  return cur.slot === c.id || (足りる && 先.get(cur) === c && 攻め口にできるか(MAP, c, cur, 内));
 }
 /* この日の寄せ手と城方の兵を控える（朝、寄せ始める刻に） */
 function 日の構えを控える(b) {
@@ -2869,6 +2872,11 @@ export function stepBattle(b, dt) {
     const 本丸 = MAP.layers[MAP.layers.length - 1];
     const 開 = 本丸が開いたか(MAP);
     const 内の輪 = 攻める輪(MAP);
+    /* 攻め口の先手と、隊の数が攻められる門の数に足りるか（castleMap.js 攻め口の先手）。先手を失った門があれば、
+       余っている隊を一つずつ回す（空いた攻め口へ回す） */
+    const 先手 = 攻め口の先手(MAP, atkC);
+    const 足りる = atkC.filter((c) => !c.routed && !c.withdraw && !c.detach && !c.出城攻め).length >= 攻められる門ら(MAP).length;
+    const 回す = new Set(足りる && !開 ? 空いた攻め口へ回す(MAP, atkC, 先手, (c) => !(c.side === "P" && !c.auto) && !c.detach) : []);
     const 選び直す = [];                 // 門を選び直す隊（下でまとめて割り振る：castleMap.js 攻め口を割り振る）
     for (const c of atkC) {
       if (c.side === "P" && !c.auto && !c.siegeAuto) continue;
@@ -2902,7 +2910,7 @@ export function stepBattle(b, dt) {
         c.本丸攻め = true; c.本丸刻 = b.t + 5;      // 道が尽きて入れずにいれば、五秒ごとに引き直す
         continue;
       }
-      if (攻め口を保つ(c, c.gate, 内の輪)) continue;
+      if (!回す.has(c) && 攻め口を保つ(c, c.gate, 内の輪, 先手, 足りる)) continue;
       選び直す.push(c);
     }
     /* 選び直す隊は、まとめて割り振る。一隊ずつ選ばせると、並びの先の隊から近い門を取っていき、

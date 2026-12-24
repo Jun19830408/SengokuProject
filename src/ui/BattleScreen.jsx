@@ -1540,6 +1540,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
                   else { setFaceMode(false); pickCorps(null); }
                 }}>{柵結い ? (b.柵結い始点 ? "終わりの点を押す" : "始めの点を押す") : "柵を結う"}</button>
                 <button className="btn sm" disabled={!我が柵.length} onClick={() => { 柵の線を外す(b.柵, 我が柵[我が柵.length - 1].線); force((n) => (n + 1) % 1000); }}>外す</button>
+                {我が柵.length > 0 && ctx.mode !== "castle" && <span style={{ fontSize: 10.5, color: U.dim }}>委ねた隊は柵の後ろに並んで待ち受けます。</span>}
               </div>
             );
           })()}

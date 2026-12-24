@@ -2221,7 +2221,10 @@ function 盤の外を塗る(ctx, 地) {
       if (!z) continue;
       const dx = a[0] - z[0], dy = a[1] - z[1], d = Math.hypot(dx, dy);
       ctx.strokeStyle = 筆色; ctx.lineWidth = 幅; ctx.lineCap = "butt";
-      ctx.beginPath(); ctx.moveTo(a[0] - dx / d * 2, a[1] - dy / d * 2); ctx.lineTo(a[0] + dx / d * L, a[1] + dy / d * L); ctx.stroke();
+      /* 描き始めは盤の内。端の節は盤の外へ十歩余り出ていることがあり、節から描き始めると、盤の縁と節のあいだで
+         道が抜けて見えた（内へ入ったぶんは、上に貼る盤の地に隠れる） */
+      const 出 = Math.max(0, -a[0], -a[1], a[0] - w, a[1] - h), 戻 = Math.min(d, 出 * 3 + 40);
+      ctx.beginPath(); ctx.moveTo(a[0] - dx / d * 戻, a[1] - dy / d * 戻); ctx.lineTo(a[0] + dx / d * L, a[1] + dy / d * L); ctx.stroke();
     }
   };
   const 点ら = (r) => (r.節 || []).map((p) => [p.x != null ? p.x : p[0], p.y != null ? p.y : p[1]]);

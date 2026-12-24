@@ -13,6 +13,7 @@
    兵は家をよけて通る（家をよける）。これも絵の上だけで、盤の組は動かさない。
    ========================================================================== */
 import { VILLAGES, MARSH, ROADS, 水際まで, 節までの隔たり } from "./field.js";
+import { MAP } from "./castleMap.js";
 import { 棟, 瓦, 板葺 } from "./tachimono.js";
 import { 画の横, 画の縦, 斜め, 見える範囲, 視の筆へ, 縦の縮み } from "./naname.js";
 
@@ -129,6 +130,67 @@ function 寺を立てる(v, 並) {
   { const [x, y] = 前(14); const [sx, sy] = 脇(30); 立(x + sx, y + sy, 9, 9, "鐘楼"); }
   { const [x, y] = 前(-6); const [sx, sy] = 脇(-34); 立(x + sx, y + sy, 16, 12, "庫裏"); }
 }
+/* 城下の家並み（城攻めの広い盤。絵だけで、盤の理の村ではない）。
+
+   もとは城の区の画に、円い村（垣で囲み、でたらめな向きの細い道を通したもの）を一つ描いていた。大手道とは
+   向きも継ぎ目も合わず、遊ぶ側の申し出は「下部のように集落と不自然に道が繋がっていたりするので、修正して
+   ください」であった。大手道（field.js 城の門の道を通す）の両側に、道に沿って家を並べる。道の上・堀と出城の際・
+   ほかの家の上には建てない。野の村と同じ大きさの家を、斜めの眺めでは立てて描く */
+const 無い家 = [];
+let 城下 = 無い家, 城下の元 = null, 城下の道 = null;
+export function 城下の家々(m = MAP) {
+  if (!m || !m.広い || !m.堀外) return 無い家;
+  const 道 = ROADS.find((r) => r.門 && r.名 === "大手道");
+  if (!道) return 無い家;
+  if (城下の元 === m && 城下の道 === 道) return 城下;
+  城下の元 = m; 城下の道 = 道; 城下 = [];
+  const R = 種乱(Math.round(m.cx * 3 + m.cy * 7)), 節 = 道.節, 半 = 道.幅 / 2, 出 = m.出城;
+  const 所 = (s) => {                                     // 道の端から s 歩の所と、道の向き
+    for (let i = 0; i + 1 < 節.length; i++) {
+      const a = 節[i], b = 節[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y);
+      if (s <= L) return { x: a.x + (b.x - a.x) * s / L, y: a.y + (b.y - a.y) * s / L, ux: (b.x - a.x) / L, uy: (b.y - a.y) / L };
+      s -= L;
+    }
+    return null;
+  };
+  const 塞がる = (x, y, hw, hh) => {
+    const 際 = (cx, cy, w, h) => Math.abs(x - cx) < w + hw + 16 && Math.abs(y - cy) < h + hh + 16;
+    if (際(m.cx, m.cy, m.堀外.hw, m.堀外.hh)) return true;
+    if (出 && 際(m.cx + 出.ox, m.cy + 出.oy, 出.hw + m.t + 出.堀, 出.hh + m.t + 出.堀)) return true;
+    if (ROADS.some((r) => r.幅 > 0 && 節までの隔たり(r.節, x, y) < r.幅 / 2 + Math.hypot(hw, hh) * 0.8 + 2)) return true;
+    if (水際まで(x, y, 40) < Math.hypot(hw, hh) + 5) return true;
+    return 城下.some((o) => Math.abs(o.x - x) < o.hw + hw + 5 && Math.abs(o.y - y) < o.hh + hh + 5);
+  };
+  const 始 = m.moat.band + 6 + 34, 終 = 始 + Math.min(330, Math.max(210, m.域.r * 0.24));
+  for (let 列 = 0; 列 < 3; 列++) for (const 側 of [-1, 1]) {
+    let s = 始 + (列 % 2) * 15 + R() * 8;
+    while (s < 終) {
+      const p = 所(s);
+      if (!p) break;
+      const 縦道 = Math.abs(p.uy) > Math.abs(p.ux);          // 道が南北に近い所では、棟を南北に通し、間を広く取る（家々を据える と同じ）
+      s += (縦道 ? 38 : 30) + R() * 8;
+      if (R() < [0.06, 0.26, 0.5][列]) continue;             // 奥の列ほどまばらに
+      const 種 = R() < 0.18 ? "蔵" : R() < 0.2 ? "納屋" : "家";
+      const 長 = 種 === "蔵" ? 10 + R() * 3 : 種 === "納屋" ? 13 + R() * 4 : 15 + R() * 6;
+      const 幅 = 種 === "蔵" ? 8 + R() * 2 : 10 + R() * 3;
+      const hw = (縦道 ? 幅 : 長) / 2, hh = (縦道 ? 長 : 幅) / 2;
+      const 奥 = 側 * (半 + 7 + 幅 / 2 + 列 * 25 + R() * 4);
+      const x = p.x - p.uy * 奥, y = p.y + p.ux * 奥;
+      if (!塞がる(x, y, hw, hh)) 城下.push({ x, y, hw, hh, 種 });
+    }
+  }
+  return 城下;
+}
+/* 立てて描く家のすべて（野の村と、城下） */
+let 立つ家 = null, 立つ家の野 = null, 立つ家の城 = null;
+export function 立つ家々() {
+  const 野 = 家々を据える(), 城 = 城下の家々();
+  if (!城.length) return 野;
+  if (立つ家 && 立つ家の野 === 野 && 立つ家の城 === 城) return 立つ家;
+  立つ家の野 = 野; 立つ家の城 = 城; 立つ家 = [...野, ...城];
+  return 立つ家;
+}
+
 /* 家をよける（絵だけ。盤の組の居場所は動かさない）。
    遊ぶ側の申し出は「集落を抜けるとき、兵が家を突き抜けるのは変。せめて各家を
    避けるように進まないと」であった。集落の足の遅さ（field.js village 〇.七八）は
@@ -138,7 +200,7 @@ function 寺を立てる(v, 並) {
 const 桝 = 40;
 let 家の桝 = null, 家の桝の元 = null;
 function 桝を据える() {
-  const 家 = 家々を据える();
+  const 家 = 立つ家々();
   if (家の桝 && 家の桝の元 === 家) return 家の桝;
   家の桝の元 = 家; 家の桝 = new Map();
   for (const h of 家) {
@@ -154,7 +216,7 @@ function 桝を据える() {
 }
 // 家の中なら壁の外の所 [x, y] を、外なら null を返す。余 は壁からあける隙（歩）
 export function 家をよける(x, y, 余 = 0.9) {
-  if (!VILLAGES.length || !里を立てるか()) return null;
+  if (!立つ家々().length || !里を立てるか()) return null;
   const 桝ら = 桝を据える();
   const 中 = 桝ら.get(Math.floor(x / 桝) * 100003 + Math.floor(y / 桝));
   if (!中) return null;
@@ -167,7 +229,7 @@ export function 家をよける(x, y, 余 = 0.9) {
   }
   return null;
 }
-if (typeof window !== "undefined") window.__家々 = () => 家々を据える();   // 撮る道具・試しが覗く口
+if (typeof window !== "undefined") window.__家々 = () => 立つ家々();   // 撮る道具・試しが覗く口
 export function 家の棟(h) {
   const x0 = h.x - h.hw, x1 = h.x + h.hw, y0 = h.y - h.hh, y1 = h.y + h.hh;
   const s = Math.min(h.hw, h.hh) * 2;
@@ -228,7 +290,7 @@ export function 葦を描く(ctx, t, x, y) {
 /* 見えている家と葦を、兵の並び（新絵の兵描き）へ入れる */
 export function 里を並べる(並, 見える) {
   if (!(縦の縮み() < 1)) return;
-  for (const h of 家々を据える()) if (見える(h.x, h.y)) { const b = 家の棟(h); 並.push({ wx: h.x, wy: h.y, 地y: h.y, 棟: b, 鍵: b.鍵 }); }
+  for (const h of 立つ家々()) if (見える(h.x, h.y)) { const b = 家の棟(h); 並.push({ wx: h.x, wy: h.y, 地y: h.y, 棟: b, 鍵: b.鍵 }); }
   for (const t of 葦を据える()) if (見える(t.x, t.y)) 並.push({ wx: t.x, wy: t.y, 地y: t.y, 葦: t });
 }
 /* 兵を一人ずつ描かない寄りでも、家と葦は立てて描く */
@@ -237,7 +299,7 @@ export function 里を描く(ctx, cam, W, H) {
   const { x0, x1, y0, y1 } = 見える範囲(cam, W, H, 30);
   const 中 = (x, y) => x > x0 && x < x1 && y > y0 && y < y1;
   const 並 = [];
-  for (const h of 家々を据える()) if (中(h.x, h.y)) { const b = 家の棟(h); 並.push([b.鍵, b]); }
+  for (const h of 立つ家々()) if (中(h.x, h.y)) { const b = 家の棟(h); 並.push([b.鍵, b]); }
   const k = 縦の縮み();
   for (const t of 葦を据える()) if (中(t.x, t.y)) 並.push([画の縦(t.x, t.y) / k, t]);
   並.sort((a, b) => a[0] - b[0]);

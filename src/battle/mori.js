@@ -14,7 +14,8 @@
 import { FORESTS, WOODS, ROADS, 水際まで, 節までの隔たり } from "./field.js";
 import { 揚げ, 画の横, 画の縦, 斜め, 見える範囲, 視の筆へ, 縦の縮み, 隠して描く, 隠れの際 } from "./naname.js";
 import { 野の川筋, 野の橋, 川辺の茂り } from "./shinga.js";
-import { 家々を据える, 家の棟, 葦を据える, 葦を描く } from "./sato.js";
+import { 立つ家々, 家の棟, 葦を据える, 葦を描く } from "./sato.js";
+import { MAP } from "./castleMap.js";
 
 /* ---- 川の流れ ---- */
 export function 川の流れを描く(ctx, 秒, 尺) {
@@ -84,10 +85,13 @@ function 木を置かぬ所か(x, y, R) {
     else if (茂 < 1 && R() > 茂) return true;
   }
   for (const r of ROADS) if (r.幅 > 0 && 節までの隔たり(r.節, x, y) < r.幅 / 2 + 3) return true;
-  return false;
+  /* 平城の堀の四隅は城山の円からはみ出し、野の森の縁に掛かることがある（castleMap.js 城の域か）。堀には立てない */
+  const 堀 = MAP && MAP.域 && MAP.堀外;
+  return !!堀 && Math.abs(x - MAP.cx) < 堀.hw + 8 && Math.abs(y - MAP.cy) < 堀.hh + 8;
 }
 export function 木立を据える() {
-  const 鍵 = [...FORESTS, ...WOODS].map((f) => `${Math.round(f.x)},${Math.round(f.y)},${Math.round(f.r)},${f.密 != null ? f.密 : ""}`).join(";");
+  const 鍵 = [...FORESTS, ...WOODS].map((f) => `${Math.round(f.x)},${Math.round(f.y)},${Math.round(f.r)},${f.密 != null ? f.密 : ""}`).join(";")
+    + (MAP && MAP.域 ? `|城${MAP.cx},${MAP.cy}` : "");
   if (木立 && 鍵 === 木立の鍵) return 木立;
   木立の鍵 = 鍵;
   const 並 = [];
@@ -177,7 +181,7 @@ export function 木立を焼く(斜め地) {
   /* 木・家・葦をまとめて、奥から手前へ（集落の家と湿地の葦も sato.js から借りる） */
   const k = 縦の縮み();
   const 並 = 斜め.森 === "木" ? 木立を据える().map((t) => [画の縦(t.x, t.y), 画の横(t.x, t.y), t, 0]) : [];
-  for (const h of 家々を据える()) { const b = 家の棟(h); 並.push([b.鍵 * k, 0, b, 1]); }
+  for (const h of 立つ家々()) { const b = 家の棟(h); 並.push([b.鍵 * k, 0, b, 1]); }
   for (const t of 葦を据える()) 並.push([画の縦(t.x, t.y), 画の横(t.x, t.y), t, 2]);
   if (!並.length) return null;
   並.sort((a, b) => a[0] - b[0]);

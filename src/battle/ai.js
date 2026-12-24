@@ -1,7 +1,7 @@
 import { MAP, 城の域か, axisOf, fromUV, gatePos, gateReachable, inLayer, navPath, 攻め口を選ぶ, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 列の順, 門の輪, 出城が保つ, 出城の内か } from "./castleMap.js";
 import { outOfCommand, setAiIssuing, corpsMax, corpsMen, delegated, detachAI, detachOptions, issueOrder, makeDetachment, placeSquads, reformTime, 丘が空く, 丘を押さえる, 伏せ場を探す, 伏せられる地, 伏兵の策士, 分遣の頃合い, 守勢の隊, 空き丘を探す, 内応させる, 内応の門を開く, 出城から引き取らせる, 引き取りを進める, 狙う所, 城内の道を進める } from "./corps.js";
 import { ARM_STATS, FIELD, HILLS, RIVER, RIVERS, fieldScale, hasRiver, riverShift, terrainAt, 地の高さ, 高み } from "./field.js";
-import { 柵を挟む } from "./saku.js";
+import { 守りの縄, 柵の守りを見る, 柵を挟む } from "./saku.js";
 import { 道のり, 野の道 } from "./route.js";
 import { 采配の計略 } from "./keiryaku.js";
 import { 采配の鼓舞 } from "./kobu.js";
@@ -661,6 +661,63 @@ function 前に構える(b, c, alive) {
   if (c.order !== "守備") issueOrder(b, c, { order: "守備", tx: 場.x, ty: 場.y });
 }
 
+/* 柵の後ろで待つ（saku.js 柵の守り）。委ねた隊は、柵の後ろの席に就いて守備を固め、柵越しに撃ち、突く。
+   己の側へ回り込んだ敵と、柵の切れ目から入って来る敵には、席から守りの縄の内で打って出る。一つの敵に当たるのは、
+   兵の釣り合うだけの隊に限り、ほかの隊は席を離れない（一隊に釣られて柵が空かないように）。
+   返すのは、この刻の下知を出したか（出さずともよいと判じたか） */
+function 柵の後ろで待つ(b, c, alive, 守) {
+  const 席 = 守 && 守.席[c.id];
+  if (!席) return false;
+  const 噛む = c.squads.some((q) => q.engaged);
+  if (噛む && c.order === "接戦") return true;          // 槍を合わせている隊は動かさない
+  if (!c.formPicked && !c.陣を選んだ) {
+    c.formPicked = true;                               // 柵の後ろでは横陣（一列に並んで撃つ）
+    if (c.formation !== "横陣") { c.formation = "横陣"; if (b.t > 2) c.reformT = reformTime(c.gen); placeSquads(c, b.t <= 2); }
+  }
+  let 的 = null, 近 = Infinity;
+  const s0 = 守.筋[0].s0, s1 = Math.max(...守.筋.map((k) => k.s1));
+  for (const o of alive) {
+    if (o.side === c.side || o.routed || o.withdraw || (!o.seen && o.ambush)) continue;
+    const 隔 = Math.hypot(o.x - 席.x, o.y - 席.y);
+    if (隔 > 守りの縄) continue;
+    const s = (o.x - 守.cx) * 守.px + (o.y - 守.cy) * 守.py, f = (o.x - 守.cx) * 守.ux + (o.y - 守.cy) * 守.uy;
+    const 内 = f < -4 || s < s0 - 20 || s > s1 + 20;      // 柵の線を越えて来たか、端の外へ回っている
+    if (!内 && (柵を挟む(c.x, c.y, o.x, o.y) || 隔 > 90)) continue;
+    const 掛 = alive.reduce((a, x) => (x !== c && x.side === c.side && !x.routed && !x.withdraw
+      && (x.寄せ先 === o.id || (x.order === "接戦" && x.squads.some((q) => q.engaged) && Math.hypot(x.x - o.x, x.y - o.y) < 140)) ? a + corpsMen(x) : a), 0);
+    if (掛 > corpsMen(o) * 1.1) continue;
+    const d = Math.hypot(o.x - c.x, o.y - c.y);
+    if (d < 近) { 近 = d; 的 = o; }
+  }
+  if (的) {
+    c.寄せ先 = 的.id; c.柵に着いた = false;
+    const d = 近 || 1;
+    issueOrder(b, c, { order: "接戦", target: 的.id, tx: d <= 42 ? c.x : 的.x + ((c.x - 的.x) / d) * 38, ty: d <= 42 ? c.y : 的.y + ((c.y - 的.y) / d) * 38 });
+    return true;
+  }
+  c.寄せ先 = null;
+  const 隔 = Math.hypot(席.x - c.x, 席.y - c.y);
+  if (隔 > (c.柵に着いた ? 46 : 16)) {
+    c.柵に着いた = false;
+    const 道 = 寄せ道を引く(b, c, 席.x, 席.y);
+    if (道 === "続行") return true;
+    if (道) { c.wp = 道; issueOrder(b, c, { order: "移動", tx: 道[0].x, ty: 道[0].y, keepPath: true }); }
+    else issueOrder(b, c, { order: "移動", tx: 席.x, ty: 席.y });
+    return true;
+  }
+  c.柵に着いた = true;
+  if (c.order !== "守備" || Math.hypot((c.tx || 0) - 席.x, (c.ty || 0) - 席.y) > 6) issueOrder(b, c, { order: "守備", tx: 席.x, ty: 席.y });
+  /* 向きは敵の来る方。柵の前の敵が近ければそちらへ、ただし柵の向きから三十度の内 */
+  if (!噛む) {
+    const 軸 = Math.atan2(守.uy, 守.ux); let 向 = 軸, nd = 520;
+    for (const o of alive) { if (o.side === c.side || o.routed || o.withdraw) continue; const d = Math.hypot(o.x - c.x, o.y - c.y); if (d < nd) { nd = d; 向 = Math.atan2(o.y - c.y, o.x - c.x); } }
+    let 差 = ((向 - 軸 + Math.PI * 3) % (Math.PI * 2)) - Math.PI; 差 = clamp(差, -0.5, 0.5);
+    const 今 = Math.abs(((軸 + 差 - c.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+    if (今 > 0.2) c.faceTo = 軸 + 差;
+  }
+  return true;
+}
+
 export function battleAI(b) {
   setAiIssuing(true);
   // 去就の定まらぬ隊（日和見）は采配の目にも入らない（GDD 8.9）
@@ -679,6 +736,9 @@ export function battleAI(b) {
     内応させる(b, c);
     if (MAP && c.holdGate && !c.holdGate.broken) 内応の門を開く(b, c);
   }
+  /* 柵の守り（saku.js）。己の側の柵が残っているあいだ、委ねた隊は柵の後ろで待つ */
+  const 守り = MAP ? {} : { P: 柵の守りを見る(b, "P", alive, (c) => delegated(b, c)), E: 柵の守りを見る(b, "E", alive, (c) => delegated(b, c)) };
+  const 柵の席に就く = (c) => !!(守り[c.side] && 守り[c.side].席[c.id]);
   /* 分遣隊は所属を問わず割り当てられた任務を自律遂行する（GDD 8.5）。
      割いた隊にも川の掟をかける。本隊にだけ掛けて分遣に掛けぬ道理はない。
      回り込む騎馬は道を引かずに真っすぐ歩くので、川があれば淵を突っ切っていた。
@@ -758,6 +818,7 @@ export function battleAI(b) {
   const 分遣の限り = (side) => clamp(Math.round(alive.filter((o) => !o.detach && o.side === side).length / 5), 1, 4);
   for (const c of alive) {
     if (!delegated(b, c) || c.detach || c.routed || c.withdraw) continue;
+    if (柵の席に就く(c)) continue;               // 柵の後ろで待つ隊は兵を割かない
     if (c.守備隊 || c.不戦 || c.控え || c.縛り || c.上司に付く) continue;   // 動かぬ隊は兵を割かない（預かる隊へ帰る組下の組も：hitori/kumishita.js）
     if (c.morale < 55 || corpsMen(c) < corpsMax(c) * 0.5) continue;
     if (b.t < 3) continue;                       // 布陣直後は様子を見る
@@ -817,7 +878,7 @@ export function battleAI(b) {
       const 的 = 迫.sort((x, y2) => Math.hypot(x.x - 大将.x, x.y - 大将.y)
         - Math.hypot(y2.x - 大将.x, y2.y - 大将.y))[0];
       const 候 = alive.filter((o) => o.side === side && o !== 大将 && !o.detach && !o.routed
-        && !o.withdraw && delegated(b, o) && !o.不戦 && !o.控え && !o.縛り)
+        && !o.withdraw && delegated(b, o) && !o.不戦 && !o.控え && !o.縛り && !柵の席に就く(o))
         .sort((x, y2) => Math.hypot(x.x - 大将.x, x.y - 大将.y)
           - Math.hypot(y2.x - 大将.x, y2.y - 大将.y)).slice(0, 2);
       for (const o of 候) {
@@ -854,6 +915,8 @@ export function battleAI(b) {
        伏せ場へ着いたら身をひそめる。ひそめた隊には、以後なにも命じない。
        命じれば動き、動けば見つかる。 */
     if (c.ambush && !c.revealed) continue;
+    /* 柵の後ろの席に就く隊（上の 柵の後ろで待つ）。伝令の届かぬ所でも、柵の持ち場は守る */
+    if (守り[c.side] && !c.withdraw && c.order !== "撤退" && 柵の後ろで待つ(b, c, alive, 守り[c.side])) continue;
     /* 伝令の届かぬ隊は、己の判じで戦う（上の「指揮圏の外で戦う」を見よ）。
        本陣の絵図（回り込み・丘取り・伏せ）には加われないが、立ち尽くしもしない。
 

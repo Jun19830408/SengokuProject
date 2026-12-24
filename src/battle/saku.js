@@ -28,6 +28,7 @@
      （柵は塀ではない。長篠の鉄砲はまさに柵越しに撃った）。
    ・道さがし（route.js）は、破れていない柵の升を通りにくさ三十として避け、虎口を回る。
      軍師（ai.js）は、柵を挟むなら水を挟むときと同じく、遠回りでも道を引く。
+   ・柵の守り（下の 柵の守りを見る）。己の側の柵が残っているあいだ、委ねた隊は柵の後ろに並んで待つ。
    ・結う。布陣のあいだ、受け手（b.attacker でない側）だけが結える。結える長さは兵の数
      ÷十二歩（二千の兵で百六十六歩。値は仮）。盤を二度押して線を引く（ui/BattleScreen.jsx）。
      敵が受け手なら、軍師が兵二千以上かつ鉄砲の割一割五分以上のとき、隊の前に虎口を
@@ -45,6 +46,7 @@
    一覧はこの綴りの中に一つだけ持つ（castleMap.js の MAP と同じ作り）。盤を組むたびに
    createBattle（engine.js）が 柵を解く／柵を置く で据え直す。b.柵 は同じ配列を指す。 */
 import { FIELD, TERRAIN, terrainAt, 地形を改めた, 線の障りを据える } from "./field.js";
+import { 回り道の延び, 道のりの図 } from "./route.js";
 
 export const 柵の厚 = 8;              // 歩。盤の判じの帯の厚み
 export const 一歩の耐久 = 6;          // 長さ一歩あたりの耐久
@@ -270,7 +272,87 @@ export function 結える地か(x0, y0, x1, y1) {
    条件：兵二千以上、鉄砲の割一割五分以上。結える長さの内で、隊の並びの幅いっぱいに引く。
    虎口は三百歩ごとに九十歩（道さがしの升は四十八歩。虎口は二升分以上空ける）。 */
 export const 柵を結う兵 = 2000, 柵を結う鉄砲の割 = 0.15, 虎口の間 = 300, 虎口の幅 = 90, 柵の前 = 70;
-export function 受け手の柵を結う(b, side, { 問わず = false, 限り = Infinity, 隊ら = null, 向き = null, 許す = null } = {}) {
+/* 柵の場を選ぶ。遊ぶ人へ申し上げて承諾を得た直し：「端を回られにくい所に柵を結ぶ」。
+
+   もとは、隊の並びの真ん中の前に、敵へ直角に引いていた。測ると、寄せ手の八割から八割六分は柵の端を回り込んでおり、
+   柵は無いのとほとんど変わらなかった。柵の端が川・山・森・湿地に掛かり、敵が遠回りを強いられる所を探して引く。
+
+   見方：敵の並びの左・真ん中・右から野のどこへも、敵の道さがしと同じ勘定で道のりを出しておき（route.js 道のりの図）、柵を
+   引いたときに敵が柵の裏へ回って出る道のりがどれだけ延びるかを量る。はじめに、柵の線の外のどこかを抜けて裏を真っすぐ歩いて
+   来るとみた粗い見積もりで並べ（ほんとうの道のりより短くはならない）、上から順に、裏から逆に辿って確かめる（回り道の延び）。
+   延びの平均と、いちばん延びない敵の点の延びとを半々に見て、隊の並びから離れるほど、向きを敵から逸らすほど、己の隊の
+   立つ側の足場が悪いほど減ずる。離れの減点は一歩につき半歩。街道二十四本の野にゲームと同じ布陣をして測ると、延びは真ん前の
+   百十四歩に対し、減点〇.〇八で二百三十歩（柵を平均四百四十六歩動かす）、〇.五で二百八歩（百三十七歩）、〇.八で百九十三歩
+   （百六歩）であった。延びをほとんど損なわずに、動かす歩が三分の一で済む〇.五を採る（値は仮）。森や林は、柵の両側とも同じなら減じない（平らな野に森だけを足して測ると、両側が森なら己の損は
+   野より四割から五割少なく、己の側だけが森だと一割余り多かった）。
+     基 … { mx, my, ux, uy }（隊の前に真っすぐ引くときの芯と、敵へ向かう向き）。幅 … 虎口も入れた柵の幅。敵ら … 敵の隊
+     味ら … 柵の後ろに就く己の隊。敵が柵の前に着くまでに己の隊が余裕をもって席に着けない所（川や山の向こうなど）は取らない。
+     はじめはこれを見ずに選んでいて、二十四の野のうち五つで、隊の幾つかが柵に着けぬまま当たられた
+     半 … 横へ動かしてよい歩、後 … 後ろへ下げてよい歩、前 … 前へ出してよい歩（値は仮） */
+export const 回り道の頭 = 1200, 場の刻み = 48, 場の確かめ = 48, 先着の割 = 0.55;
+const 悪い地 = { forest: 0.5, wood: 0.15, village: 0.15, mountain: 1, marsh: 1, ford: 1, deep: 1, saku: 1, sakuyabure: 1 };
+const 木の地 = { forest: 1, wood: 1 };
+function 場を選ぶ(基, 幅, 敵ら, 味ら, { 半, 後, 前, 許す }) {
+  if (!敵ら.length) return null;
+  // 敵の並びの左・真ん中・右（隊の数が三つに満たなければ、いるだけ）
+  const 横 = (c) => (c.y - 基.my) * 基.ux - (c.x - 基.mx) * 基.uy, 並 = 敵ら.slice().sort((a, z) => 横(a) - 横(z));
+  const 三つ = (列) => (列.length <= 3 ? 列 : [列[0], 列[列.length >> 1], 列[列.length - 1]]), 点ら = 三つ(並);
+  const 図ら = 点ら.map((c) => 道のりの図(c.x, c.y)), { w, h, 升, 重 } = 図ら[0];
+  // 己の並びの左・真ん中・右からの道のり。席は柵の左・真ん中・右の後ろ（隊の並びのまま横に割り当てる。下の 席を割る）
+  const 味点 = 三つ(味ら.slice().sort((a, z) => 横(a) - 横(z))), 味図 = 味点.map((c) => 道のりの図(c.x, c.y).値);
+  const 味の座 = 味点.map((_, i) => (味点.length < 2 ? 0 : (i / (味点.length - 1) - 0.5) * 幅 * 0.7));
+  const 番 = (x, y) => (x < 0 || y < 0 || x >= FIELD.w || y >= FIELD.h ? -1 : Math.floor(y / 升) * w + Math.floor(x / 升));
+  const 刻 = 場の刻み, 角0 = Math.atan2(基.uy, 基.ux), 候 = [];
+  for (const 傾 of [0, 0.2, -0.2, 0.4, -0.4]) {
+    const ux = Math.cos(角0 + 傾), uy = Math.sin(角0 + 傾), px = -uy, py = ux;
+    for (let f = -後; f <= 前; f += 60) {
+      const n = Math.ceil((半 + 幅 / 2 + 回り道の頭) / 刻), M = 2 * n + 1;
+      const 到 = 図ら.map(() => new Float32Array(M)), 裏 = new Float32Array(M + 1), 結 = new Uint8Array(M), 悪 = new Float32Array(M), 底 = 図ら.map(() => Infinity);
+      for (let j = 0; j < M; j++) {
+        const s = (j - n) * 刻, x = 基.mx + ux * f + px * s, y = 基.my + uy * f + py * s;
+        const k = 番(x + ux * 24, y + uy * 24), r1 = 番(x - ux * 60, y - uy * 60), r2 = 番(x - ux * 130, y - uy * 130);
+        for (let i = 0; i < 図ら.length; i++) { const v = k < 0 ? Infinity : 図ら[i].値[k]; 到[i][j] = v; if (v < 底[i]) 底[i] = v; }
+        裏[j + 1] = 裏[j] + Math.min(r1 < 0 ? 30 : 重[r1], r2 < 0 ? 30 : 重[r2]) * 刻;
+        if (Math.abs(s) > 半 + 幅 / 2 + 刻) continue;
+        const 地 = (g) => { const X = x + ux * g, Y = y + uy * g; return X < 30 || Y < 30 || X > FIELD.w - 30 || Y > FIELD.h - 30 ? "deep" : terrainAt(X, Y); };
+        const t = 地(0), T = TERRAIN[t]; 結[j] = T && t !== "deep" && T.speed >= 0.3 && (!許す || 許す(x, y)) ? 1 : 0;
+        const 前木 = 木の地[地(60)] || 木の地[地(120)], 足場 = (q) => (前木 && 木の地[q] ? 0 : 悪い地[q] || 0);
+        悪[j] = (足場(地(-50)) + 足場(地(-130))) / 2;
+      }
+      for (let c0 = -Math.floor(半 / 刻) * 刻; c0 <= 半; c0 += 刻) {
+        const m = Math.round(c0 / 刻) + n, a = Math.round((c0 - 幅 / 2) / 刻) + n, z = Math.round((c0 + 幅 / 2) / 刻) + n;
+        if (a < 1 || z > M - 2) continue;
+        let 可 = 0, 損 = 0; for (let j = a; j <= z; j++) { 可 += 結[j]; 損 += 悪[j]; }
+        const 本 = z - a + 1; if (可 < 本 * 0.92) continue;                        // 結べない所の多い筋は取らない
+        const 芯 = 番(基.mx + ux * (f - 90) + px * c0, 基.my + uy * (f - 90) + py * c0); if (芯 < 0) continue;
+        // 己の隊のいちばん遅い者が席に着くまでの道のりと、敵のいちばん早い者が柵の前に出るまでの道のり
+        let 我着 = 0, 敵着 = Infinity;
+        for (let i = 0; i < 味図.length; i++) { const k = 番(基.mx + ux * (f - 60) + px * (c0 + 味の座[i]), 基.my + uy * (f - 60) + py * (c0 + 味の座[i])); 我着 = Math.max(我着, k < 0 ? Infinity : 味図[i][k]); }
+        for (let i = 0; i < 図ら.length; i++) for (let j = a; j <= z; j++) if (到[i][j] < 敵着) 敵着 = 到[i][j];
+        if (!(我着 < 敵着 * 先着の割)) continue;
+        const 罰 = 0.5 * Math.hypot(c0, f * (f < 0 ? 1 : 1.6)) + Math.abs(傾) * 150 + 損 / 本 * 400;
+        let 和 = 0, 小 = Infinity;
+        for (let i = 0; i < 図ら.length; i++) {
+          let v = 回り道の頭; const 素 = 図ら[i].値[芯];
+          for (let j = 0; j < M; j++) { if (j >= a && j <= z) continue; const u = 到[i][j] + Math.abs(裏[j] - 裏[m]) - 素; if (u < v) v = u; }
+          v = Math.max(0, v); 和 += v; if (v < 小) 小 = v;
+        }
+        候.push({ 見: (和 / 図ら.length + 小) / 2 - 罰, 罰, 底, mx: 基.mx + ux * f + px * c0, my: 基.my + uy * f + py * c0, ux, uy });
+      }
+    }
+  }
+  候.sort((p, q) => q.見 - p.見);
+  let 良 = null, 値 = -Infinity;
+  for (let i = 0; i < 候.length && i < 場の確かめ; i++) {
+    const c = 候[i]; if (c.見 + 60 <= 値) break;                                    // 粗い見積もりでも及ばない（六十歩は升の粗さのぶん）
+    const 延 = 回り道の延び(図ら, { mx: c.mx, my: c.my, ux: c.ux, uy: c.uy, 半: 幅 / 2 }, c.底, { 限: 回り道の頭 }); if (!延) continue;
+    const v = (延.reduce((p, q) => p + q, 0) / 延.length + Math.min(...延)) / 2 - c.罰;
+    if (v > 値) { 値 = v; 良 = { ...c, 延 }; }
+  }
+  return 良;
+}
+
+export function 受け手の柵を結う(b, side, { 問わず = false, 限り = Infinity, 隊ら = null, 向き = null, 許す = null, 選ぶ = true } = {}) {
   const 隊 = 隊ら || b.corps.filter((c) => c.side === side && !c.dead && !c.destroyed && !c.detach);
   if (!隊.length) return [];
   let men = 0, 鉄 = 0;
@@ -309,9 +391,15 @@ export function 受け手の柵を結う(b, side, { 問わず = false, 限り = 
     for (let i = 0; i < 40; i++) { const 次 = Math.floor((予算 + 切 * 虎口の幅) / 虎口の間); if (次 === 切) break; 切 = 次; }
     幅 = 予算 + 切 * 虎口の幅;
   }
-  左 = 中 - 幅 / 2; 右 = 中 + 幅 / 2;
-  const 前線 = 前 + 柵の前;
-  const 点 = (s) => [gx + ux * 前線 + px * s, gy + uy * 前線 + py * s];
+  /* 置き所。並びの真ん中の前から始め、端を回られにくい所があれば移す（上の 場を選ぶ）。委ねた隊は柵の後ろへ自ら寄る
+     （ai.js 柵の後ろで待つ）ので広く探し、手ずから率いる隊がいれば、その並びの前から大きくは離さない */
+  const 委 = 隊.every((c) => side !== "P" || c.auto), 並 = 右 - 左;
+  const 基 = { mx: gx + ux * (前 + 柵の前) + px * 中, my: gy + uy * (前 + 柵の前) + py * 中, ux, uy };
+  const 場 = 選ぶ ? 場を選ぶ(基, 幅, 敵.filter((c) => !c.ambush), 隊, 委 ? { 半: Math.max(240, Math.min(1000, 並 * 0.6)), 後: 300, 前: 180, 許す }
+    : { 半: Math.max(80, Math.min(400, (並 - 幅) / 2)), 後: 0, 前: 120, 許す }) : null;
+  const 芯 = 場 || 基;
+  左 = -幅 / 2; 右 = 幅 / 2;
+  const 点 = (s) => [芯.mx - 芯.uy * s, 芯.my + 芯.ux * s];
   const list = b.柵 || (b.柵 = []);
   const 節 = 切 + 1, 一節 = (幅 - 切 * 虎口の幅) / 節;
   if (一節 < 12) return list;
@@ -352,7 +440,7 @@ export function 隊の前に結う(b, { 割 = 1, 隊ら = null, 許す = null, �
   const 隊 = 隊ら || b.corps.filter((c) => c.side === "P" && !c.dead && !c.destroyed && !c.detach);
   if (!(割 > 0) || !隊.length) return 0;
   const 向き = Math.atan2(隊.reduce((a, c) => a + Math.sin(c.facing), 0), 隊.reduce((a, c) => a + Math.cos(c.facing), 0));
-  受け手の柵を結う(b, "P", { 問わず: true, 限り: Math.floor(結える長さ(b, "P") * 割), 隊ら: 隊, 向き, 許す });
+  受け手の柵を結う(b, "P", { 問わず: true, 限り: Math.floor(結える長さ(b, "P") * 割), 隊ら: 隊, 向き, 許す, 選ぶ: !隊ら });
   return 結った長さ(b.柵, "P") - 前;
 }
 
@@ -364,6 +452,128 @@ export function 柵を整える(b) {
   if (柵 !== b.柵) 柵を置く(b.柵);
   if (b.筋書き || b.map || (b.mode && b.mode !== "field")) return;
   if (b.attacker === "P") 受け手の柵を結う(b, "E");
+}
+
+/* ------------------------------------------------ 柵の守り（委ねた隊が柵の後ろで待つ。ai.js 柵の後ろで待つ）
+
+   遊ぶ人へ申し上げて承諾を得た直し：「委ねた隊が柵の後ろで待ち、端を回られにくい所に柵を結ぶ」。
+   もとは、柵を結んでも、委ねた隊も敵の受け手の隊も、開戦とともに柵を越えて前へ出ていた。
+
+   ・己の側の柵が残っている側は、委ねた隊のぶんだけ、柵の後ろに席を割る。前の列は柵の後ろに横に並び、入りきらない
+     隊は後ろの列に、柵の両の端の後ろから先に置く（回り込む敵に当たる）。
+   ・解くのは、柵の六割五分が破れたとき、敵の戦える兵がこちらの四割五分を切ったとき（柵を出て追う）、敵が寄せて
+     来ぬまま一分たったとき、遠いまま五分たったとき（丘の持ち場の見限りと同じ考え。値は仮）。一度解いたら戻さない。
+   ・筋書きの一戦（長篠など）は、布陣と進退がその手引きで決まっているので、掛けない */
+export const 守りの縄 = 300, 守りの間 = 26, 後ろの列 = 120, 席の幅 = 108, 守りの空き = 60, 守りの遠さ = 300;
+const 隊の兵 = (c) => c.squads.reduce((a, q) => a + Math.max(0, q.men), 0);
+
+/* 柵の形を読む。軸（柵の芯・敵へ向かう向き・横の向き）と、横に並べた筋 [{ s0, s1, f }]。f は柵の前後の座 */
+function 柵の形を読む(片ら, 敵) {
+  let cx = 0, cy = 0, L = 0, c2 = 0, s2 = 0;
+  for (const s of 片ら) {
+    const 長 = Math.max(1, s.長), t = 2 * Math.atan2(s.y1 - s.y0, s.x1 - s.x0);
+    cx += (s.x0 + s.x1) / 2 * 長; cy += (s.y0 + s.y1) / 2 * 長; L += 長; c2 += Math.cos(t) * 長; s2 += Math.sin(t) * 長;
+  }
+  cx /= L; cy /= L;
+  const 角 = Math.atan2(s2, c2) / 2;
+  let ux = -Math.sin(角), uy = Math.cos(角);
+  const ex = 敵.reduce((a, o) => a + o.x, 0) / 敵.length - cx, ey = 敵.reduce((a, o) => a + o.y, 0) / 敵.length - cy;
+  if (ex * ux + ey * uy < 0) { ux = -ux; uy = -uy; }
+  const px = -uy, py = ux, 座 = (x, y) => [(x - cx) * px + (y - cy) * py, (x - cx) * ux + (y - cy) * uy];
+  const 線 = 片ら.map((s) => { const [a, f0] = 座(s.x0, s.y0), [z, f1] = 座(s.x1, s.y1); return a <= z ? { a, z, f0, f1 } : { a: z, z: a, f0: f1, f1: f0 }; });
+  const 先 = Math.max(...線.map((l) => Math.max(l.f0, l.f1)));
+  // 二重三重の柵は、いちばん内の柵の後ろに立つ（前の柵から百六十歩より内に離れた柵は数えない）
+  const 筋 = [];
+  for (const l of 線.filter((l) => Math.min(l.f0, l.f1) > 先 - 160 - Math.abs(l.f1 - l.f0)).sort((a, b) => a.a - b.a)) {
+    const 末 = 筋[筋.length - 1], f = Math.min(l.f0, l.f1);
+    if (末 && l.a <= 末.s1 + 170) { 末.s1 = Math.max(末.s1, l.z); 末.点.push([l.a, l.f0], [l.z, l.f1]); 末.f = Math.min(末.f, f); }   // 虎口は一続きとみなす
+    else 筋.push({ s0: l.a, s1: l.z, f, 点: [[l.a, l.f0], [l.z, l.f1]] });
+  }
+  return { cx, cy, ux, uy, px, py, 筋: 筋.filter((k) => k.s1 - k.s0 >= 40) };
+}
+/* 横 s の所の、柵の前後の座（いちばん内の柵） */
+function 柵の前後(筋, s) {
+  let f = Infinity;
+  for (let i = 0; i + 1 < 筋.点.length; i += 2) {
+    const [a, f0] = 筋.点[i], [z, f1] = 筋.点[i + 1];
+    if (s >= a - 60 && s <= z + 60) f = Math.min(f, f0 + (f1 - f0) * Math.max(0, Math.min(1, (s - a) / Math.max(1, z - a))));
+  }
+  return f === Infinity ? 筋.f : f;
+}
+
+/* 柵の守りを見る。采配の一巡ごとに、側ごとに一度呼ぶ。返すのは守りの覚え（無ければ・解いたあとは null） */
+export function 柵の守りを見る(b, side, alive, 委ねたか) {
+  if (b.筋書き || b.map || !b.柵 || !b.柵.length) return null;
+  const 帳 = b.柵の守り || (b.柵の守り = {});
+  let 守 = 帳[side];
+  if (守 && 守.解いた) return null;
+  const 片ら = b.柵.filter((s) => s.side === side && !s.破れ);
+  if (!片ら.length && !守) return null;
+  const 敵 = alive.filter((o) => o.side !== side && !o.routed && !o.withdraw && !o.不戦 && (o.seen || !o.ambush));
+  const 味 = alive.filter((o) => o.side === side && !o.routed && !o.withdraw);
+  if (!敵.length) return null;
+  if (!守) {
+    const 形 = 柵の形を読む(片ら, 敵);
+    if (!形.筋.length) return null;
+    守 = 帳[side] = { ...形, 長0: 結った長さ(片ら, side), 席: {}, 組: "", 近: Infinity, 空き: 0, 遠い: 0 };
+  }
+  const 解く = (文) => { 守.解いた = true; 守.席 = {}; if (文 && side === "P") b.log.push({ t: b.t, text: 文 }); return null; };
+  if (結った長さ(片ら, side) < 守.長0 * 0.35) return 解く("柵の大半が破られ、委ねた隊は柵を離れて戦う。");
+  const 我 = 味.reduce((a, c) => a + 隊の兵(c), 0), 彼 = 敵.reduce((a, c) => a + 隊の兵(c), 0);
+  if (彼 < 我 * 0.45) return 解く("敵の勢いが尽きた。委ねた隊が柵を出て追う。");
+  /* 寄せて来ない敵を、いつまでも待たない。噛み合っているあいだと、敵が近づいているあいだは数え直す */
+  let 近 = Infinity, 噛 = false;
+  for (const c of 味) { if (c.squads.some((q) => q.engaged)) 噛 = true; for (const o of 敵) 近 = Math.min(近, Math.hypot(o.x - c.x, o.y - c.y)); }
+  if (噛 || 近 < 守.近 - 8) { 守.空き = 0; 守.近 = 近; } else 守.空き += 0.6;
+  守.遠い = !噛 && 近 > 1400 ? 守.遠い + 0.6 : 0;
+  if (守.空き > 守りの空き || 守.遠い > 守りの遠さ) return 解く("敵は寄せて来ない。委ねた隊が柵を出る。");
+  /* 席を割る。委ねた隊の顔ぶれが変わったときだけ組み直す */
+  const 隊 = 味.filter((c) => 委ねたか(c) && !c.detach && !(c.gen.lord && 味.length > 2) && !c.控え && !c.縛り && !c.不戦 && !c.上司に付く && !c.伏せ場 && !c.ambush);
+  const 組 = 隊.map((c) => c.id).sort().join(",");
+  if (組 !== 守.組) { 守.組 = 組; 席を割る(b, 守, 隊, 味.filter((c) => !隊.includes(c))); }
+  return 守;
+}
+function 席を割る(b, 守, 隊, ほか) {
+  守.席 = {};
+  if (!隊.length) return;
+  const 横 = (c) => (c.x - 守.cx) * 守.px + (c.y - 守.cy) * 守.py, 縦 = (c) => (c.x - 守.cx) * 守.ux + (c.y - 守.cy) * 守.uy;
+  const 点 = (s, f) => ({ x: 守.cx + 守.px * s + 守.ux * f, y: 守.cy + 守.py * s + 守.uy * f });
+  const 立てる = ({ x, y }) => { if (x < 40 || y < 40 || x > FIELD.w - 40 || y > FIELD.h - 40) return false; const T = TERRAIN[terrainAt(x, y)]; return !!T && T.speed >= 0.4; };   // 山（〇.四二）までは立てる。浅瀬・淵・堀には立たない
+  /* 前の列の席。手ずから率いる隊がすでに柵の後ろに立っている所は空ける */
+  const 塞 = ほか.filter((c) => !c.detach).map((c) => [横(c), 縦(c)]);
+  const 前 = [];
+  for (const k of 守.筋) {
+    const 長 = k.s1 - k.s0, n = Math.max(1, Math.floor((長 + 24) / 席の幅));
+    for (let i = 0; i < n; i++) {
+      const s = k.s0 + (i + 0.5) * 長 / n, f = 柵の前後(k, s);
+      if (塞.some(([a, z]) => Math.abs(a - s) < 80 && z < f && z > f - 220)) continue;
+      前.push({ s, f: f - 守りの間, 筋: k });
+    }
+  }
+  if (!前.length) return;
+  /* 前の列に立つのは、鉄砲と弓の割の高い隊から */
+  const 射 = (c) => { let m = 0, r = 0; for (const q of c.squads) { m += Math.max(0, q.men); if (q.type === "teppo") r += q.men; else if (q.type === "yumi") r += q.men * 0.5; } return r / Math.max(1, m); };
+  const 順 = 隊.slice().sort((a, z) => 射(z) - 射(a) || 隊の兵(z) - 隊の兵(a) || (a.id < z.id ? -1 : 1));
+  let 席前 = 前;
+  if (前.length > 順.length) {                       // 席が余れば、筋の長さに応じて散らす（端から端までを等しく覆う）
+    const 総 = 守.筋.reduce((a, k) => a + k.s1 - k.s0, 0);
+    席前 = []; let 残 = 順.length;
+    守.筋.forEach((k, i) => {
+      const n = i === 守.筋.length - 1 ? 残 : Math.min(残, Math.round(順.length * (k.s1 - k.s0) / 総)); 残 -= n;
+      for (let j = 0; j < n; j++) { const s = k.s0 + (j + 0.5) * (k.s1 - k.s0) / n; 席前.push({ s, f: 柵の前後(k, s) - 守りの間, 筋: k }); }
+    });
+  }
+  const 座 = (c, 席) => { for (const 退 of [0, 30, 60, 100]) { const p = 点(席.s, 席.f - 退); if (立てる(p)) { 守.席[c.id] = { ...p, s: 席.s, 列: 席.列 || 0 }; return; } } };
+  const 並べる = (隊ら, 席ら) => { const a = 隊ら.slice().sort((x, z) => 横(x) - 横(z)), k = 席ら.slice().sort((x, z) => x.s - z.s); a.forEach((c, i) => 座(c, k[i])); };
+  並べる(順.slice(0, 席前.length), 席前);
+  /* 後ろの列。両の端の後ろ、次いで内へ */
+  let 余 = 順.slice(席前.length), 列 = 1;
+  const s0 = Math.min(...守.筋.map((k) => k.s0)), s1 = Math.max(...守.筋.map((k) => k.s1)), f0 = Math.min(...前.map((x) => x.f));
+  while (余.length) {
+    const 幅 = s1 - s0 + 60, 入 = Math.max(2, Math.floor(幅 / 席の幅) + 1), n = Math.min(入, 余.length), 席ら = [];
+    for (let i = 0; i < n; i++) 席ら.push({ s: n === 1 ? (s0 + s1) / 2 : s0 - 30 + 幅 * i / (n - 1), f: f0 - 後ろの列 * 列, 列 });
+    並べる(余.slice(0, n), 席ら); 余 = 余.slice(n); 列++;
+  }
 }
 
 /* 控え（kassen.js 合戦を控える／戻す） */

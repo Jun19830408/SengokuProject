@@ -20,7 +20,8 @@
    ========================================================================== */
 import { 縦の縮み, 画の縦, 画の横, 視, 揚げ, 浮き, 隠れの際, 隠れの薄さ, 見える範囲, 画面に映るか, 画面の真ん中から, 今の向き, 視の筆へ, 視の寸, 高さ図を据える, 高さ図を外す, 区の高さ図を据える, 面を据える, 斜め, 地の札, 札を控える, 札を控え止める, 地の字, 水図を据える } from "./naname.js";
 import { 木立を並べる, 木を描く } from "./mori.js";
-import { 里を並べる, 葦を描く, 村の道は横か, 家をよける, 家々を据える } from "./sato.js";
+import { 里を並べる, 葦を描く, 村の道は横か, 家をよける, 家々を据える, 城下の家々 } from "./sato.js";
+import { gateOpenU, 区の縁の度 } from "./castleMap.js";
 import { 城の物を並べる, 城壁をよける, 柵の物を並べる } from "./tachimono.js";
 import { 槍の寸, 指物の寸, 馬印の寸, 色組, GZ as 写しの奥, 影X as 日影の横, 影Z as 日影の奥 } from "./rittai.js";
 import { 立体の寄り, 一m, 種番, 側番, 鍵を組む, 動時, 動きの時を進める, 動き席, 席を移す, 足を進める, 徒の姿, 見回し, 騎の立ち, 倒れの姿, 旗のコマ, 馬印の姿,
@@ -1535,10 +1536,15 @@ function 集落(q, cx, cy, r, 種, 明関, 倍, 立体, 道角, 水際) {
   const 向 = 立体 ? 道角 : 向0, ux = Math.cos(向), uy = Math.sin(向);
   const 長 = r * 1.5;
   q.lineCap = "round"; q.lineJoin = "round";
-  q.strokeStyle = "rgba(176,152,124,0.5)"; q.lineWidth = Math.max(2, 5 * 倍);
-  q.beginPath(); q.moveTo(cx - ux * 長, cy - uy * 長 * 0.72); q.lineTo(cx + ux * 長, cy + uy * 長 * 0.72); q.stroke();
-  q.strokeStyle = "rgba(206,186,164,0.7)"; q.lineWidth = Math.max(1.4, 3 * 倍);
-  q.beginPath(); q.moveTo(cx - ux * 長, cy - uy * 長 * 0.72); q.lineTo(cx + ux * 長, cy + uy * 長 * 0.72); q.stroke();
+  /* 村の道。家並みのあいだを通り、垣の際で薄れて終わる（もとは垣の外の野まで同じ濃さで延び、ふっつり切れていた） */
+  const 道長 = r * 1.04, 筋 = [cx - ux * 道長, cy - uy * 道長 * 0.74, cx + ux * 道長, cy + uy * 道長 * 0.74];
+  for (const [色, 濃, 太] of [["176,152,124", 0.5, Math.max(2, 5 * 倍)], ["206,186,164", 0.7, Math.max(1.4, 3 * 倍)]]) {
+    const 筆 = q.createLinearGradient(...筋);
+    筆.addColorStop(0, `rgba(${色},0)`); 筆.addColorStop(0.1, `rgba(${色},${濃})`);
+    筆.addColorStop(0.9, `rgba(${色},${濃})`); 筆.addColorStop(1, `rgba(${色},0)`);
+    q.strokeStyle = 筆; q.lineWidth = 太;
+    q.beginPath(); q.moveTo(筋[0], 筋[1]); q.lineTo(筋[2], 筋[3]); q.stroke();
+  }
   const 垣 = [];
   for (let i = 0; i <= 26; i++) {
     const a = (i / 26) * 6.283, rr = r * (0.95 + Math.sin(a * 3 + 種) * 0.1);
@@ -1786,6 +1792,10 @@ export function 城山の丈(山, wx, wy) {
   const d = Math.hypot(wx - 山.x, wy - 山.y) / (山.R * 崩);
   return d < 1 ? 山.丈 * Math.cos(d * Math.PI / 2) ** 1.35 : 0;
 }
+
+/* 城下の家のまわりの土の濃さ。家の芯から d 歩の所（r は土の届く半径。歩） */
+const 城下の土の幅 = 20;
+const 城下の土 = (d, r) => Math.max(0, Math.min(0.56, (r - d) / 26));
 
 export function 新絵の野(g, 画k, opt) { const it = 野を焼く(g, 画k, opt); while (!it.next().done) { /* 一息で焼く */ } }
 /* 帯で止められる焼き手。頁はこちらを汲み、試験や道具は上の一息版を使う。 */
@@ -2057,6 +2067,11 @@ export function* 野を焼く(g, 画k, opt = {}) {
   for (const r of 道ら) {
     const 半幅 = r.幅 / 2 + 2 * 倍;
     yield* 刻む(r.節, r.幅, 道度, 2 * 倍, (d) => Math.min(1, (半幅 - d) / (2.5 * 倍)));
+  }
+  /* 城下の家のまわりの、踏み固めた土（城攻めの広い盤）。城の区の画と同じ濃さで敷き、区の縁で切れないようにする */
+  if (opt.城山) for (const h of 城下の家々()) {
+    const r = Math.max(h.hw, h.hh) + 城下の土の幅;
+    yield* 刻む([[PX(h.x), PY(h.y)], [PX(h.x) + 1, PY(h.y)]], PX(r) * 2 - 4 * 倍, 道度, 2 * 倍, (d) => 城下の土(d / k, r));
   }
   /* 岸を水位まで下ろし、川床を掘る（GDD 8.11）。斜めから見ると、両岸の土手が
      面として立ち、水面は岸より一段低く沈む。底は平らに近く、岸だけを切り立たせる
@@ -2408,6 +2423,12 @@ export function 新絵の城の地(g, m, 画k, 区) { const it = 城の地を焼
 /* 区 … 広い盤のとき、焼くのは城山を囲む矩形だけ { x0, y0, w, h }（盤の歩）。
    区の画は城山の円の縁で透かし、野の画の上に重ねる（BattleScreen）。高さの図も
    区のものとして据える（naname.js 区の高さ図を据える）。 */
+/* 縁の透かしを引く小さな紙 */
+function 縁の紙(w, h) {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  return c.getContext("2d") && c.getContext("2d").createImageData ? c : null;
+}
 export function* 城の地を焼く(g, m, 画k, 区) {
   if (!区) 高さ図を外す();
   面を据える(null);   // 焼き上がるまでは傾けるだけ（下で高さの図を据える）
@@ -2629,17 +2650,41 @@ export function* 城の地を焼く(g, m, 画k, 区) {
       : { x: lx + (q.face === "E" ? hwp - PX(t) * 2 : -hwp + PX(t) * 2), y: ly + PX(q.off) };
   };
   const 大手 = o0.gates.find((q) => q.face === "S") || o0.gates[0] || null;
+  /* 広い盤では、門の道は盤の理の道（field.js 城の門の道を通す）をそのまま写す。野の画と同じ道・同じ幅なので、
+     区の縁で切れない。狭い盤では、門ごとに土橋の先から盤の外まで真っすぐ引く */
   const 道口 = [];
+  const 線を刻む = function* (節, 幅, 濃) {
+    const 半幅 = 幅 / 2 + 2 * 倍, 余 = 幅 + 8 * 倍;
+    for (let i = 0; i + 1 < 節.length; i++) {
+      const [x0, y0] = 節[i], [x1, y1] = 節[i + 1];
+      if (Math.max(x0, x1) < -余 || Math.min(x0, x1) > W + 余 || Math.max(y0, y1) < -余 || Math.min(y0, y1) > H + 余) continue;
+      yield* 刻む(x0, y0, x1, y1, 幅, 道度, (d) => Math.min(濃, (半幅 - d) / (3 * 倍)));
+    }
+  };
+  const 門の道ら = 区 ? ROADS.filter((r) => r.門) : [];
+  for (const r of 門の道ら) yield* 線を刻む(r.節.map((p) => [PXx(p.x), PXy(p.y)]), PX(r.幅), 1);
+  /* 土橋を渡った先は、枡形の開き口から入り、折れて門へ向かう */
   for (const q of o0.gates) {
+    const 横 = q.face === "S" || q.face === "N", 符 = (q.face === "S" || q.face === "E") ? 1 : -1, 開 = gateOpenU(q);
+    const 塀 = (横 ? o0.hh : o0.hw) + t, 中 = 塀 + o0.masu * 0.5;
+    const 所 = (u, v) => (横 ? [PXx(m.cx + u), PXy(m.cy + 符 * v)] : [PXx(m.cx + 符 * v), PXy(m.cy + u)]);
+    yield* 線を刻む([所(開, 塀 + ob + 4), 所(開, 中), 所(q.off, 中), 所(q.off, 塀 - t)], PX(q.w) * 0.5, 0.85);
+  }
+  if (!門の道ら.length) for (const q of o0.gates) {
     const 横 = q.face === "S" || q.face === "N";
-    const u = PX(q.off), 幅 = PX(q.w) * 0.95;
+    const u = PX(gateOpenU(q)), 幅 = PX(q.w) * 0.95;        // 土橋の真ん中から（門の真ん中から引いていたので、土橋とずれていた）
     const x0 = 堀外.x + (横 ? u : (q.face === "E" ? 堀外.hw : -堀外.hw));
     const y0 = 堀外.y + (横 ? (q.face === "S" ? 堀外.hh : -堀外.hh) : u);
     const x1 = 横 ? x0 : (q.face === "E" ? W + 20 : -20);
     const y1 = 横 ? (q.face === "S" ? H + 20 : -20) : y0;
-    const 半幅 = 幅 / 2 + 2 * 倍;
-    yield* 刻む(x0, y0, x1, y1, 幅, 道度, (d) => Math.min(1, (半幅 - d) / (3 * 倍)));
+    yield* 線を刻む([[x0, y0], [x1, y1]], 幅, 1);
     道口.push({ q, x0, y0, x1, y1, 横 });
+  }
+  /* 城下の家（sato.js 城下の家々）のまわりは、踏み固めた土にする。道の場に薄く刻むので、林も木もそこには生えない */
+  const 城下の家 = 区 ? 城下の家々(m) : [];
+  for (const h of 城下の家) {
+    const r = PX(Math.max(h.hw, h.hh) + 城下の土の幅);
+    yield* 刻む(PXx(h.x), PXy(h.y), PXx(h.x) + 1, PXy(h.y), r * 2 - 6 * 倍, 道度, (d) => 城下の土(d / k, r / k));
   }
   /* 曲輪の中の踏み道。門から次の曲輪の門へ、人の通う筋が付く。
      砂ばかりの広間では、どこが通り道か分からなかった。 */
@@ -2652,7 +2697,7 @@ export function* 城の地を焼く(g, m, 画k, 区) {
         let 最 = null, nd = Infinity;
         for (const q2 of 次.gates) {
           const p2 = 門の口(次, q2), dd = Math.hypot(p2.x - a.x, p2.y - a.y);
-          if (dd < nd) { nd = dd; 最 = p2; }
+          if (dd < nd) { nd = dd; 最 = { ...p2, face: q2.face }; }
         }
         b2 = 最;
       } else {
@@ -2660,11 +2705,28 @@ export function* 城の地を焼く(g, m, 画k, 区) {
       }
       if (!b2) continue;
       const 幅 = Math.max(4 * 倍, PX(q.w) * 0.55);
-      const 半幅 = 幅 / 2 + 2 * 倍;
-      /* 曲がり角を一つ入れる。真っ直ぐ斜めに横切る道は城に無い */
-      const 折 = { x: b2.x, y: a.y };
-      yield* 刻む(a.x, a.y, 折.x, 折.y, 幅, 道度, (d) => Math.min(0.72, (半幅 - d) / (3 * 倍)));
-      yield* 刻む(折.x, 折.y, b2.x, b2.y, 幅, 道度, (d) => Math.min(0.72, (半幅 - d) / (3 * 倍)));
+      if (!次) {
+        /* 曲がり角を一つ入れる。真っ直ぐ斜めに横切る道は城に無い */
+        yield* 線を刻む([[a.x, a.y], [b2.x, a.y], [b2.x, b2.y]], 幅, 0.72);
+        continue;
+      }
+      /* 次の曲輪の塀を跨がない。外の塀と内の塀の中ほどを回って、次の門の前へ出る。もとは門から門へ折れ線を
+         引くだけだったので、裏手の門からの道が内の曲輪を塀ごと突き抜けていた */
+      const 中辺 = (o, n) => (o + n) / 2;
+      const lx = PXx(m.cx + (l.ox || 0)), ly = PXy(m.cy + (l.oy || 0)), nx = PXx(m.cx + (次.ox || 0)), ny = PXy(m.cy + (次.oy || 0));
+      const X0 = 中辺(lx - PX(l.hw), nx - PX(次.hw + t)), X1 = 中辺(lx + PX(l.hw), nx + PX(次.hw + t));
+      const Y0 = 中辺(ly - PX(l.hh), ny - PX(次.hh + t)), Y1 = 中辺(ly + PX(l.hh), ny + PX(次.hh + t));
+      const 写す = (p, face) => (face === "S" ? [挟(p.x, X0, X1), Y1] : face === "N" ? [挟(p.x, X0, X1), Y0]
+        : face === "E" ? [X1, 挟(p.y, Y0, Y1)] : [X0, 挟(p.y, Y0, Y1)]);
+      /* 中ほどの矩形の周を、北西の角から時計回りに測った長さと、その長さの所 */
+      const 横長 = X1 - X0, 縦長 = Y1 - Y0, 周 = 2 * (横長 + 縦長);
+      const 周の所 = ([x, y], face) => (face === "N" ? x - X0 : face === "E" ? 横長 + y - Y0 : face === "S" ? 横長 + 縦長 + X1 - x : 2 * 横長 + 縦長 + Y1 - y);
+      const 角ら = [[0, [X0, Y0]], [横長, [X1, Y0]], [横長 + 縦長, [X1, Y1]], [2 * 横長 + 縦長, [X0, Y1]]];
+      const A = 写す(a, q.face), B = 写す(b2, b2.face), sA = 周の所(A, q.face), sB = 周の所(B, b2.face);
+      const 右 = ((sB - sA) % 周 + 周) % 周, 順 = 右 <= 周 - 右;       // 近いほうへ回る
+      const 角 = 角ら.map(([s0, p]) => [順 ? ((s0 - sA) % 周 + 周) % 周 : ((sA - s0) % 周 + 周) % 周, p])
+        .filter(([d]) => d > 0 && d < (順 ? 右 : 周 - 右)).sort((p, r) => p[0] - r[0]).map(([, p]) => p);
+      yield* 線を刻む([[a.x, a.y], A, ...角, B, [b2.x, b2.y]], 幅, 0.72);
     }
   }
 
@@ -2676,6 +2738,7 @@ export function* 城の地を焼く(g, m, 画k, 区) {
     const cx2 = 野乱() * W, cy2 = 野乱() * H;
     if (矩距(cx2 / 半, cy2 / 半, 堀外) < 24 * 倍 / 半) continue;   // 城と堀の際には生やさぬ
     const r = (46 + 野乱() * 90) * 倍;
+    if (城下の家.some((h) => Math.hypot(PXx(h.x) - cx2, PXy(h.y) - cy2) < r + PX(10))) continue;   // 城下の町には生やさぬ
     const fx = cx2 / 半, fy = cy2 / 半, rr = r / 半;
     const x0 = Math.max(0, (fx - rr) | 0), x1 = Math.min(gw - 1, Math.ceil(fx + rr));
     const y0 = Math.max(0, (fy - rr) | 0), y1 = Math.min(gh - 1, Math.ceil(fy + rr));
@@ -2692,7 +2755,7 @@ export function* 城の地を焼く(g, m, 画k, 区) {
      遊ぶ側の申し出は「城も五十五度の角度からにできないか。堀や壁、城門がリアルに
      なると思う」であった。曲輪の段の手前の面は石垣、堀の縁は石垣か土の切岸として
      塗らせる（面を据える）。 */
-  if (区) 区の高さ図を据える(高.slice(), gw, gh, 半 / k, 半 / k, { x0: OX, y0: OY, cx: m.域.x, cy: m.域.y, r: m.域.r });
+  if (区) 区の高さ図を据える(高.slice(), gw, gh, 半 / k, 半 / k, { x0: OX, y0: OY, cx: m.域.x, cy: m.域.y, r: m.域.r, 堀外: m.堀外 });
   else 高さ図を据える(高.slice(), gw, gh, 半 / k, 半 / k);
   面を据える((wx, wy) => {
     const x = (wx - OX) * k / 半, y = (wy - OY) * k / 半;
@@ -2853,8 +2916,14 @@ export function* 城の地を焼く(g, m, 画k, 区) {
   }
 
   計("草");
-  /* 城下の町。大手の道沿いに、堀から少し離して置く */
-  if (大手) {
+  /* 城下の町。広い盤では、大手道の両側に家を並べる（sato.js 城下の家々）。斜めの眺めでは家は立てて描くので、地には
+     家のまわりの踏み固めた土だけを敷き（上の 城下の家）、真上の眺めでは屋根も描く。狭い盤では、大手の道沿いに村を一つ置く */
+  if (城下の家.length) {
+    if (!(斜め.入 && 斜め.傾き < 1)) for (const h of 城下の家.slice().sort((p, q) => p.y - q.y)) {
+      const x = PXx(h.x), y = PXy(h.y), 縦 = h.hh > h.hw, w = PX(Math.max(h.hw, h.hh) * 2), d = PX(Math.min(h.hw, h.hh) * 2), 明 = 明関(x, y);
+      (h.種 === "蔵" ? 瓦屋根 : 茅屋根)(g, x, y, w, d, 縦 ? Math.PI / 2 : 0, 明, 倍);
+    }
+  } else if (!区 && 大手) {
     const 口 = 道口.find((o) => o.q === 大手);
     if (口) {
       const ux = 口.x1 - 口.x0, uy = 口.y1 - 口.y0, uL = Math.hypot(ux, uy) || 1;
@@ -2905,16 +2974,21 @@ export function* 城の地を焼く(g, m, 画k, 区) {
   for (const [x, y, r, 振, 日] of 木) 繁木(g, x, y, r, 振, 日);
   計("木");
 
-  /* 広い盤の区は、城山の円の縁で透かす（野の画の上に重ねて溶かす。naname.js 区の効き と同じ縁） */
+  /* 広い盤の区は、城山の円と堀の矩形の縁で透かす（野の画の上に重ねて溶かす。naname.js 区の効き と同じ縁）。縁は粗い
+     升で引き、なめらかに引き伸ばして抜く */
   if (区) {
     g.setTransform(1, 0, 0, 1, 0, 0);
-    const cx2 = PXx(m.域.x), cy2 = PXy(m.域.y), r2 = PX(m.域.r);
-    const 縁 = g.createRadialGradient(cx2, cy2, 0, cx2, cy2, r2);
-    縁.addColorStop(0, "rgba(0,0,0,1)"); 縁.addColorStop(0.86, "rgba(0,0,0,1)");
-    縁.addColorStop(0.925, "rgba(0,0,0,0.5)"); 縁.addColorStop(0.99, "rgba(0,0,0,0)"); 縁.addColorStop(1, "rgba(0,0,0,0)");
-    g.globalCompositeOperation = "destination-in";
-    g.fillStyle = 縁; g.fillRect(0, 0, W, H);
-    g.globalCompositeOperation = "source-over";
+    const 縁 = { cx: m.域.x, cy: m.域.y, r: m.域.r, 堀外: m.堀外 }, 升 = 8, 紙 = 縁の紙(Math.ceil(区.w / 升) + 1, Math.ceil(区.h / 升) + 1);
+    if (紙) {
+      const q = 紙.getContext("2d"), im2 = q.createImageData(紙.width, 紙.height);
+      for (let j = 0; j < 紙.height; j++) for (let i = 0; i < 紙.width; i++) {
+        im2.data[(j * 紙.width + i) * 4 + 3] = Math.round(255 * 区の縁の度(縁, OX + (i + 0.5) * 升, OY + (j + 0.5) * 升));
+      }
+      q.putImageData(im2, 0, 0);
+      g.globalCompositeOperation = "destination-in"; g.imageSmoothingEnabled = true;
+      g.drawImage(紙, 0, 0, PX(紙.width * 升), PX(紙.height * 升));
+      g.globalCompositeOperation = "source-over";
+    }
   }
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
@@ -3386,7 +3460,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
     const 陣fx = Math.cos(陣向2), 陣fy = Math.sin(陣向2);
     const 陣横半 = 2 * 4.6 + 3.4, 陣奥半 = 2 * 4.2 + 3.4;
     const 本陣よけ = !(c.routed || c.withdraw) && !c.手勢;
-    const 家よけ = !b.map && VILLAGES.length > 0 && !(typeof window !== "undefined" && window.__家よけ無し);
+    const 家よけ = (b.map ? 城下の家々().length > 0 : VILLAGES.length > 0) && !(typeof window !== "undefined" && window.__家よけ無し);
     /* 背中越しに率いている手勢（battle/field.js 率いの刻比）は、絵の均し（組の所と勢い・向き・兵の進む向きと描く向き・
        速さの見積もり）を実の秒で効かせる。微速の盤の刻で均すと、押してから兵が歩み出し、向き直るまでに数秒かかる。
        足の速さ（盤の歩の数）はそのまま盤の刻で測る */

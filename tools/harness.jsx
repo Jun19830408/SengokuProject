@@ -21,7 +21,7 @@ export { saveGame, loadGame, clearGame, 記録を並べる, 記録の見出し, 
 export { 置き場, 置き場の名 } from "../src/save/store.js";
 export { initState } from "../src/core/state.js";
 export { 城の年貢の割 } from "../src/core/gun.js";
-export { layoutSea, makeFleet, createSeaBattle, stepSeaBattle, seaAI, 海戦を裁く, fleetShips, fleetCrew, 風向き, SEA, 海の状 } from "../src/battle/sea.js";
+export { layoutSea, makeFleet, createSeaBattle, stepSeaBattle, seaAI, 海戦を裁く, fleetShips, fleetCrew, 風向き, 風の呼び名, SEA, 海の状 } from "../src/battle/sea.js";
 export { SHIPS, 船の割り } from "../src/data/ships.js";
 export { navalPower, isCoastal, seaInterception, resolveSeaBattle, 湊の主, 渡海の船立て, 迎え撃つ船立て, 船立ての力, 一艘の乗り } from "../src/core/naval.js";
 export { TOWNS } from "../src/data/castles.js";
@@ -81,7 +81,7 @@ export { 立体の寄り, 段の境, 段を選ぶ, 段の線, 線の下限, 一m
 /* 野の道（試し：tests/kawa_watari.cjs） */
 export { 野の道 as 野を行く道, 道のり, 渡り場の輪 } from "../src/battle/route.js";
 /* 柵（試し：tests/saku.cjs） */
-export { 柵の一覧, 柵を置く, 柵を解く, 柵を足す, 柵を外す, 柵の線を外す, 柵の地, 柵を引く, 柵を挟む, 柵を踏めるか, 柵を斬る, 柵越しの倍, 結える長さ, 結った長さ, 結えるか, 結える地か, 受け手の柵を結う, 柵を整える, 柵を書き出す, 柵を読み戻す, 柵の厚, 一歩の耐久, 片の長さ, 結う歩の割, 斬る率, 一人の斬り, 取り付く間, 柵を結う兵, 柵を結う鉄砲の割, 虎口の幅, 一歩の費え, 柵の銭を持たせる, 柵の費え, 柵を締める, 隊の前に結う } from "../src/battle/saku.js";
+export { 柵の一覧, 柵を置く, 柵を解く, 柵を足す, 柵を外す, 柵の線を外す, 柵の地, 柵を引く, 柵を挟む, 柵を踏めるか, 柵を斬る, 柵越しの倍, 結える長さ, 結った長さ, 結えるか, 結える地か, 受け手の柵を結う, 柵を整える, 柵の守りを見る, 守りの縄, 柵を書き出す, 柵を読み戻す, 柵の厚, 一歩の耐久, 片の長さ, 結う歩の割, 斬る率, 一人の斬り, 取り付く間, 柵を結う兵, 柵を結う鉄砲の割, 虎口の幅, 一歩の費え, 柵の銭を持たせる, 柵の費え, 柵を締める, 隊の前に結う } from "../src/battle/saku.js";
 export { 地形を改めた, 地形の代 } from "../src/battle/field.js";
 export { createBattle, stepBattle, applyDamage, 放った跡, 放ちの窓, 前面まで, 触れる隔たり, 触れ隙, 触れ上限, 噛み間, 押し力, 塊として立つ, 隊の野の足, 横撃に気づいた, 横撃の気づき秒, 構えの間 as 隊の構えの間, 突撃の足, 騎馬の割 } from "../src/battle/engine.js";
 // 一人働き（武将一人プレイ）のつなぎ：与平が討った兵を、理の人数と一人ずつの絵の両方で減らす

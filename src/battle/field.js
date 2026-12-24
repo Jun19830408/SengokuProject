@@ -136,7 +136,12 @@ function 型を解く() {
 export const 道までの隔たり = (x, y) => 節までの隔たり(ROAD.節, x, y);
 
 export const 道の上か = (x, y) => {
-  for (const r of ROADS) if (r.幅 > 0 && 節までの隔たり(r.節, x, y) < r.幅 / 2) return true;
+  for (const r of ROADS) {
+    if (!(r.幅 > 0)) continue;
+    const 囲 = r.囲;                                   // 道の外枠（城の門の道だけが持つ）。外なら折れ線を測らない
+    if (囲 && (x < 囲.x0 || x > 囲.x1 || y < 囲.y0 || y > 囲.y1)) continue;
+    if (節までの隔たり(r.節, x, y) < r.幅 / 2) return true;
+  }
   return false;
 };
 
@@ -424,17 +429,7 @@ export function genTerrain(seed, opt = {}) {
        動かさない */
     山の裾を回る(ROAD, W, RIVER.bot > RIVER.top ? [川中 - 川幅 * 1.6, 川中 + 川幅 * 1.6] : null);
   }
-  /* 大手道。大手の麓から南へ下り、街道へ合わさる。寄せ手が上ってくる道である */
-  if (城 && 城.大手) {
-    const 麓 = { x: 城.大手.x, y: 城.大手.y };
-    const 合y = Math.min(H - 200, 城.y + 城.r + 180);
-    const 合x = 道のx(ROAD.節, 合y);
-    if (合x != null) {
-      const 節 = [麓, { x: 麓.x + (合x - 麓.x) * 0.12, y: 麓.y + (合y - 麓.y) * 0.55 },
-        { x: 麓.x + (合x - 麓.x) * 0.55, y: 合y - 40 }, { x: 合x, y: 合y }];
-      ROADS.push({ 名: "大手道", 節, 幅: Math.round(ROAD.幅 * 0.85) });
-    }
-  }
+  if (城 && 城.門ら) 城の門の道を通す(城);
 }
 /* 街道は山の裾を回る。遊ぶ人の申し出：「山にでかい道が通っているのは変なので修正してください」。
    もとは街道を南北に引くとき山を見ておらず（山は街道より先に置く）、道が山を真っすぐ登って頂を越えた。盤では細い帯で
@@ -479,6 +474,117 @@ function 山の裾を回る(道, W, 帯) {
     const 南側 = 節.filter((p) => p.y > y1), 北側 = 節.filter((p) => p.y < y0);
     節.length = 0; 節.push(...南側, ...回り, ...北側);
   }
+}
+/* 城の門の道（GDD 9.3）。
+
+   もとは、外の輪の門から城の区の縁まで真っすぐ伸びる短い道を、城の区の絵だけが描いていた（shinga.js）。盤の理に
+   その道は無く、区の縁で唐突に切れていた。大手道は別に、城山の縁から始めて街道へ継いでいたので、城下の手前に
+   道の切り口が残り、城の区の絵の道とは幅も芯（門の真ん中と、土橋の真ん中）も食い違っていた。遊ぶ側の申し出は
+   「唐突に道が切れたり、下部のように集落と不自然に道が繋がっていたりするので、修正してください」であった。
+
+   外の輪の門ごとに、土橋から道を一本通す。大手の道と、街道の側を向いた脇の門の道は街道へ合わさり、ほかの門
+   （搦手と、街道と逆の脇）の道は、その門の向く盤の端へ抜ける。どの道も門から真っすぐ出て、ゆるい曲がりで
+   行き先へ向かう。行き先と曲がりの候補をひと通り試し、川・山・沼・森・堀・出城に掛からず、短く、曲がりの
+   ゆるいものを選ぶ。賽は引かないので、川も森も街道もこれまでと寸分違わない。絵（野の画と城の区の画）も盤の理も、
+   ここで通した同じ道を使う。
+     城.門ら … { 面, x, y（土橋の外の口）, nx, ny（外向き）, 橋（土橋の長さ）, 大手 } の並び
+     城.堀   … 堀の外の際の矩形（城の芯から { hw, hh }）。城.出城 … 出城の空堀の外の際 { x, y, hw, hh }（無ければ null） */
+function 城の門の道を通す(城) {
+  const W = FIELD.w, H = FIELD.h, 街 = ROAD.節, 川 = RIVER.bot > RIVER.top, 済 = [];
+  const 円ら = [[MOUNTAINS, 24, 400], [MARSH, 14, 60], [FORESTS, 6, 5], [WOODS, 4, 2], [HILLS, 0, 2.2], [VILLAGES, 8, 6]];
+  /* その所を道が通るときの障り（零なら障り無し）。半 … 道の半幅 */
+  const 障り = (x, y, 半, 離, 街道へ) => {
+    let v = 0;
+    if (川) { const s = riverShift(x); if (y > RIVER.top + s - 半 - 40 && y < RIVER.bot + s + 半 + 40) v += 1000; }
+    for (const [列, 余, 重] of 円ら) for (const o of 列) {
+      const d = Math.hypot(o.x - x, o.y - y), R = o.r + 半 + 余;
+      if (d < R) v += 重 * (0.5 + (1 - d / R));
+    }
+    if (離 > 30 && Math.abs(x - 城.x) < 城.堀.hw + 半 + 26 && Math.abs(y - 城.y) < 城.堀.hh + 半 + 26) v += 600;
+    const 出 = 城.出城;
+    if (出 && Math.abs(x - 出.x) < 出.hw + 半 + 16 && Math.abs(y - 出.y) < 出.hh + 半 + 16) v += 600;
+    for (const r of 済) if (節までの隔たり(r.節, x, y) < r.幅 / 2 + 半 + 60) v += 40;
+    if (!街道へ && 節までの隔たり(街, x, y) < ROAD.幅 / 2 + 半 + 40) v += 30;
+    return v;
+  };
+  /* 街道の節を百歩ほどの刻みで辿る。{ x, y, ux, uy（南へ向かう向き） } */
+  const 街の点 = [];
+  for (let i = 0; i + 1 < 街.length; i++) {
+    const p = 街[i + 1], q = 街[i], L = Math.hypot(q.x - p.x, q.y - p.y);
+    if (!L) continue;
+    const 刻 = Math.max(1, Math.round(L / 100));
+    for (let k = 0; k < 刻; k++) 街の点.push({ x: p.x + (q.x - p.x) * k / 刻, y: p.y + (q.y - p.y) * k / 刻, ux: (q.x - p.x) / L, uy: (q.y - p.y) / L });
+  }
+  const 街横 = 道のx(街, 城.y);
+  const 街の側 = 街横 == null ? "" : 街横 >= 城.x ? "E" : "W";
+  const 振 = (Math.abs(Math.round(城.x * 3 + 城.y * 7)) % 97) / 97;      // 端へ抜ける道の、横へ寄る向きと量（城ごと）
+  城.門ら.slice().sort((a, b) => (b.大手 ? 1 : 0) - (a.大手 ? 1 : 0)).forEach((g, 番) => {
+    const 幅 = Math.round(ROAD.幅 * (g.大手 ? 0.85 : 0.7)), 半 = 幅 / 2, 街道へ = g.大手 || g.面 === 街の側;
+    const 真 = g.大手 ? 150 : 90;                                        // 門から真っすぐ出る長さ
+    const A = { x: g.x + g.nx * 真, y: g.y + g.ny * 真 };
+    const 先ら = [];                                                     // { x, y, 向x, 向y（着くときの向き）, 費 }
+    if (街道へ) {
+      for (const p of 街の点) {
+        if (p.y < 60 || p.y > H - 260) continue;
+        if (g.大手 ? p.y < 城.y + 城.堀.hh + 120 : Math.abs(p.y - g.y) > 城.r * 1.3) continue;
+        if (川 && p.y > RIVER.top + riverShift(p.x) - 190) continue;
+        const 横 = g.x >= p.x ? -1 : 1;                                   // 城から街道へ向かう横の向き
+        /* 大手道は、街道が川を渡った先で分かれる。橋から城へ上る人の遠回りになるほど、合わさる所を選びにくくする */
+        const 費 = g.大手 ? Math.abs((川 ? RIVER.top + riverShift(p.x) - 190 : H - 260) - p.y) / (川 ? 150 : 600) : 0;
+        for (const 傾 of [0, 0.6, 1.1]) {                                  // 街道に直に当たるか、南へ流れて合わさるか
+          const vx = 横 * Math.cos(傾) + p.ux * Math.sin(傾) * 0.6, vy = Math.sin(傾), L = Math.hypot(vx, vy);
+          先ら.push({ x: p.x, y: p.y, 向x: vx / L, 向y: vy / L, 費 });
+        }
+      }
+    } else {
+      const 縦 = g.ny !== 0, 奥 = 縦 ? (g.ny > 0 ? H + 30 - A.y : A.y + 30) : (g.nx > 0 ? W + 30 - A.x : A.x + 30);
+      const 寄り = (番 % 2 ? 1 : -1) * (振 < 0.5 ? 1 : -1) * (0.16 + 振 * 0.16);   // まっすぐ抜ける道は人の手のものに見えない
+      for (let k = -6; k <= 6; k++) {
+        const 横 = k / 6 * 0.75;
+        const x = 縦 ? A.x + 奥 * 横 : A.x + g.nx * 奥, y = 縦 ? A.y + g.ny * 奥 : A.y + 奥 * 横;
+        if (縦 ? x < 80 || x > W - 80 : y < 80 || y > H - 80) continue;
+        for (const 傾 of [-0.35, 0, 0.35]) {
+          const c = Math.cos(傾), n = Math.sin(傾);
+          先ら.push({ x, y, 向x: g.nx * c - g.ny * n, 向y: g.ny * c + g.nx * n, 費: Math.abs(横 - 寄り) * 5 });
+        }
+      }
+    }
+    let 良 = null, 値 = Infinity;
+    for (const e of 先ら) {
+      const D = Math.hypot(e.x - A.x, e.y - A.y);
+      if (D < 60) continue;
+      for (const κ1 of [0.28, 0.46]) for (const κ2 of [0.22, 0.42]) {
+        const c1 = { x: A.x + g.nx * D * κ1, y: A.y + g.ny * D * κ1 }, c2 = { x: e.x - e.向x * D * κ2, y: e.y - e.向y * D * κ2 };
+        const 分 = 18;
+        let v = e.費, px = A.x, py = A.y, 前 = Math.atan2(g.ny, g.nx), 長 = 0;
+        for (let i = 1; i <= 分 && v < 値; i++) {
+          const t = i / 分, s = 1 - t, a = s * s * s, b = 3 * s * s * t, c = 3 * s * t * t, d = t * t * t;
+          const x = a * A.x + b * c1.x + c * c2.x + d * e.x, y = a * A.y + b * c1.y + c * c2.y + d * e.y;
+          const L = Math.hypot(x - px, y - py), 向 = Math.atan2(y - py, x - px);
+          let 曲 = 向 - 前; if (曲 > Math.PI) 曲 -= 2 * Math.PI; if (曲 < -Math.PI) 曲 += 2 * Math.PI;
+          長 += L;
+          if (g.大手 && y < py) v += (py - y) / 45;                       // 大手の道は、街道へ向けて北へ戻らない
+          v += 障り(x, y, 半, 真 + 長, 街道へ) * L / 60 + Math.abs(曲) * 1.6 + Math.max(0, Math.abs(曲) / Math.max(1, L) * 200 - 1) ** 2 * 3;
+          px = x; py = y; 前 = 向;
+        }
+        v += 長 / 260;
+        if (v < 値) { 値 = v; 良 = { e, c1, c2, 長 }; }
+      }
+    }
+    if (!良) return;
+    /* 折れ線に起こす。土橋の内の口から始め、真っすぐの所のあとは曲線を七十歩ほどの刻みで打つ */
+    const 節 = [{ x: g.x - g.nx * (g.橋 + 6), y: g.y - g.ny * (g.橋 + 6) }, { x: A.x, y: A.y }];
+    const 分 = Math.max(6, Math.min(48, Math.round(良.長 / 70)));
+    for (let i = 1; i <= 分; i++) {
+      const t = i / 分, s = 1 - t, a = s * s * s, b = 3 * s * s * t, c = 3 * s * t * t, d = t * t * t;
+      節.push({ x: a * A.x + b * 良.c1.x + c * 良.c2.x + d * 良.e.x, y: a * A.y + b * 良.c1.y + c * 良.c2.y + d * 良.e.y });
+    }
+    for (const p of 節) { p.x = Math.round(p.x); p.y = Math.round(p.y); }
+    const xs = 節.map((p) => p.x), ys = 節.map((p) => p.y);
+    const 道 = { 名: g.大手 ? "大手道" : `${{ N: "北", S: "南", E: "東", W: "西" }[g.面]}の門の道`, 節, 幅, 門: true,
+      囲: { x0: Math.min(...xs) - 幅, x1: Math.max(...xs) + 幅, y0: Math.min(...ys) - 幅, y1: Math.max(...ys) + 幅 } };
+    済.push(道); ROADS.push(道);
+  });
 }
 /* 折れ線の道が、縦 y を横切る所の横（無ければ null） */
 function 道のx(節, y) {

@@ -45,7 +45,7 @@ export function layoutSea(seed, men, 艘) {
   return 海の状;
 }
 
-export const 風の呼び名 = () => 風の名[Math.round(海の状.wind / (Math.PI / 4)) % 8];
+export const 風の呼び名 = () => `${風の名[Math.round(海の状.wind / (Math.PI / 4)) % 8]}から`;
 
 /* 船を仕立てる。艘数と技量から、大船・中船・小船の割りを決める。 */
 export function 船を並べる(艘, skill) {

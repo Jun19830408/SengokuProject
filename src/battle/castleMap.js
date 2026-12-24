@@ -477,10 +477,16 @@ function 広い盤に据える(m, ext, opt) {
     const x1 = Math.min(W, Math.ceil(m.cx + 域r + 8)), y1 = Math.min(H, Math.ceil(m.cy + 域r + 8));
     m.区 = { x0, y0, w: x1 - x0, h: y1 - y0 }; }
   const o = m.layers[0];
-  const 大手 = o.gates.find((g) => g.face === "S") || null;
+  const 大手 = o.gates.find((g) => g.face === "S") || o.gates[0] || null, 出 = m.出城;
+  /* 堀の外の際。外の輪の門の土橋は、ここから城の側へ堀の幅だけ伸びる */
+  m.堀外 = { hw: ext.w, hh: ext.h };
   genTerrain(opt.種 != null ? opt.種 : FIELD_SEED, {
-    城: { x: m.cx, y: m.cy, r: 域r,
-      大手: 大手 ? { x: m.cx + (o.ox || 0) + gateOpenU(大手), y: m.cy + 域r * 0.94 } : null },
+    城: { x: m.cx, y: m.cy, r: 域r, 堀: m.堀外,
+      出城: 出 ? { x: m.cx + 出.ox, y: m.cy + 出.oy, hw: 出.hw + m.t + 出.堀, hh: 出.hh + m.t + 出.堀 } : null,
+      門ら: o.gates.map((g) => {
+        const a = axisOf(o, g), p = fromUV(m, a, gateOpenU(g), a.along === "x" ? ext.h : ext.w), n = fromUV(m, a, gateOpenU(g), (a.along === "x" ? ext.h : ext.w) + 1);
+        return { 面: g.face, x: p.x, y: p.y, nx: Math.round(n.x - p.x), ny: Math.round(n.y - p.y), 橋: m.moat.band, 大手: g === 大手 };
+      }) },
   });
 }
 
@@ -607,12 +613,26 @@ export function 寄せ手の陣(m, i, n) {
   return 置く(x0, y0);
 }
 
-/* その所が城山の内か（広い盤のときだけ意味を持つ。狭い盤なら盤じゅうが城） */
+/* その所が城山の内か（広い盤のときだけ意味を持つ。狭い盤なら盤じゅうが城）。
+
+   城山の円のほかに、堀の外の際の矩形（m.堀外）の内も城のうちに数える。平城の円は堀の外へ城下のぶんを足した
+   だけなので、矩形の堀の四隅が円からはみ出した（八十五城。清洲で百五十歩ほど）。もとは円の外を一律に野の地で
+   判じ、絵も円の縁で透かしていたので、四隅の堀が絵から消え、理のうえでも堀が無く、そこから堀と塀のあいだへ
+   歩いて入れた */
 export function 城の域か(x, y, m = MAP) {
   if (!m) return false;
   if (!m.域) return true;
   const dx = x - m.域.x, dy = y - m.域.y;
-  return dx * dx + dy * dy <= m.域.r * m.域.r;
+  if (dx * dx + dy * dy <= m.域.r * m.域.r) return true;
+  return !!m.堀外 && Math.abs(dx) <= m.堀外.hw && Math.abs(dy) <= m.堀外.hh;
+}
+/* 城の区の画と高さの図が効く度（〇〜一）。城山の円の八割六分から九割九分と、堀の外の際から五十歩のあいだで、野へ
+   なめらかに溶かす。naname.js（高さの図）と shinga.js（区の画の縁）が同じものを使う。区 … { cx, cy, r, 堀外 } */
+export function 区の縁の度(区, x, y) {
+  const dx = x - 区.cx, dy = y - 区.cy, 滑 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  const 円 = 滑((0.99 - Math.hypot(dx, dy) / 区.r) / 0.13);
+  if (円 >= 1 || !区.堀外) return 円;
+  return Math.max(円, 滑((50 - Math.hypot(Math.max(0, Math.abs(dx) - 区.堀外.hw), Math.max(0, Math.abs(dy) - 区.堀外.hh))) / 42));
 }
 
 /* 後詰の入り口（core/gotsume.js 盤に来る後詰・engine.js 後詰を入れる）。
@@ -837,7 +857,7 @@ export function castleTerrainAt(x, y) {
   const dx = x - m.cx, dy = y - m.cy;
   if (m.付城) { const 付 = 付城の地(m, x, y); if (付) return 付; }   // 付城は城山の外にある
   /* 広い盤では、城山の外は野の地で判ずる（null を返せば field.js が野を引く） */
-  if (m.域 && (x - m.域.x) ** 2 + (y - m.域.y) ** 2 > m.域.r * m.域.r) return null;
+  if (m.域 && !城の域か(x, y, m)) return null;
   for (const l of m.layers) for (const g of l.gates) if (masuWall(m, l, g, dx, dy)) return "wall";
   // 施設は壁より先に判定する。崩れた施設はもう塞がない。
   for (const f of m.fac) {
@@ -1008,10 +1028,10 @@ const 格子の内 = (m, nv, x, y) => !m.域 || (x >= nv.x0 && y >= nv.y0 && x <
 const 跨がぬ地 = { moat: 1, karabori: 1, deep: 1, ford: 1 };
 
 /* 城山の縁の継ぎ目。城山の外から内へ（内から外へ）向かう道は、ここで野の道と城の道を
-   継ぐ。城の中ほどから、外の所の方角へ、城山の半径の九割の所 */
-function 継ぎ目(m, x, y) {
+   継ぐ。城の中ほどから、外の所の方角へ、城山の半径の九割の所。先 … 城の内の側の端（向かう所か、出てきた所） */
+function 継ぎ目(m, x, y, 先) {
   const a = Math.atan2(y - m.域.y, x - m.域.x);
-  const 点 = (f) => ({ x: m.域.x + Math.cos(a) * m.域.r * f, y: m.域.y + Math.sin(a) * m.域.r * f });
+  const 点 = (f, 角 = a) => ({ x: m.域.x + Math.cos(角) * m.域.r * f, y: m.域.y + Math.sin(角) * m.域.r * f });
   /* 九割の所が、堀や空堀の中、あるいは塀ぎわ（堀と塀のあいだの帯）に落ちたなら、同じ向きのまま外へ
      ずらして、開けた所で継ぐ。城の大きい小谷城では、南東から寄せる隊の継ぎ目が塀の角のすぐ外に落ち、
      隊は野の道の終わりにその角へ入り込んで、塀ぎわで詰まっていた */
@@ -1021,9 +1041,22 @@ function 継ぎ目(m, x, y) {
     const i = Math.floor((p.x - nv.x0) / nv.CS), j = Math.floor((p.y - nv.y0) / nv.CS);
     if (i < 0 || j < 0 || i >= nv.w || j >= nv.h) return false;
     const k = j * nv.w + i;
-    return !!nv.ok[k] && !(nv.際 && nv.際[k]) && !跨がぬ地[terrainAt(p.x, p.y)];
+    if (!nv.ok[k] || (nv.際 && nv.際[k]) || 跨がぬ地[terrainAt(p.x, p.y)]) return false;
+    // 堀の内の帯は開けた所に数えない（堀を越えてしか継げない）
+    return !m.堀外 || Math.abs(p.x - m.域.x) > m.堀外.hw || Math.abs(p.y - m.域.y) > m.堀外.hh;
   };
-  for (let f = 0.9; f < 0.995; f += 0.01) { const p = 点(f); if (開けた(p)) return p; }
+  const 探す = (角) => { for (let f = 0.9; f < 0.995; f += 0.01) { const p = 点(f, 角); if (開けた(p)) return p; } return null; };
+  const 直 = 探す(a);
+  if (直) return 直;
+  /* 平城の堀の四隅は城山の円からはみ出すので、その向きには開けた所が無い。左右へ少しずつ向きを振って、
+     先に近いほうの辺の前で継ぐ */
+  for (let k = 1; k <= 16; k++) {
+    const 列 = [探す(a + k * 0.07), 探す(a - k * 0.07)].filter(Boolean);
+    if (!列.length) continue;
+    if (列.length < 2 || !先) return 列[0];
+    const 遠 = (p) => Math.hypot(p.x - x, p.y - y) + Math.hypot(p.x - 先.x, p.y - 先.y);
+    return 遠(列[0]) <= 遠(列[1]) ? 列[0] : 列[1];
+  }
   return 点(0.9);
 }
 /* 野の道（route.js）。行き着けなければ真っすぐ */
@@ -1036,11 +1069,11 @@ function 継いだ道(m, x0, y0, x1, y1) {
   const 始内 = 格子の内(m, nv, x0, y0), 終内 = 格子の内(m, nv, x1, y1);
   if (!始内 && !終内) return 野を行く(x0, y0, x1, y1);
   if (!始内) {
-    const e = 継ぎ目(m, x0, y0);
+    const e = 継ぎ目(m, x0, y0, { x: x1, y: y1 });
     const 内 = navPath(m, e.x, e.y, x1, y1);
     return [...野を行く(x0, y0, e.x, e.y).map((p, i, a) => (i === a.length - 1 ? { ...p, r: 60 } : p)), ...(内 || [{ x: x1, y: y1, r: 26 }])];
   }
-  const e = 継ぎ目(m, x1, y1);
+  const e = 継ぎ目(m, x1, y1, { x: x0, y: y0 });
   const 内 = navPath(m, x0, y0, e.x, e.y);
   return [...(内 || [{ x: e.x, y: e.y, r: 40 }]), ...野を行く(e.x, e.y, x1, y1)];
 }
@@ -1546,53 +1579,101 @@ export function 門までの見当(m, x, y, g) {
 
 /* 攻め口を割り振る。采配の寄せ手と「門を破る」を命じた隊が、次に向かう門。
 
-   いま攻められる輪（攻める輪）の門のうちから、向かう隊のいちばん少ない門を選ぶ。向かう隊が
-   同じ数の門どうしでは、門のほうから見ていちばん近い隊を引き当てる（南の隊が北の門へ、北の隊が
-   南の門へと行き違わないように）。こうして門の数より隊が多ければ、どの門にも隊が回り、
-   隊の数の差は一つまでに収まる。
+   いま攻められる門のうちから、向かう隊のいちばん少ない門を選ぶ。向かう隊が同じ数の門どうしでは、
+   いま攻められるいちばん内の輪（攻める輪）の門を先にし、同じ輪なら門のほうから見ていちばん近い隊を
+   引き当てる（南の隊が北の門へ、北の隊が南の門へと行き違わないように）。こうして門の数より隊が
+   多ければ、どの門にも隊が回り、余る隊は内の輪の門から順に二番手として控える。
 
    もとは道のりに「すでにその門へ向かう隊の数×九百歩」を足して選んでいた（engine.js 攻め口を
    選ぶ）。九百歩より遠い門へは隊が回らず、広い盤の小さな城や、寄せ手から見て城の裏に回る門は
    いつまでも手薄だった。遊ぶ側の申し出は「城門が複数ある場合（それぞれの段ごと）、武将が複数
    いるのであれば、満遍なく城門ごとに攻めるように移動させてください」であった。四方の門へ
    同時に寄せれば、城方の守りも門ごとに分かれる。
+
+   外の輪の門も攻め口に数える。もとはいちばん内の輪の門だけから選んだので、表の門が破れたとたんに、裏の搦手門へ
+   回っていた隊が着く前に行き先を変え、搦手門は落城まで誰も攻めなかった（岡崎・岩村・長島・小田原で測った）。
+   遊ぶ側の申し出は「攻める側は武将数に問題がなければ各攻め口全部を攻めるようにしたいです。ダブるようなら
+   その時点でどこかの攻め口で待機する感じです」であった。ただし、その輪の内へ入った隊は外の門へ戻さない。
      要る … 門を選び直す隊の並び
      atkC … 寄せ手の隊のすべて（要る のほかの隊が向かっている門を数える）
    返すのは、隊から門への Map（攻められる門が無ければ空） */
+export const 攻められる門ら = (m) => m.gates.filter((g) => !g.broken && gateReachable(m, g));
+const 隊の所 = (c) => [c.mx == null ? c.x : c.mx, c.my == null ? c.y : c.my];
+/* その隊がその門を攻め口にできるか。いちばん内の輪の門か、その輪の外にいるあいだの外の輪の門 */
+export function 攻め口にできるか(m, c, g, 内 = 攻める輪(m)) {
+  if (g.layer >= 内) return true;
+  const [x, y] = 隊の所(c);
+  return !inLayer(m, m.layers[g.layer], x, y);
+}
+const 立つ寄せ手 = (o) => !o.routed && !o.withdraw && !o.dead && !o.destroyed;
+/* 門ごとの、向かっている隊（要る に挙げた隊は数えない） */
+function 門の荷(門ら, atkC, 除く) {
+  const 荷 = new Map(門ら.map((g) => [g, []]));
+  for (const o of atkC) if (o.gate && 荷.has(o.gate) && 立つ寄せ手(o) && !(除く && 除く.has(o))) 荷.get(o.gate).push(o);
+  return 荷;
+}
 export function 攻め口を割り振る(m, 要る, atkC) {
   const 決 = new Map();
   const 内 = 攻める輪(m);
   if (内 < 0 || !要る.length) return 決;
-  const 門ら = m.gates.filter((g) => g.layer === 内 && !g.broken && gateReachable(m, g));
-  const 荷 = new Map(門ら.map((g) => [g, 0]));
-  const 選び直す = new Set(要る);
-  for (const o of atkC) {
-    if (選び直す.has(o) || !o.gate || !荷.has(o.gate) || o.routed || o.withdraw || o.dead || o.destroyed) continue;
-    荷.set(o.gate, 荷.get(o.gate) + 1);
-  }
+  const 門ら = 攻められる門ら(m);
+  const 荷 = new Map([...門の荷(門ら, atkC, new Set(要る))].map(([g, 列]) => [g, 列.length]));
   const 隔 = new Map();
   const 道のり = (c, g) => {
     const 鍵 = c.id + "|" + g.key;
-    if (!隔.has(鍵)) 隔.set(鍵, 門までの見当(m, c.mx == null ? c.x : c.mx, c.my == null ? c.y : c.my, g));
+    if (!隔.has(鍵)) 隔.set(鍵, 門までの見当(m, ...隊の所(c), g));
     return 隔.get(鍵);
   };
   const 残り = [...要る];
   while (残り.length) {
-    let 少 = Infinity;
-    for (const g of 門ら) 少 = Math.min(少, 荷.get(g));
-    let 選門 = null, 選隊 = -1, 値 = Infinity;
+    let 選門 = null, 選隊 = -1, 荷値 = Infinity, 輪値 = -1, 値 = Infinity;
     for (const g of 門ら) {
-      if (荷.get(g) !== 少) continue;
+      const n = 荷.get(g);
+      if (n > 荷値 || (n === 荷値 && g.layer < 輪値)) continue;
       for (let i = 0; i < 残り.length; i++) {
+        if (!攻め口にできるか(m, 残り[i], g, 内)) continue;
         const v = 道のり(残り[i], g);
-        if (v < 値) { 値 = v; 選門 = g; 選隊 = i; }
+        if (n < 荷値 || g.layer > 輪値 || v < 値) { 荷値 = n; 輪値 = g.layer; 値 = v; 選門 = g; 選隊 = i; }
       }
     }
+    if (選隊 < 0) break;
     const [c] = 残り.splice(選隊, 1);
     決.set(c, 選門);
     荷.set(選門, 荷.get(選門) + 1);
   }
   return 決;
+}
+
+/* 攻め口の先手。門ごとに、取り付いている隊か、いなければ向かっている隊のうちいちばん近い一隊。
+   先手はその門を破るまで離れず、ほかの隊（二番手から後ろ）は余りとみる */
+export function 攻め口の先手(m, atkC) {
+  const 先 = new Map();
+  for (const [g, 列] of 門の荷(攻められる門ら(m), atkC)) {
+    if (!列.length) continue;
+    先.set(g, 列.find((c) => c.id === g.slot)
+      || 列.reduce((a, c) => (門までの見当(m, ...隊の所(c), g) < 門までの見当(m, ...隊の所(a), g) ? c : a)));
+  }
+  return 先;
+}
+/* 空いた攻め口へ回す隊。向かう隊のいない門があれば、余っている隊（先手でない隊）のうちいちばん近い一隊を引き当てる。
+   先手の隊が崩れて攻め口が空いたとき、ほかの門の後ろに控えている隊がそこを埋める。
+     動かせる … 采配で動かしてよい隊か（遊ぶ側が手ずから下知している隊は動かさない） */
+export function 空いた攻め口へ回す(m, atkC, 先, 動かせる) {
+  const 内 = 攻める輪(m), 回す = [];
+  if (内 < 0) return 回す;
+  const 余り = atkC.filter((c) => 立つ寄せ手(c) && c.gate && !c.gate.出城 && 先.has(c.gate) && 先.get(c.gate) !== c
+    && 動かせる(c) && !c.squads.some((q) => q.engaged));
+  for (const g of 攻められる門ら(m)) {
+    if (先.has(g)) continue;
+    let 選 = null, 値 = Infinity;
+    for (const c of 余り) {
+      if (回す.includes(c) || !攻め口にできるか(m, c, g, 内)) continue;
+      const v = 門までの見当(m, ...隊の所(c), g);
+      if (v < 値) { 値 = v; 選 = c; }
+    }
+    if (選) 回す.push(選);
+  }
+  return 回す;
 }
 
 /* 一隊だけの攻め口（攻め口を割り振る の一隊ぶん）。向かう隊のいちばん少ない門の、いちばん近いもの */
