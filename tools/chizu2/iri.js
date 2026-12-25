@@ -6,7 +6,7 @@ import { 遠近の兵 } from "./src/battle/shinga.js";
 import { 盤を量る } from "./chikei.js";
 import { 描き手を作る, 眺めを作る, 地へ, 質ら, 兵を整える手 } from "./egaku.js";
 import { 兵の棚を作る } from "./hei.js";
-import { 場面ら, 軍勢を据える } from "./bamen.js";
+import { 場面ら, 軍勢を据える, 陣の所 } from "./bamen.js";
 import { rad, clamp } from "./gl.js";
 
 const $ = (id) => document.getElementById(id), コマ = () => new Promise((r) => requestAnimationFrame(r)), 速 = 0.12;
@@ -26,7 +26,7 @@ const はじめの眺め = () => { const S = 場面ら[場名].眺, v = 眺め�
 const 画を合わせる = () => { const cv = 手 ? 手.gl.canvas : null; if (!cv) return; const k = Math.min(質ら[質].倍率, window.devicePixelRatio || 1), w = Math.max(2, Math.round(cv.clientWidth * k)), h = Math.max(2, Math.round(cv.clientHeight * k)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } };
 async function 開く(名, 眺を残す) { const 我 = ++番, 前目 = 眺を残す && 目 ? { ...目 } : null; 場名 = 名; for (const k of Object.keys(場面ら)) $("ba-" + k).className = k === 名 ? "on" : ""; $("setsu").textContent = 場面ら[名].説; $("kekka").style.display = "none"; 告("地形を量っています"); await コマ(); await コマ(); if (我 !== 番) return;
   const t0 = performance.now(); if (手) { const e = 手.gl.getExtension("WEBGL_lose_context"); 手.捨てた = true; if (e) e.loseContext(); } 手 = 棚 = 兵手 = null; const 古 = $("e"), cv = document.createElement("canvas"); cv.id = "e"; 古.replaceWith(cv); 指を付ける(cv);
-  try { 場面ら[名].据える(); 盤 = 盤を量る(); b = 軍勢を据える(名); await コマ(); if (我 !== 番) return; const H = 描き手を作る(cv, 盤, { ...質ら[質], 日方: 場面ら[名].日方 }); if (!H) { 告("このブラウザでは、新しい地図を描けません（WebGL2 が使えません）。"); return; }
+  try { 場面ら[名].据える(); 盤 = 盤を量る({ 開け: 陣の所(名) }); b = 軍勢を据える(名); await コマ(); if (我 !== 番) return; const H = 描き手を作る(cv, 盤, { ...質ら[質], 日方: 場面ら[名].日方 }); if (!H) { 告("このブラウザでは、新しい地図を描けません（WebGL2 が使えません）。"); return; }
     cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (H.捨てた) return; H.捨てた = true; 番++; if (質 === "標準") { 任せ = false; 告("描く装置の記憶が足りないようなので、軽い描き方に替えます。"); setTimeout(() => 質を替える("軽"), 500); } else 告("描く装置が止まりました。画面を開き直してください。"); }); let 前 = performance.now(); for (const s of H.支度()) if (performance.now() - 前 > 24) { 告(s + "を支度しています"); await コマ(); if (我 !== 番) return; 前 = performance.now(); }
     手 = H; 棚 = 兵の棚を作る(H.G, { 寸: 1024, 層: 質ら[質].札層, 限: 13000, 焼ms: 6 }); 兵手 = 兵を整える手(H, 棚, 遠近の兵, 13000); if (前目) 目 = 前目; else はじめの眺め(); 画を合わせる();
     /* はじめの眺めに映る兵の絵を、先に焼いておく（長くても六秒で切り上げる。残りは動かしながら焼く） */
