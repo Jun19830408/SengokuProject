@@ -69,7 +69,7 @@ void main(){vec2 p=v.xz;vec3 m=normalize(n);vec4 c=地の色(p,m,.5,mix(vec3(1.)
 export const 影だけ = `void main(){}`;
 
 /* 木。一本一枚の札で、眺める高さに合わせて姿を替える。遠くは番の大きい木から縮めて間引く */
-export const 木頂 = `layout(location=0) in vec2 c;layout(location=1) in vec4 b;layout(location=2) in vec4 m;uniform mat4 u_vp;uniform vec3 u_cam,u_sun,u_ma;uniform float u_hw[8];out vec2 t;out vec3 v,R,F,Dv;flat out vec3 u;out float hh;
+export const 木頂 = `layout(location=0) in vec2 c;layout(location=1) in vec4 b;layout(location=2) in vec4 m;uniform mat4 u_vp;uniform vec3 u_cam,u_sun,u_ma;uniform float u_hw[8];out vec2 t,t2,cy;out vec3 v,R,F,Dv;flat out vec3 u;flat out float 移;out float hh;
 void main(){float h=b.w;int kk=int(m.x+.5),k=kk&7;float 駒=float(kk>>3);vec3 up=vec3(0.,1.,0.);float D=distance(b.xyz,u_cam);float f=clamp(pow(u_ma.x/max(D,1.),1.35),u_ma.y,1.),s=f>=1.?1.:clamp((f-m.w)/(.16*f),0.,1.),広=f>=1.?1.:mix(1.,min(1.75,inversesqrt(f)),.8);
 #ifdef HIKAGE
 vec3 d=u_sun;
@@ -80,19 +80,30 @@ float p=asin(clamp(d.y,-1.,1.));
 #ifdef HIKAGE
 float col=6.,pt=p;
 #else
-float hi=step(28.*.0174533,p),tp=step(52.*.0174533,p);float pt=mix(mix(15.,40.,hi),66.,tp)*.0174533;float col=mix(駒+hi*3.,7.,tp);
+/* 焼いた三つの眺め（十五度・四十度・六十六度）のあいだは、二枚を混ぜて移る。境で切り替えると、手前の木が一コマで跳ねて見える */
+float 段=step(46.*.0174533,p),移る=mix(smoothstep(22.*.0174533,34.*.0174533,p),smoothstep(46.*.0174533,58.*.0174533,p),段);float col=駒+段*3.,列=mix(駒+3.,7.,段),pt=mix(15.,40.,段)*.0174533,次=mix(40.,66.,段)*.0174533;if(移る>=1.){col=列;pt=次;移る=0.;}
 #endif
-R=normalize(cross(up,d));vec3 U=cross(d,R);float w=u_hw[k]*広;h*=s;vec3 P=b.xyz-up*h*.012+R*(c.x*w*h)+U*((c.y*.66+.5*cos(pt))*h);
-v=P;Dv=d;hh=h;F=normalize(vec3(d.x,0.,d.z));u=vec3(m.y,m.z,float(k));t=(vec2(col,float(k))+vec2(.5+c.x*m.y*.494,.5+c.y*.494))/8.;gl_Position=s<=0.?vec4(0.,0.,-2.,1.):u_vp*vec4(P,1.);}`;
+R=normalize(cross(up,d));vec3 U=cross(d,R);float w=u_hw[k]*広;h*=s;float 縦=c.y*.66+.5*cos(pt);
+#ifndef HIKAGE
+移=移る;if(移る>0.){float o=.25*(cos(pt)+cos(次));縦=c.y*(.66+.25*abs(cos(pt)-cos(次)))+o;}cy=vec2((縦-.5*cos(pt))/.66,(縦-.5*cos(次))/.66);
+#endif
+vec3 P=b.xyz-up*h*.012+R*(c.x*w*h)+U*(縦*h);
+v=P;Dv=d;hh=h;F=normalize(vec3(d.x,0.,d.z));u=vec3(m.y,m.z,float(k));
+#ifdef HIKAGE
+t=(vec2(col,float(k))+vec2(.5+c.x*m.y*.494,.5+c.y*.494))/8.;
+#else
+t=(vec2(col,float(k))+vec2(.5+c.x*m.y*.494,.5+cy.x*.494))/8.;t2=(vec2(列,float(k))+vec2(.5+c.x*m.y*.494,.5+cy.y*.494))/8.;
+#endif
+gl_Position=s<=0.?vec4(0.,0.,-2.,1.):u_vp*vec4(P,1.);}`;
 export const 木面 = 光 + `vec3 解(vec2 e){e=e*2.-1.;vec3 n=vec3(e.xy,1.-abs(e.x)-abs(e.y));float t=max(-n.z,0.);n.x+=n.x>=0.?-t:t;n.y+=n.y>=0.?-t:t;return normalize(n);}
-in vec2 t;in vec3 v,R,F,Dv;flat in vec3 u;in float hh;out vec4 o;uniform sampler2D u_ta,u_tn;uniform vec3 u_tint[8];
-void main(){vec4 a=texture(u_ta,t,-.6);vec2 dx=dFdx(t)*2048.,dy=dFdy(t)*2048.;float lod=max(0.,.5*log2(max(dot(dx,dx),dot(dy,dy))));float al=a.a*(1.+lod*.16);float 近=smoothstep(22.,46.,distance(v,u_cam));/* 目の前の木は薄く消す */
+in vec2 t,t2,cy;in vec3 v,R,F,Dv;flat in vec3 u;flat in float 移;in float hh;out vec4 o;uniform sampler2D u_ta,u_tn;uniform vec3 u_tint[8];
+void main(){vec4 a=texture(u_ta,t,-.6),e=texture(u_tn,t,-.6);if(移>0.){a*=step(abs(cy.x),1.);vec4 b=texture(u_ta,t2,-.6)*step(abs(cy.y),1.),f=texture(u_tn,t2,-.6);e=mix(e,f,clamp(移*b.a/max(mix(a.a,b.a,移),.01),0.,1.));a=mix(a,b,移);}vec2 dx=dFdx(t)*2048.,dy=dFdy(t)*2048.;float lod=max(0.,.5*log2(max(dot(dx,dx),dot(dy,dy))));float al=a.a*(1.+lod*.16);float 近=smoothstep(22.,46.,distance(v,u_cam));/* 目の前の木は薄く消す */
 #ifdef MS
 al=clamp((al-.44)/max(fwidth(al),.02)+.5,0.,1.)*近;if(al<.06)discard;
 #else
 if(al<.44||近<.5)discard;al=1.;
 #endif
-vec4 e=texture(u_tn,t,-.6);vec3 q=解(e.xy);vec3 n=normalize(R*q.x*u.x+vec3(0.,1.,0.)*q.y+F*q.z);vec3 p=v+Dv*((e.w-.5)*1.4*hh);
+vec3 q=解(e.xy);vec3 n=normalize(R*q.x*u.x+vec3(0.,1.,0.)*q.y+F*q.z);vec3 p=v+Dv*((e.w-.5)*1.4*hh);
 float ao=e.z;float s=影(p,.55+hh*.012);float nl=max(dot(n,u_sun)*.90+.10,0.);vec3 c=a.rgb/max(a.a,.5)*u_tint[int(u.z+.5)]*mix(vec3(.72,.84,.84),vec3(1.30,1.18,.92),u.y);
 float bk=pow(max(dot(-Dv,u_sun)*.5+.5,0.),3.);vec3 L=SUNC*(nl*(.35+.65*ao)+bk*.22*ao)*s+天(n,ao*ao*.85+.02);o=vec4(調(霞(c*L*.92,p)),al);}`;
 export const 木影面 = `in vec2 t;in vec3 v,R,F,Dv;flat in vec3 u;in float hh;uniform sampler2D u_ta,u_tn;uniform float u_dz;void main(){if(texture(u_ta,t).a<.45)discard;gl_FragDepth=clamp(gl_FragCoord.z-(texture(u_tn,t).w-.5)*1.4*hh*u_dz,0.,1.);}`;
