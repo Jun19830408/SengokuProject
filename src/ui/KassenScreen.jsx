@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { 場面を選ぶ } from "../audio/oto.js";
 import { BattleScreen } from "./BattleScreen.jsx";
 import { 合戦一覧, 合戦を仕立てる, 合戦を控える, 合戦を戻す, 合戦を畳む, 合戦の結び, 控えの鍵, 続けられる控えか } from "../battle/kassen.js";
+import { 実の出典 } from "../battle/jitsu/ba.js";
 import { 置き場 } from "../save/store.js";
 import { U, fmt } from "../core/util.js";
 import { corpsMen } from "../battle/corps.js";
@@ -175,6 +176,8 @@ export function KassenScreen({ land, onTitle }) {
             {k.布陣.some((d) => d.旗 === "黄") ? <>、去就の定まらぬ隊が<b style={{ color: "#B08A10" }}>黄</b>である。黄の隊は撃ちも撃たれもしない。
             条件が揃えば旗色が決まり、そこで初めて動き出す。</> : <>である。{k.柵 && k.柵.length ? "柵は結った側の兵だけが越えられる。寄せ手は虎口（切れ目）を突くか、取り付いて斬り壊すほかない。" : ""}</>}
           </div>
+          {/* 実際の標高から起こした盤の、元のデータの出典（使う条件として示す） */}
+          {k.元 && <div style={{ fontSize: 10, color: U.dim, lineHeight: 1.6, marginTop: 10, paddingTop: 8, borderTop: `1px solid ${U.line2}` }}>戦場の地形　{実の出典}</div>}
         </div>
 
         <button className="btn" style={{ marginTop: 18, padding: "10px 16px" }} onClick={onTitle}>題へ戻る</button>

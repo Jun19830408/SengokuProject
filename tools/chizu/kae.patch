@@ -52,8 +52,8 @@
    if (b.phase === "deploy" && !b.筋書き && (!b.map || (b.map.広い && (b.attacker === "P" || b.朝の布陣)))) 自陣の帯を描く(ctx, ownZone(b), S, cam.s, dpr);
  
    // 川の流れ（mori.js）。水面の筋が下手へ流れる
--  if (!b.map || b.map.広い) 川の流れを描く(ctx, (typeof performance !== "undefined" ? performance.now() : 0) / 1000, 1);
-+  if (!上地 && (!b.map || b.map.広い)) 川の流れを描く(ctx, (typeof performance !== "undefined" ? performance.now() : 0) / 1000, 1);
+-  if ((!b.map || b.map.広い) && !実の場) 川の流れを描く(ctx, (typeof performance !== "undefined" ? performance.now() : 0) / 1000, 1);
++  if (!上地 && (!b.map || b.map.広い) && !実の場) 川の流れを描く(ctx, (typeof performance !== "undefined" ? performance.now() : 0) / 1000, 1);
    // 集落の家と湿地の葦（sato.js）。兵を一人ずつ描く寄りでは、兵と前後を重ねて描く
    if ((!b.map || b.map.広い) && 縮 < 1 && !個人絵) {
      // 引いた眺めは、木・家・葦を一度だけ焼いておいた画を貼る（無ければ一本ずつ）

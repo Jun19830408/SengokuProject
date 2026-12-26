@@ -90,8 +90,8 @@ export function 合戦を仕立てる(id, 味方旗) {
   b.attacker = 攻;
   if (k.引き際の大勢) b.引き際の大勢 = k.引き際の大勢;   // 隊が一つずつ戦場を退く「大勢」の目（engine.js 隊の引き際）
   /* 崩れた隊の退く縁。corps.js 退き先 は b.face（攻め口の方角）と b.myFar で決めるので、資料の
-     退き {旗: "東"|"西"|"北"|"南"} から据える。長篠は武田が東へ、織田・徳川が西へ退く。
-     資料に無ければ createBattle のまま（関ヶ原はこれまでどおり） */
+     退き {旗: "東"|"西"|"北"|"南"} から据える。長篠は武田が東へ、織田・徳川が西へ、関ヶ原は西軍が
+     西へ、東軍が東へ退く。資料に無ければ createBattle のまま */
   if (k.退き && k.退き[味方旗]) {
     const 方 = k.退き[味方旗];
     const 縦 = 方 === "北" || 方 === "南";
@@ -595,7 +595,7 @@ export function 合戦を控える(b) {
       m: Math.round(c.morale), h: Math.round(c.fatigue), o: c.order, 形: c.formation,
       tx: Math.round(c.tx), ty: Math.round(c.ty),
       状: (c.dead ? 1 : 0) | (c.destroyed ? 2 : 0) | (c.routed ? 4 : 0) | (c.withdraw ? 8 : 0)
-        | (c.日和見 ? 16 : 0) | (c.縛り ? 32 : 0) | (c.控え ? 64 : 0) | (c.auto ? 128 : 0),
+        | (c.日和見 ? 16 : 0) | (c.縛り ? 32 : 0) | (c.控え ? 64 : 0) | (c.auto ? 128 : 0) | (c.不戦 ? 256 : 0),
       旗: c.筋 ? c.筋.旗 : null, detach: !!c.detach, 令: c.筋の下知 || undefined,
     })).filter((d) => !d.detach),
     /* 組は、隊ではなく組の名で控える。
@@ -629,6 +629,7 @@ export function 合戦を戻す(控) {
     c.dead = !!(d.状 & 1); c.destroyed = !!(d.状 & 2); c.routed = !!(d.状 & 4);
     c.withdraw = !!(d.状 & 8); c.日和見 = !!(d.状 & 16);
     c.縛り = (d.状 & 32) ? (c.縛り || "南宮山") : null; c.控え = !!(d.状 & 64); c.auto = !!(d.状 & 128);
+    c.不戦 = !!(d.状 & 256);                       // もとは控えておらず、続きから始めると、山を下りたはずの毛利勢と動き出した島津勢がまた動かなくなっていた
     c.筋の下知 = d.令 || null;
     if (d.旗 && c.筋) { c.筋.旗 = d.旗; c.color = d.旗 === "黄" ? 黄の色 : 旗色を引く(b.筋書き)[d.旗]; }
   }

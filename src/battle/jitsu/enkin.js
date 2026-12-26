@@ -106,8 +106,9 @@ export function 遠近を作る(場, 宿) {
   /* 支度を ms ミリ秒ぶん進める（毎コマ呼ぶ） */
   const 進める = (b, ms) => { if (段 !== "支度" || 捨てた) return; if (!支度の手) 支度の手 = 支度する(b); const t = 今ms(); try { while (段 === "支度" && 今ms() - t < ms) if (支度の手.next().done) break; } catch (e) { if (typeof console !== "undefined") console.error(e); 失う(); } if (段 === "済") 窓に出す(); };
 
-  const 寸を合わせる = (率) => { if (!目 || !cv) return; const w = Math.max(2, Math.round(目.W * 率)), h = Math.max(2, Math.round(目.H * 率)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } };
-  const 今の線 = () => 眺めを作る({ ...目.形, W: cv.width, H: cv.height });
+  /* 画の下の 隠れ 点ぶん（縦に持った画面の、下から出る操作の欄の下）は、見えないので描かない。画布をその上までに縮め、眺めはもとの丈のまま据える */
+  let 隠れ = 0, 全丈 = 2; const 寸を合わせる = (率) => { if (!目 || !cv) return; const 隠 = Math.min(隠れ, 目.H * 0.8), w = Math.max(2, Math.round(目.W * 率)), h = Math.max(2, Math.round((目.H - 隠) * 率)), 丈 = 隠 ? `${目.H - 隠}px` : "100%"; 全丈 = Math.max(h, Math.round(目.H * 率)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } if (cv.style.height !== 丈) cv.style.height = 丈; };
+  const 今の線 = () => 眺めを作る({ ...目.形, W: cv.width, H: 全丈 });
   const 隠すか = (b) => (c) => c.side !== "P" && ((!c.seen && !c.日和見 && b.phase === "fight") || (c.ambush && !c.revealed));
 
   /* 一人ずつの動きを進める範（盤の四角）。兵が三画素より大きく映る所までで、兵が多すぎるときは狭める。外の兵は形だけを並べる
@@ -152,7 +153,7 @@ export function 遠近を作る(場, 宿) {
   const 捨てる = () => { 捨てた = true; 片付ける(); if (typeof window !== "undefined" && window.__遠近 === 口) delete window.__遠近; };
   const 窓に出す = () => { if (typeof window !== "undefined") { window.__遠近 = 口; window.__焼き済み = true; 口.支度秒 = (今ms() - 支度始) / 1000; } };
 
-  const 口 = { get 段() { return 段; }, get 進み() { return 進み; }, get 目() { return 目; }, get 手() { return 手; }, get 棚() { return 棚; }, get 筆() { return 筆; }, get 質() { return 質; }, set 質(v) { 質 = clamp(v | 0, 0, 質の段.length - 1); 質を決めた = true; }, get cv() { return cv; }, 支度秒: 0, 焼ms: 6 /* 一コマで兵の絵を焼く間（ミリ秒） */, 選: null /* いま選んでいる隊（確かめの道具が見る） */, 整えms: () => 整えms,
+  const 口 = { get 段() { return 段; }, get 進み() { return 進み; }, get 目() { return 目; }, get 手() { return 手; }, get 棚() { return 棚; }, get 筆() { return 筆; }, get 質() { return 質; }, set 質(v) { 質 = clamp(v | 0, 0, 質の段.length - 1); 質を決めた = true; }, get cv() { return cv; }, get 隠れ() { return 隠れ; }, set 隠れ(v) { 隠れ = Math.max(0, v || 0); }, 支度秒: 0, 焼ms: 6 /* 一コマで兵の絵を焼く間（ミリ秒） */, 選: null /* いま選んでいる隊（確かめの道具が見る） */, 整えms: () => 整えms,
     進める, 据える, 写す, 地へ, 合わせる, ずらす, 収める, 縮みの限り, 見えるか, 隊を当てる, 芯で当てる, 描く, 捨てる };
   return 口;
 }

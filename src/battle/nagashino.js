@@ -1,8 +1,8 @@
 import { FIELD } from "./field.js";
-import { corpsMen, issueOrder, setAiIssuing } from "./corps.js";
+import { corpsMen, issueOrder } from "./corps.js";
 import { 柵の一覧 } from "./saku.js";
 import { clamp } from "../core/util.js";
-import { 南回りの先 } from "../data/nagashino.js";
+import { 南回りの先, 南回りの口 } from "../data/nagashino.js";
 export { 南回りの先 };                 // 山県が回り込む先（資料が盤の座標で持つ）
 
 /* ==========================================================================
@@ -44,7 +44,10 @@ export const 波の残 = 0.65;           // 前の波がここまで削れたら
 export const 波の間_短 = 60;          // 前の波が崩れても、次の波までこれだけは置く
 export const 追い討ちの残 = 0.45;     // 武田の前線がここを切れば追い討ち
 export const 追い討ちの残_五番手後 = 0.60;
-export const 破れ口の間 = 560;        // 破れた柵からこの内の控えは手が離れる（歩。もとの盤の七百歩と同じ五百六十m）
+/* 破れた柵からこの内（歩）の控えのうち、近い順にこの数だけ手が離れる。もとの盤は柵が長く、一つの破れ口に出るのは四、五隊で
+   あった。実際の地形の盤は柵が短く隊が込み合うので、同じ広さで取ると、ひとところ破れただけで柵の内の隊がみな手を離れ、
+   柵を捨てて打って出た */
+export const 破れ口の間 = 400, 破れ口の隊数 = 4;
 
 const 崩れ = (c) => c.dead || c.destroyed || c.routed || c.withdraw;
 const 生 = (c) => !c.dead && !c.destroyed;
@@ -104,22 +107,17 @@ function 波を出す(b, n, 助) {
   助.報せる(b, `${波の名[n]}、${名}が懸かる。`, s.味方旗 === "武田" ? "吉" : "凶");
 }
 
-/* 山県を柵の切れる南へ回す（采配の側）。噛み合うまで刻ごとに行き先を据え直す。
-   采配（battleAI）が隊ごとに行き先を書き直すので、関ヶ原の 備の差配 と同じく、後から上書きする */
+/* 山県を柵の切れる南へ回す（采配の側）。着くまで守る下知として覚えさせ、采配（battleAI）に行き先を書き直させない
+   （ai.js 筋の下知に従う。関ヶ原の家康の前進と同じ形）。もとは刻ごとに前進を出し直して上書きしていたが、采配が〇.六秒ごとに
+   書き直す行き先と打ち消し合い、実際の地形の盤では柵の角に突き当たって、南を回らなかった */
 function 南を回す(b, 助) {
   const s = b.筋書き;
   if (s.南回り === "着いた") return;
-  const 先 = 南回りの先;
   for (const c of b.corps) {
     if (!c.筋 || !c.筋.南回り || !生(c) || c.routed || c.控え) continue;
     if (c.side === "P" && !c.auto) continue;        // 遊ぶ側の隊は問いで決める
-    if (c.squads.some((q) => q.engaged) || Math.hypot(c.x - 先.x, c.y - 先.y) < 180) { s.南回り = "着いた"; return; }
-    /* 即 で出す。伝わる間（issueOrder の pending）を置くと、刻ごとに出し直すたびに間が延びて、いつまでも届かない */
-    if (c.order !== "前進" || Math.hypot(c.tx - 先.x, c.ty - 先.y) > 5) {
-      setAiIssuing(true);
-      issueOrder(b, c, { order: "前進", tx: 先.x, ty: 先.y }, { 即: true });
-      setAiIssuing(false);
-    }
+    if (c.squads.some((q) => q.engaged) || Math.hypot(c.x - 南回りの先.x, c.y - 南回りの先.y) < 180) { s.南回り = "着いた"; return; }
+    if (!c.筋の下知) c.筋の下知 = { 進: true, ...(c.x > 南回りの口.x + 130 ? 南回りの口 : 南回りの先) };
     if (s.南回り === "未") { s.南回り = "回る"; 助.報せる(b, "山県昌景、柵の切れる南へ回り込む。", s.味方旗 === "武田" ? "吉" : "凶"); }
   }
 }
@@ -157,9 +155,11 @@ function 破れ口を塞ぐ(b, 助) {
     const 出 = [];
     for (const c of b.corps) {
       if (!c.筋 || c.筋.旗 !== "織田徳川" || !c.筋.控え || c.筋.手が離れた || !生(c) || c.筋.本陣) continue;
-      if (Math.hypot(c.x - mx, c.y - my) > 破れ口の間) continue;
-      c.筋.手が離れた = true; 出.push(c);
+      if (Math.hypot(c.x - mx, c.y - my) < 破れ口の間) 出.push(c);
     }
+    const 隔 = (c) => Math.hypot(c.x - mx, c.y - my);
+    出.sort((a, z) => 隔(a) - 隔(z)); 出.length = Math.min(出.length, 破れ口の隊数);
+    for (const c of 出) c.筋.手が離れた = true;
     控えを揃える(b);
     if (出.length) 助.報せる(b, `柵が破られた。${出.map((c) => c.name).join("・")}が破れ口を塞ぎに出る。`, s.味方旗 === "武田" ? "凶" : "吉");
     else 助.報せる(b, "柵が破られた。", s.味方旗 === "武田" ? "吉" : "凶");

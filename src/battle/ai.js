@@ -1,6 +1,6 @@
 import { MAP, 城の域か, axisOf, fromUV, gatePos, gateReachable, inLayer, navPath, 攻め口を選ぶ, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 列の順, 門の輪, 出城が保つ, 出城の内か } from "./castleMap.js";
 import { outOfCommand, setAiIssuing, corpsMax, corpsMen, delegated, detachAI, detachOptions, issueOrder, makeDetachment, placeSquads, reformTime, 丘が空く, 丘を押さえる, 伏せ場を探す, 伏せられる地, 伏兵の策士, 分遣の頃合い, 守勢の隊, 空き丘を探す, 内応させる, 内応の門を開く, 出城から引き取らせる, 引き取りを進める, 狙う所, 城内の道を進める } from "./corps.js";
-import { ARM_STATS, FIELD, HILLS, RIVER, RIVERS, fieldScale, hasRiver, riverShift, terrainAt, 地の高さ, 高み } from "./field.js";
+import { ARM_STATS, FIELD, HILLS, RIVER, RIVERS, fieldScale, hasRiver, riverShift, terrainAt, 地の高さ, 実の場, 高み } from "./field.js";
 import { 守りの縄, 柵の守りを見る, 柵を挟む } from "./saku.js";
 import { 道のり, 野の道 } from "./route.js";
 import { 采配の計略 } from "./keiryaku.js";
@@ -139,8 +139,10 @@ export function 狙う敵を選ぶ(alive, c, foes) {
     const n = 先客たち(alive, c, o).length;
     /* 法外な値を置くと、候補がみな塞がったときに順が決まらない。
        三隊目を思いとどまらせるだけの重みを、有限で置く。 */
+    /* 実際の土地の野では、いま寄せている敵を続けて狙う。二つの敵の費えが並ぶと、采配の一手（〇.六秒）ごとに狙いが入れ替わり、隊はどちらへも進めなかった */
+    const 続け = 実の場 && o.id === c.寄せ先 ? 遠回りの費え * 0.3 : 0;
     return 隔(o) + 登りの費え(o)
-      + (n === 0 ? 0 : n === 1 ? 遠回りの費え : 遠回りの費え * 4) * 先客の重み(o);
+      + (n === 0 ? 0 : n === 1 ? 遠回りの費え : 遠回りの費え * 4) * 先客の重み(o) - 続け;
   };
   return 群.reduce((a, o) => (費え(o) < 費え(a) ? o : a), 群[0]);
 }
@@ -358,7 +360,11 @@ function 寄せ道を引く(b, c, sx, sy) {
      隊は水の中で噛み合うことになる。 */
   /* 柵（saku.js）も同じ。目の前でも、破れていない敵の柵を挟むなら虎口へ回る道を引く */
   const 柵を挟 = !!柵を挟む(c.x, c.y, sx, sy, c.side);
-  if (直 < 150 && !淵を跨ぐ(c.x, c.y, sx, sy) && !柵を挟) return null;
+  /* 実際の土地の野では、間近の寄せ先へは真っすぐ寄せる。野が広く起伏もあるので、間近の道は森や急な斜面をよけて遠回りになり、寄せ先との隔たりが
+     百五十歩を挟んで揺れるたびに「道を辿る」と「真っすぐ寄せる」が入れ替わって、隊はその場で向きを変え続けた（毛利秀元隊が百三十秒）。
+     いったん真っすぐ寄せたら、少し離れても道へは戻らない */
+  const 近間 = 実の場 ? (c.道の的 ? 380 : 560) : 150;
+  if (直 < 近間 && !淵を跨ぐ(c.x, c.y, sx, sy) && !柵を挟) { if (実の場) c.道の的 = null; return null; }
   if (c.squads.some((q) => q.engaged)) return null;  // 噛み合っている隊は動かさない
   if (c.wp && c.wp.length && c.道の的
       && Math.hypot(c.道の的.x - sx, c.道の的.y - sy) < 150
@@ -930,6 +936,7 @@ export function battleAI(b) {
     /* 戦場を退いている隊（engine.js の「支えきれず、戦場を退いた」）には下知を出さない。下知（issueOrder）は
        撤退のほかを命じると退きの印を降ろすので、退いた後詰に接戦を命じ直すと、退いては戻り、戻っては
        また退いて、そのたびに「戦場を退いた」と報せが重なった */
+    if (!MAP && b.筋書き && c.withdraw) continue;          // 決まった一戦（関ヶ原・長篠）の野戦も同じ。もとは下の接戦を命じ直しては退き直し、そのたびに兵を失い、報せが何十度も重なった
     if (MAP && c.前構え) { if (!c.withdraw) 前に構える(b, c, alive); continue; }   // 城の前に構えた後詰は、持ち場を保って寄せ手を待ち構える
     if (MAP && c.後詰) { if (!c.withdraw) 後詰を当てる(b, c, alive); continue; }   // 盤に現れた後詰は野戦の隊として当たる
     if (MAP && c.城外) { if (!c.withdraw) 城の外で戦う(b, c, alive); continue; }   // 朝の布陣で城の外に出た城方も野戦の隊
@@ -1702,7 +1709,8 @@ export function battleAI(b) {
         const ux = (tgt.x - f.x) / fd, uy = (tgt.y - f.y) / fd;   // 先客が当たっている筋
         let px = -uy, py = ux;                                     // その直交
         if ((c.x - tgt.x) * px + (c.y - tgt.y) * py < 0) { px = -px; py = -py; }   // 自分のいる側へ
-        const 脇 = 46 * fieldScale();
+        /* 尺（fieldScale）の大きい実際の土地の野では、四十六歩の尺倍が三百歩を超え、加勢の隊が槍の届かぬ所で足を止めた。敵の横幅の半ば（兵の数から）で足りる */
+        const 脇 = 実の場 ? Math.min(46 * fieldScale(), 24 + Math.sqrt(corpsMen(tgt)) * 1.36) : 46 * fieldScale();
         sx = tgt.x + px * 脇; sy = tgt.y + py * 脇;
       }
       /* 同じ敵へ寄せる味方は、敵のまわりに振り分ける（GDD 8.4）。

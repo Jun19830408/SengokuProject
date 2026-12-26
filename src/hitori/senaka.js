@@ -46,10 +46,10 @@
    ここでは動かさない）。
    ========================================================================== */
 import { 組の見た目, 盤の見た目, 新絵状態を進める, 野の川筋, 本陣衆を見る, 組頭の番, 組頭の種 } from "../battle/shinga.js";
-import { FIELD, FORESTS, WOODS, ROADS, VILLAGES, MARSH, fieldScale, passableFor, terrainAt, TERRAIN } from "../battle/field.js";
+import { FIELD, FORESTS, WOODS, ROADS, VILLAGES, MARSH, fieldScale, passableFor, terrainAt, TERRAIN, 実の場 } from "../battle/field.js";
 /* 地の起伏と川の水面（盤が焼いた高さの図と水面の図。battle/naname.js）。木立と家々と葦は盤と同じ並び（mori.js・sato.js）。
    地は WebGL で描く（hitori/chi_gl.js。使えない所では、これまでどおり平らに描く） */
-import { 地の丈, 水面の丈, 高さ図があるか } from "../battle/naname.js";
+import { 地の丈, 水面の丈, 高さ図があるか, 地の手 } from "../battle/naname.js";
 import { 木立を据える } from "../battle/mori.js";
 import { 家々を据える, 葦を据える } from "../battle/sato.js";
 import { 地のGLで描く, 地のGLが使えるか, 地の色, 地のGLの様子, 木の近 } from "./chi_gl.js";
@@ -90,13 +90,19 @@ const 水 = (x, z) => { if (!起伏) return null; const w = 水面の丈(x / 尺
 /* 足もと：その所に立つ者の足の高さ（基）と、水に浸かる深さ（深）。浅い所（五cm まで）は浸からないとみなす。
    淵（盤の深い川。四m ほどにもなる）では、胸まで（一.二五m）浸かる高さに立たせる（頭まで沈めない。泳ぎ渡る見立て） */
 const 浸かりの限り = 1.25;
+/* 実際の土地の盤（合戦モードの関ヶ原・長篠）の橋の床の高さ（m）。橋の上でなければ null（battle/jitsu/ashimoto.js） */
+const 床の上 = (x, z) => { const 手 = 起伏 ? 地の手() : null, 床 = 手 ? 手.橋床(x / 尺, -z / 尺) : null; return 床 == null ? null : 床 * 尺; };
+/* 地の面か、水の面か、橋の床の、いちばん上（足もとの輪などを描く高さ） */
+const 上の面 = (x, z) => 床の上(x, z) ?? Math.max(地(x, z), 水(x, z) ?? -Infinity);
 function 足もと(x, z) {
+  const 床 = 床の上(x, z); if (床 != null) return [床, 0];
   const g = 地(x, z), w = 水(x, z);
   if (w == null || w - g <= 0.05) return [g, 0];
   const 基 = Math.max(g, w - 浸かりの限り);
   return [基, w - 基];
 }
-export const 地の足 = (bx, by) => { const t = TERRAIN[terrainAt(bx, by)]; return t ? Math.max(0.25, Math.min(1.1, t.speed)) : 1; };
+/* ux・uy … 進む向き（盤の単位の長さ）。実際の土地の盤では、坂のぶんも盤の組と同じ割で足が変わる（battle/jitsu/ba.js 坂） */
+export const 地の足 = (bx, by, ux = 0, uy = 0) => { const t = TERRAIN[terrainAt(bx, by)]; return (t ? Math.max(0.25, Math.min(1.1, t.speed)) : 1) * (実の場 && (ux || uy) ? 実の場.坂(bx, by, ux, uy) : 1); };
 export const 幹の半 = 0.25;
 const 障りの升 = 8;
 let 障り = null;
@@ -110,7 +116,21 @@ let 障りのコマ = 0, 障りを見たコマ = -1;
 /* 野が替わっていないか（森・林・集落の並びの数と頭が同じか）。替わっていれば、同じコマのうちでも確かめ直す */
 const 野の印 = () => [FORESTS.length, WOODS.length, VILLAGES.length, FORESTS[0], WOODS[0], VILLAGES[0]];
 const 野が同じ = (印) => { const n = 野の印(); return !!印 && n.every((v, i) => v === 印[i]); };
+/* 実際の土地の盤の障り。木は二十万本を超えるので、写しのまわり 障りの広さ m の内だけを控え、芯が 障りの張り直し m 動いたら作り直す。
+   家は実際の向きに建つので、角と向きを持たせる（回 … 盤の向きの余弦と正弦） */
+const 障りの広さ = 190, 障りの張り直し = 60, 障りの芯 = { x: 0, z: 0 };
+const 家の内か = (o, x, z, 余) => { const dx = x - o.cx, dz = z - o.cz, [c, s] = o.回, u = dx * c - dz * s, v = dx * s + dz * c; return Math.abs(u) < o.半x + 余 && Math.abs(v) < o.半z + 余 ? [u, v] : null; };
+function 実の障り(手) {
+  const 盤 = 手.場.量った盤 || null; if (障り && 障り.手 === 手 && 障り.盤 === 盤 && Math.hypot(障りの芯.x - 障り.cx, 障りの芯.z - 障り.cz) < 障りの張り直し) return 障り;
+  const 家升 = new Map(), 木升 = new Map(), 近 = new Set(), 鍵 = (i, j) => i * 100003 + j, 升 = (v) => Math.floor(v / 障りの升), 入れる = (M, k, o) => { const a = M.get(k); if (a) a.push(o); else M.set(k, [o]); };
+  const 家 = 障り && 障り.手 === 手 ? 障り.家 : 手.家ら.map((h) => { const cx = h.x * 尺, cz = -h.y * 尺, 半x = h.hw * 尺, 半z = h.hh * 尺, c = Math.cos(h.向 || 0), s = Math.sin(h.向 || 0); return { cx, cz, 半x, 半z, 回: [c, s], x0: cx - 半x, x1: cx + 半x, z0: cz - 半z, z1: cz + 半z, 種: h.種 || "家", 角: [[-半x, -半z], [半x, -半z], [-半x, 半z], [半x, 半z]].map(([u, v]) => [cx + u * c + v * s, cz - u * s + v * c]) }; });
+  for (const o of 家) { const xs = o.角.map((p) => p[0]), zs = o.角.map((p) => p[1]); if (Math.abs(o.cx - 障りの芯.x) > 障りの広さ + 90 || Math.abs(o.cz - 障りの芯.z) > 障りの広さ + 90) continue; for (let i = 升(Math.min(...xs) - 1); i <= 升(Math.max(...xs) + 1); i++) for (let j = 升(Math.min(...zs) - 1); j <= 升(Math.max(...zs) + 1); j++) { 入れる(家升, 鍵(i, j), o); 近.add(鍵(i, j)); } }
+  for (const t of 手.木を(障りの芯.x / 尺, -障りの芯.z / 尺, 障りの広さ / 尺)) { const x = t.x * 尺, z = -t.y * 尺, i = 升(x), j = 升(z); 入れる(木升, 鍵(i, j), { x, z, m: t.高 * 尺, 種: t.種 }); if (t.種 !== 3) for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) 近.add(鍵(i + a, j + c)); }
+  return (障り = { 手, 盤, 家升, 木升, 家, 近, cx: 障りの芯.x, cz: 障りの芯.z, 元木: { length: 盤 ? 盤.木v.length / 8 : 0 } });
+}
 function 障りを据える() {
+  const 手 = 地の手(); if (手) return 実の障り(手);
+  if (障り && 障り.手) 障り = null;
   if (障り && 障りのコマ > 0 && 障りを見たコマ === 障りのコマ && 野が同じ(障り.野)) return 障り;
   障りを見たコマ = 障りのコマ;
   const 家ら = VILLAGES.length ? 家々を据える() : 無い家, 木ら = FORESTS.length || WOODS.length ? 木立を据える() : 無い木;
@@ -135,9 +155,10 @@ function 障りを据える() {
 /* 家の壁の内か、木の幹にかかるか（余 … 体の半ば。m） */
 export function 障りの内(x, z, 余 = 0.3) {
   const M = 障りを据える(), i = Math.floor(x / 障りの升), j = Math.floor(z / 障りの升);
-  for (const o of M.家升.get(i * 100003 + j) || []) if (x > o.x0 - 余 && x < o.x1 + 余 && z > o.z0 - 余 && z < o.z1 + 余) return true;
+  for (const o of M.家升.get(i * 100003 + j) || []) if (o.回 ? 家の内か(o, x, z, 余) : x > o.x0 - 余 && x < o.x1 + 余 && z > o.z0 - 余 && z < o.z1 + 余) return true;
   const r = 幹の半 + 余;
   for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) for (const t of M.木升.get((i + a) * 100003 + (j + c)) || []) {
+    if (t.種 === 3) continue;                              // 若木と藪は踏み分けて通る（実際の土地の盤だけにある）
     if ((x - t.x) ** 2 + (z - t.z) ** 2 < r * r) return true;
   }
   return false;
@@ -148,6 +169,7 @@ function 障りの外へ(x, z, 余 = 0.3, M = 障りを据える()) {
   if (!M.近.has(i * 100003 + j)) return null;              // 家も木も近くに無い升（上の 障りを据える の 近）
   let nx = x, nz = z, 動 = false;
   for (const o of M.家升.get(i * 100003 + j) || []) {
+    if (o.回) { const r = 家の内か(o, nx, nz, 余); if (!r) continue; let [u, v] = r; const [c, s] = o.回; if (o.半x - Math.abs(u) < o.半z - Math.abs(v)) u = (u < 0 ? -1 : 1) * (o.半x + 余); else v = (v < 0 ? -1 : 1) * (o.半z + 余); nx = o.cx + u * c + v * s; nz = o.cz - u * s + v * c; 動 = true; continue; }
     if (!(nx > o.x0 - 余 && nx < o.x1 + 余 && nz > o.z0 - 余 && nz < o.z1 + 余)) continue;
     const 左 = nx - (o.x0 - 余), 右 = (o.x1 + 余) - nx, 下 = nz - (o.z0 - 余), 上 = (o.z1 + 余) - nz, m = Math.min(左, 右, 下, 上);
     if (m === 左) nx = o.x0 - 余; else if (m === 右) nx = o.x1 + 余; else if (m === 下) nz = o.z0 - 余; else nz = o.z1 + 余;
@@ -155,6 +177,7 @@ function 障りの外へ(x, z, 余 = 0.3, M = 障りを据える()) {
   }
   const r = 幹の半 + 余;
   for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) for (const t of M.木升.get((i + a) * 100003 + (j + c)) || []) {
+    if (t.種 === 3) continue;
     const dx = nx - t.x, dz = nz - t.z, d = Math.hypot(dx, dz);
     if (d >= r) continue;
     const k = d > 1e-4 ? r / d : 0; nx = d > 1e-4 ? t.x + dx * k : t.x + r; nz = d > 1e-4 ? t.z + dz * k : t.z; 動 = true;
@@ -254,7 +277,7 @@ export function 眺めを集める(b, 我, R = 110, 拍 = null) {
   }
   for (const e of 盤の見た目(b).倒れ) { const [x, z] = 世へ(e.x, e.y); if (Math.hypot(x - wx0, z - wz0) <= R) 倒れ.push({ x, z, 側: e.s, 鍵: 鳴(Math.round(e.x * 7), Math.round(e.y * 7)) }); }
   /* 家の中や木の幹に掛かる兵は、いちばん近い外へ出す（絵だけ。盤の組は動かさない。上の 障りの外へ） */
-  if (VILLAGES.length || FORESTS.length || WOODS.length) { const M = 障りを据える(); for (const p of 兵) { const o = 障りの外へ(p.x, p.z, 0.3, M); if (o) { p.x = o[0]; p.z = o[1]; } } }
+  if (VILLAGES.length || FORESTS.length || WOODS.length || 地の手()) { const M = 障りを据える(); for (const p of 兵) { const o = 障りの外へ(p.x, p.z, 0.3, M); if (o) { p.x = o[0]; p.z = o[1]; } } }
   return { 兵, 倒れ };
 }
 
@@ -712,7 +735,7 @@ const 限り = (v, a, b2) => Math.min(b2, Math.max(a, v));
    当たる。返り値は、地の足と突き退けを足した歩み（向きと歩みの数えに使う） */
 function 与平を動かす(b, 態, vx, vz, dt, 敵ら) {
   const 我 = 態.我;
-  { const 足 = 地の足(我.x / 尺, -我.z / 尺); vx *= 足; vz *= 足; }
+  { const v = Math.hypot(vx, vz) || 1, 足 = 地の足(我.x / 尺, -我.z / 尺, vx / v, -vz / v); vx *= 足; vz *= 足; }
   vx += 我.退x; vz += 我.退z; const 減 = Math.exp(-dt * 8); 我.退x *= 減; 我.退z *= 減;
   我.x += vx * dt; 我.z += vz * dt;
   /* 家と木の幹は通り抜けない（上の 障りの内）。入るなら、動いた筋の片方だけ戻して壁や幹に沿って滑らせ、それでも
@@ -1311,14 +1334,18 @@ export function 降りの写し(肩の写し, 降り, w) {
   const ab = Math.PI / 2 + (盤.向き || 0) * Math.PI / 2;
   const θs = 肩の写し.俯 == null ? 俯 : 肩の写し.俯, hs = 肩の写し.h == null ? 高 : 肩の写し.h;
   const fsx = Math.cos(肩の写し.a), fsz = Math.sin(肩の写し.a);
-  const Ds = hs / Math.sin(θs), qsx = 肩の写し.x + fsx * hs / Math.tan(θs), qsz = 肩の写し.z + fsz * hs / Math.tan(θs);
+  /* 実際の土地の盤では、盤の真ん中と与平の足もとの地の高さを基に取る（山の上に降りるとき、地の下や空の高みを通らないように） */
+  const 手 = 起伏 ? 地の手() : null, gb = 手 ? 上の面(qbx, qbz) : 0, gs = 手 ? 肩の写し.地 : 0, 丈s = hs - gs;
+  const Ds = 丈s / Math.sin(θs), qsx = 肩の写し.x + fsx * 丈s / Math.tan(θs), qsz = 肩の写し.z + fsz * 丈s / Math.tan(θs);
   let da = 肩の写し.a - ab; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
   const a = ab + da * sm((u - 0.15) / 0.7);
   const θ = lerp(θb, θs, v), D = Math.exp(lerp(Math.log(Db), Math.log(Ds), v));
   const qx = lerp(qbx, qsx, v), qz = lerp(qbz, qsz, v), fx = Math.cos(a), fz = Math.sin(a);
   /* 地の色：高いところ（盤に近いところ）では、降り始めに盤から写し取った地の色（盤.地色）に寄せ、降りるにつれて
      背中越しの地の色へ移す（盤の明るい緑と、背中越しの草色が、重ね始めにずれて見えぬように） */
-  return { x: qx - fx * D * Math.cos(θ), z: qz - fz * D * Math.cos(θ), a, h: D * Math.sin(θ), 俯: θ, 焦点: [qx, qz], 距: D,
+  const px = qx - fx * D * Math.cos(θ), pz = qz - fz * D * Math.cos(θ); let h = D * Math.sin(θ) + lerp(gb, gs, v);
+  if (手) h = Math.max(h, 上の面(px, pz) + 1.6);
+  return { x: px, z: pz, a, h, 俯: θ, 焦点: [qx, qz], 距: D,
     地色: 盤.地色 || null, 混ぜ: 盤.地色 ? 1 - v : 0 };
 }
 /* 寄りの途中で動ける境（降り.u）。遊ぶ人の申し出：「添付の視点のときにもコントローラーで動かせるといいなと思います」
@@ -1358,6 +1385,7 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
   const 寄り = 途中 && !見物 && 降り.u >= 寄りで動ける境 && !!態.寄りの近さ;
   態.寄りで動ける = 寄り;
   障りのコマ++;                                              // 家と木の幹の控えは、このコマのうち一度だけ確かめる（上の 障りを据える）
+  if (態.我) { 障りの芯.x = 態.我.x; 障りの芯.z = 態.我.z; }
   /* 地を起伏つきで描くか（上の 起伏）。城の盤は、これまでどおり平らに描く（城の造作を平らな地に立てて描くので） */
   起伏 = !b.map && !!地の画 && 高さ図があるか() && !地が重い.断 && 地のGLが使えるか()
     && !(typeof window !== "undefined" && window.__地を平らに);         // 試し：地を平らに描かせる（立つものの重さだけを量るため）
@@ -1409,7 +1437,8 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
     態.cam.a = a; 態.cam.x = 態.cam.芯x - fx * 引き3 + fz * 肩; 態.cam.z = 態.cam.芯z - fz * 引き3 - fx * 肩;
     態.cam.h = 高3 + 態.cam.芯y; 態.cam.俯 = 俯3;
   }
-  const 肩の写し = { x: 態.cam.x, z: 態.cam.z, a: 態.cam.a, h: 態.cam.h, 俯: 俯3 };
+  if (起伏 && 地の手()) 態.cam.h = Math.max(態.cam.h, 上の面(態.cam.x, 態.cam.z) + 0.9);              // うしろが高い坂では、写しが地にもぐらないように上げる
+  const 肩の写し = { x: 態.cam.x, z: 態.cam.z, a: 態.cam.a, h: 態.cam.h, 俯: 俯3, 地: 態.cam.芯y };
   const 写 = 途中 ? 降りの写し(肩の写し, 降り, w) : 肩の写し;
   /* 見る所（眺めを集める・見た目を進める）の芯と広さ。背中越しでは与平のまわり百十m、降りてくる途中は
      目線が地に届く点のまわり（高いほど広く） */
@@ -1428,7 +1457,7 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
   if (態.身分 === "物頭" || 見物) 物頭を据える(b, 態, dt); else 与平を進める(b, 態, dt, 眺);
   const t = 態.t;
   筆 = ctx; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  写しを据える(写, w, h);
+  写しを据える(写, w, h); C.芯x = 我.x; C.芯z = 我.z;
   空と地を描く(ctx, 写.a);
   /* 起伏があれば、盤の地の画・高さ・水面で地を描いて重ねる（hitori/chi_gl.js）。街道と川はその中に入っている。
      描けなければ、このコマから平らな地に戻す */
@@ -1441,6 +1470,7 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
     地が重い.均 = 地が重い.均 == null ? 描いた数.地ms : 地が重い.均 * 0.92 + 描いた数.地ms * 0.08;
     if (地が重い.均 > 40) { if (++地が重い.数 > 60) 地が重い.断 = true; } else if (地が重い.均 < 30) 地が重い.数 = 0;
   }
+  遠見 = 起伏 && !!地の手();
   if (起伏) 陰を量る(); else 陰の帯 = null;
   草を描く(ctx);
   if (!起伏) {
@@ -1579,7 +1609,7 @@ function 空と地を描く(ctx, a) {
   const 山 = (amp, col, 周, ph) => { ctx.beginPath(); ctx.moveTo(0, hz + 2); const off = a * F * 0.9;
     for (let x = 0; x <= W + 8; x += 8) { const u = (x + off) / 周; ctx.lineTo(x, hz - amp * (0.5 + 0.5 * Math.sin(u * 0.8 + ph)) * (0.55 + 0.45 * Math.sin(u * 0.33 + ph * 2))); }
     ctx.lineTo(W, hz + 2); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); };
-  山(46, "rgba(118,130,138,.55)", 70, 1.3); 山(24, "rgba(100,114,116,.72)", 52, 0.4);
+  if (!(起伏 && 地の手())) { 山(46, "rgba(118,130,138,.55)", 70, 1.3); 山(24, "rgba(100,114,116,.72)", 52, 0.4); }      // 実際の土地の盤では、まわりの山を実際の高さで描く（chi_gl.js）
   /* 地。盤から降りてくる途中は、盤の地の色（C.地色）に C.混ぜ だけ寄せる */
   const 寄せ = (rgb) => { if (!C.地色 || !(C.混ぜ > 0)) return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; const k = C.混ぜ;
     return `rgb(${Math.round(rgb[0] + (C.地色[0] - rgb[0]) * k)},${Math.round(rgb[1] + (C.地色[1] - rgb[1]) * k)},${Math.round(rgb[2] + (C.地色[2] - rgb[2]) * k)})`; };
@@ -1590,7 +1620,7 @@ function 空と地を描く(ctx, a) {
 const 草色 = [[186, 176, 98], [120, 138, 76], [90, 102, 58]];
 function 草を描く(ctx) {
   const 帯 = [[0.55, 15], [1.8, 42], [5.5, 120]];
-  const 束 = [[], [], []];
+  const 束 = [[], [], []], 手 = 起伏 ? 地の手() : null;
   let 下 = 0;
   for (const [升, 遠] of 帯) {
     const i0 = Math.floor((C.x - 遠) / 升), i1 = Math.floor((C.x + 遠) / 升), j0 = Math.floor((C.z - 遠) / 升), j1 = Math.floor((C.z + 遠) / 升);
@@ -1601,7 +1631,8 @@ function 草を描く(ctx) {
       if (起伏) {
         g = 地(x, z);
         const w = 水(x, z); if (w != null && w > g + 0.02) continue;                 // 水の上には生やさない
-        const c = 地の色(x, z); if (c && !(c[1] > c[0] + 3 && c[1] >= c[2])) continue;    // 盤の地の色が草でない所（街道・川原・集落の土）
+        if (手) { if (手.草か(x / 尺, -z / 尺) === false) continue; } else {
+        const c = 地の色(x, z); if (c && !(c[1] > c[0] + 3 && c[1] >= c[2])) continue; }    // 盤の地の色が草でない所（街道・川原・集落の土）
       }
       const [sx, sy, zc] = P(x, g, z); if (sy > H + 4 || sx < -20 || sx > W + 20) continue;
       const hh = (0.14 + ((h >>> 20) & 255) / 255 * 0.3) * F / zc, lean = (((h >>> 28) & 15) / 15 - 0.5) * hh * 0.5;
@@ -1643,7 +1674,7 @@ function 帯を描く(ctx, 帯ら, rgb, 濃) {
    近い順に千四百本まで。起伏（WebGL の地）があれば、写しから 木の近（百十m）より遠い木は WebGL の側が板で描く
    （hitori/chi_gl.js。遠くの森も見える）ので、ここでは近い木だけを描く */
 function 木を集める(物) {
-  if (!FORESTS.length && !WOODS.length) return;
+  if (!FORESTS.length && !WOODS.length && !地の手()) return;
   const M = 障りを据える(); if (!M.木升.size) return;
   const R = 起伏 ? 木の近 : 140, i0 = Math.floor((C.x - R) / 障りの升), i1 = Math.floor((C.x + R) / 障りの升), j0 = Math.floor((C.z - R) / 障りの升), j1 = Math.floor((C.z + R) / 障りの升);
   const 候 = [];
@@ -1654,7 +1685,7 @@ function 木を集める(物) {
   if (候.length > 1400) { 候.sort((a, z) => a[0] - z[0]); 候.length = 1400; }
   描いた数.木 = 候.length;
   for (const [d, t] of 候) {
-    const 基 = 地(t.x, t.z), 丈 = Math.max(4, (t.丈 || 12) * 0.8);
+    const 基 = 地(t.x, t.z), 丈 = t.m || Math.max(4, (t.丈 || 12) * 0.8);
     const [sx, , zc] = P(t.x, 基, t.z); if (zc < 1 || sx < -300 || sx > W + 300) continue;
     const 陰 = 起伏 ? 地の陰(t.x, t.z, 基, 丈) : null; if (陰 === "隠") continue;
     const 幅 = 丈 * 0.35 * F / zc, 透 = 与平に被るか(sx - 幅, sx + 幅, zc) || zc < 3;
@@ -1673,18 +1704,18 @@ const 家の形 = {
 };
 function 家を集める(ctx, 物) {
   描いた数.家 = 0;
-  if (!VILLAGES.length) return;
+  if (!VILLAGES.length && !地の手()) return;
   const M = 障りを据える();
   for (const o of M.家) {
     const cx = (o.x0 + o.x1) / 2, cz = (o.z0 + o.z1) / 2;
     if (Math.hypot(cx - C.x, cz - C.z) > 200) continue;
-    const 角奥 = [奥(o.x0, o.z0), 奥(o.x1, o.z0), 奥(o.x0, o.z1), 奥(o.x1, o.z1)];
+    const 隅 = o.角 || [[o.x0, o.z0], [o.x1, o.z0], [o.x0, o.z1], [o.x1, o.z1]], 角奥 = 隅.map(([x, z]) => 奥(x, z));
     if (Math.max(...角奥) < 0.6) continue;
     const dc = 奥(cx, cz), d = Math.max(0.6, (Math.min(...角奥) + dc) / 2);
-    const 基 = Math.min(地(o.x0, o.z0), 地(o.x1, o.z0), 地(o.x0, o.z1), 地(o.x1, o.z1));
+    const 基 = Math.min(...隅.map(([x, z]) => 地(x, z)));
     const 陰 = 起伏 ? 地の陰(cx, cz, 基, 6) : null; if (陰 === "隠") continue;
     描いた数.家++;
-    const 角ら = [[o.x0, o.z0], [o.x1, o.z0], [o.x0, o.z1], [o.x1, o.z1]].map(([x, z]) => P(x, 基, z)).filter((q) => q[2] > 0.3);
+    const 角ら = 隅.map(([x, z]) => P(x, 基, z)).filter((q) => q[2] > 0.3);
     const 透 = 角ら.length > 0 && 与平に被るか(Math.min(...角ら.map((q) => q[0])), Math.max(...角ら.map((q) => q[0])), Math.max(0.6, Math.min(...角奥))) || Math.min(...角奥) < 2.5;
     if (透) 透かしの的.数++;
     物.push({ d, f: () => 立てて描く(ctx, cx, cz, 基, 0, 陰, (al) => { ctx.globalAlpha = al; 家を描く(ctx, o, 基, Math.max(1, dc)); ctx.globalAlpha = 1; }, 透 ? 0.32 : 1) });
@@ -1715,6 +1746,8 @@ function 家を描く(ctx, o, 基, d) {
     面ら.push({ 点: [軒先(ex0, ez0), 軒先(ex1, ez0), r0], n: [0, 0.8, -0.6], 色: 形.屋根 });
     面ら.push({ 点: [軒先(ex1, ez1), 軒先(ex0, ez1), r1], n: [0, 0.8, 0.6], 色: 形.屋根 });
   }
+  /* 実際の土地の盤の家は、実際の向きに回して建てる */
+  if (o.回) { const [c, s] = o.回; for (const f of 面ら) { f.点 = f.点.map(([x, y, z]) => { const u = x - o.cx, v = z - o.cz; return [o.cx + u * c + v * s, y, o.cz - u * s + v * c]; }); const [a, m, e] = f.n; f.n = [a * c + e * s, m, e * c - a * s]; } }
   /* 写しに背を向けた壁は描かない。残りを奥から */
   const 見える = 面ら.filter((f) => { const c = f.点[0]; return f.n[1] > 0.5 || (C.x - c[0]) * f.n[0] + (C.z - c[2]) * f.n[2] > 0; });
   for (const f of 見える) f.d = f.点.reduce((a, q) => a + 奥(q[0], q[2]), 0) / f.点.length;
@@ -1723,7 +1756,7 @@ function 家を描く(ctx, o, 基, d) {
   for (const f of 見える) {
     const 画 = f.点.map((q) => P(q[0], q[1], q[2])); if (画.some((q) => q[2] < 0.3)) continue;
     const 明 = 0.72 + 0.36 * Math.max(0, f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2]);
-    ctx.fillStyle = 霞([f.色[0] * 明, f.色[1] * 明, f.色[2] * 明], d, 110);
+    ctx.fillStyle = 木の霞([f.色[0] * 明, f.色[1] * 明, f.色[2] * 明], d, 110);
     ctx.beginPath(); ctx.moveTo(画[0][0], 画[0][1]); for (let k = 1; k < 画.length; k++) ctx.lineTo(画[k][0], 画[k][1]); ctx.closePath(); ctx.fill();
   }
 }
@@ -1828,32 +1861,37 @@ function 地の陰(x, z, 基, 丈) {
   const ux = (x - C.x) / L, uz = (z - C.z) / L;
   return P(C.x + ux, C.h + 最, C.z + uz)[1];
 }
+/* 実際の土地の盤では、木と家の霞を、地と遠くの木（chi_gl.js 実の霞）と同じ濃さにする。ふだんの盤は、これまでどおり */
+let 遠見 = false;
+const 木の霞 = (rgb, d, k) => 霞(rgb, d, 遠見 ? 340 : k);
 function 木を描く(t, 基, 丈, d) {
   const ctx = 筆; const [sx, sy, zc] = P(t.x, 基, t.z); if (zc < 1 || sx < -250 || sx > W + 250) return; const s = F / zc;
-  const 幹 = 霞([70, 58, 44], d, 70);
+  const 幹 = 木の霞([70, 58, 44], d, 70);
   if (t.種 === 2) {                                       // 広葉：丸い梢を重ねる
     ctx.fillStyle = 幹; ctx.fillRect(sx - 0.14 * s, sy - 丈 * 0.42 * s, 0.28 * s, 丈 * 0.42 * s);
     const 葉 = [[0, 0.6, 0.3, [74, 112, 58]], [-0.2, 0.5, 0.24, [66, 102, 52]], [0.22, 0.52, 0.24, [70, 106, 54]], [0.04, 0.78, 0.22, [88, 128, 68]]];
-    for (const [ox, oy, r, c] of 葉) { ctx.fillStyle = 霞(c, d, 65); ctx.beginPath(); ctx.arc(sx + ox * 丈 * s, sy - 丈 * oy * s, r * 丈 * s, 0, 7); ctx.fill(); }
+    for (const [ox, oy, r, c] of 葉) { ctx.fillStyle = 木の霞(c, d, 65); ctx.beginPath(); ctx.arc(sx + ox * 丈 * s, sy - 丈 * oy * s, r * 丈 * s, 0, 7); ctx.fill(); }
   } else if (t.種 === 1) {                                // 松：細い幹に、横へ張る枝葉を三段
     ctx.fillStyle = 幹; ctx.fillRect(sx - 0.12 * s, sy - 丈 * 0.8 * s, 0.24 * s, 丈 * 0.8 * s);
     for (let k = 0; k < 3; k++) { const y0 = sy - 丈 * (0.5 + k * 0.17) * s, ww = (2.1 - k * 0.45) * s, hh = 0.55 * s;
-      ctx.fillStyle = 霞(k % 2 ? [62, 92, 56] : [52, 80, 48], d, 65); ctx.beginPath(); ctx.ellipse(sx + (k - 1) * 0.3 * s, y0, ww, hh, 0, 0, 7); ctx.fill(); }
+      ctx.fillStyle = 木の霞(k % 2 ? [62, 92, 56] : [52, 80, 48], d, 65); ctx.beginPath(); ctx.ellipse(sx + (k - 1) * 0.3 * s, y0, ww, hh, 0, 0, 7); ctx.fill(); }
+  } else if (t.種 === 3) {                                // 若木と藪：低い茂みを重ねる（実際の土地の盤だけ）
+    for (const [ox, w, h, c] of [[-0.24, 0.3, 0.66, [76, 106, 56]], [0.22, 0.32, 0.76, [86, 118, 62]], [0, 0.36, 1, [74, 106, 54]], [0.08, 0.22, 0.56, [102, 134, 74]]]) { ctx.fillStyle = 木の霞(c, d, 65); ctx.beginPath(); ctx.ellipse(sx + ox * 丈 * s, sy - 丈 * h * 0.44 * s, w * 丈 * s, 丈 * h * 0.5 * s, 0, 0, 7); ctx.fill(); }
   } else 杉(t.x, t.z, 丈, d, 基);                          // 杉：細い円錐を重ねる（これまでと同じ形）
 }
 let 筆 = null;                                            // いま描いている画布（背中を描く が据える）
 function 杉(x, z, h, d, 基 = 0) { const ctx = 筆; const [sx, sy, zc] = P(x, 基, z); if (zc < 1 || sx < -250 || sx > W + 250) return; const s = F / zc;
-  const 幹 = 霞([70, 58, 44], d, 70), 葉 = 霞([44, 68, 50], d, 65), 葉2 = 霞([60, 88, 62], d, 65);
+  const 幹 = 木の霞([70, 58, 44], d, 70), 葉 = 木の霞([44, 68, 50], d, 65), 葉2 = 木の霞([60, 88, 62], d, 65);
   ctx.fillStyle = 幹; ctx.fillRect(sx - 0.13 * s, sy - h * 0.36 * s, 0.26 * s, h * 0.36 * s);
   for (let k = 0; k < 5; k++) { const y0 = sy - h * (0.22 + k * 0.155) * s, ww = (1.7 - k * 0.27) * s; ctx.fillStyle = k % 2 ? 葉2 : 葉; ctx.beginPath(); ctx.moveTo(sx - ww, y0); ctx.lineTo(sx, y0 - h * 0.3 * s); ctx.lineTo(sx + ww, y0); ctx.closePath(); ctx.fill(); } }
-function 霞の帯(ctx) { const hz = 水平(); const gr = ctx.createLinearGradient(0, hz - 40, 0, hz + 60); gr.addColorStop(0, "rgba(214,216,210,0)"); gr.addColorStop(0.5, "rgba(214,216,210,.3)"); gr.addColorStop(1, "rgba(214,216,210,0)"); ctx.fillStyle = gr; ctx.fillRect(0, hz - 40, W, 100);
+function 霞の帯(ctx) { if (!遠見) { const hz = 水平(); const gr = ctx.createLinearGradient(0, hz - 40, 0, hz + 60); gr.addColorStop(0, "rgba(214,216,210,0)"); gr.addColorStop(0.5, "rgba(214,216,210,.3)"); gr.addColorStop(1, "rgba(214,216,210,0)"); ctx.fillStyle = gr; ctx.fillRect(0, hz - 40, W, 100); }                    // 実際の土地の盤では、地平が丘や林に隠れるので、地平の白い帯は掛けない
   const v = ctx.createRadialGradient(W / 2, H * 0.55, H * 0.4, W / 2, H * 0.55, W * 0.78); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.34)"); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H); }
 /* 持ち場の輪。地の上の円（盤の座標と歩）を、写しの前にある所だけ点線で描く。下に幅広の薄い帯を敷いて、草の上でも見えるようにする */
 function 持ち場の輪を描く(ctx, 円, 外) {
   const cx = 円.x * 尺, cz = -円.y * 尺, r = 円.r * 尺, n = 240;
   const 筋 = []; let 今 = null;
   for (let i = 0; i <= n; i++) {
-    const a = (i / n) * Math.PI * 2, px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, S = P(px, 0.05 + Math.max(地(px, pz), 水(px, pz) ?? -Infinity), pz);
+    const a = (i / n) * Math.PI * 2, px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, S = P(px, 0.05 + 上の面(px, pz), pz);
     if (S[2] < 0.8) { 今 = null; continue; }
     if (!今) { 今 = []; 筋.push(今); }
     今.push(S);
@@ -1869,11 +1907,11 @@ function 持ち場の輪を描く(ctx, 円, 外) {
 }
 /* 手勢の兵の足もとの輪（与平の輪より細く淡い） */
 function 手勢の輪(ctx, x, z) {
-  const 基 = Math.max(地(x, z), 水(x, z) ?? -Infinity);              // 水に入っていれば水面に
+  const 基 = 上の面(x, z);                                           // 水に入っていれば水面に
   ctx.beginPath(); for (let k = 0; k <= 16; k++) { const a = (k / 16) * Math.PI * 2; const [sx, sy, zc] = P(x + Math.cos(a) * 0.45, 基 + 0.02, z + Math.sin(a) * 0.45); if (zc < 0.5) return; k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }
   ctx.closePath(); ctx.strokeStyle = "rgba(240,214,130,.6)"; ctx.lineWidth = 1.4; ctx.stroke();
 }
-function 輪(ctx, x, z, rx, rz) { const 面 = Math.max(地(x, z), 水(x, z) ?? -Infinity) + 0.02;   // 水に入っていれば水面に描く
+function 輪(ctx, x, z, rx, rz) { const 面 = 上の面(x, z) + 0.02;   // 水に入っていれば水面に描く
   ctx.beginPath(); for (let k = 0; k <= 40; k++) { const a = (k / 40) * Math.PI * 2; const px = x + Math.cos(a) * rx, pz = z + Math.sin(a) * rz; const [sx, sy] = P(px, 面, pz); k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); } ctx.closePath(); ctx.strokeStyle = "rgba(240,214,130,.95)"; ctx.lineWidth = 2.6; ctx.stroke(); }
 
 /* ---------- 一人を描く ----------

@@ -14,6 +14,7 @@ import { ARM_STATS, BASE, FIELD, FORESTS, MARSH, MOUNTAINS, HILLS, RIVER, TERRAI
 /* 実際の土地の合戦（関ヶ原・長篠）の遠近のある眺めと、その支度のあいだの平らな地図 */
 import { 遠近を作る } from "../battle/jitsu/enkin.js";
 import { 実の地図を描く } from "../battle/jitsu/hira.js";
+import { 足もとを作る } from "../battle/jitsu/ashimoto.js";
 import { U, clamp, fmt } from "../core/util.js";
 import { FormationPicker } from "./panels.jsx";
 import { 伏せ場を探す, 伏兵に置ける, 伏兵の策士, 退かせる, 内応させる, 内応の門を開く } from "../battle/corps.js";
@@ -73,6 +74,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
      物頭の下知は つまみ で出す）。ふだんの合戦（総大将）は布陣と下知の欄なので、出して始める */
   const [下欄, set下欄] = useState(() => !(ctx.一人 && ctx.一人.身分));
   const 下欄Ref = useRef(null), 下欄の丈Ref = useRef(0), 指の始めRef = useRef(new Map());
+  const 欄の下Ref = useRef({ 丈: 0, 刻: 0 });      // 下の欄に隠れている盤の丈と、欄を出した刻（遠近の眺めは、隠れている所を描かない）
   const [下欄の丈, set下欄の丈] = useState(0);
   const [説明を開く, set説明を開く] = useState(false);   // 一人の欄の操作の説明（下の 一人の欄）
   /* 開戦を待っているか（下の 開戦する）。風雲の背中越しで始まる足軽から三百人長の合戦は、止めたまま方向キーの手引きと開戦の釦を出し、
@@ -304,6 +306,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
         g2.setTransform(k, 0, 0, k, 0, 0); drawCastleTerrain(g2, ctx.b.map, k);
       }
     } else if (実か.current && 実の場) {
+      足もとを作る(実の場);                                       // 背中越しの眺めが読む、地の高さ・水・橋・木（hira.js が高さの図に添える）
       焼きRef.current = 焼きを仕込む(t, k, (g, kk) => 実の地図を描く(g, kk, 実の場), { 控え: 野の面Ref });
     } else if (新) {
       焼きRef.current = 焼きを仕込む(t, k, (g, kk) => 野を焼く(g, kk), { 控え: 野の面Ref });
@@ -540,7 +543,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
       /* 地の焼きを少しずつ進める（GDD 8.11）。一コマ十ミリ秒を上限に汲み、
          焼き上がったら数コマかけて溶暗で差し替える。 */
       /* 遠近の眺めの支度を先に済ませる。細かい平らな地図は、背中越しの眺め（身分のあるとき）と、遠近の眺めを描けない機器のほかは要らない */
-      const 焼 = 遠 && (遠.段 === "支度" || (遠.段 === "済" && !身分)) ? null : 焼きRef.current;
+      const 焼 = 遠 && (遠.段 === "支度" || (遠.段 === "済" && !身分 && !降りRef.current)) ? null : 焼きRef.current;
       if (焼) {
         if (!焼.済) {
           const t0 = performance.now();
@@ -641,6 +644,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
         }
         const 盤を描く = () => {
           if (遠 && 遠.段 === "済") {
+            { const r = 欄の下Ref.current; 遠.隠れ = r.丈 && ts - r.刻 > 320 ? r.丈 : 0; }      // 下の欄が出きってから、隠れた所を描くのをやめる。しまい始めたらすぐ下まで描く
             遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入);
             if (遠.描く(cv.getContext("2d"), b, { sel: selRef.current, selAll: allRef.current }, dpr, ts)) return;
           } else if (遠 && 遠.段 === "支度") { if (ts - 平描きRef.current < 400) return; 平描きRef.current = ts; }      // 支度のあいだは、平らな地図を間を置いて描く（支度を早く済ませるため）
@@ -762,7 +766,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
       return n >= 12 ? [r / n, g / n, bl / n] : null;
     } catch (e) { return null; }
   };
-  const 盤の写し = () => { const cam = camRef.current; return { x: cam.x, y: cam.y, s: cam.s, 向き: 向きRef.current, 傾き: 縦の縮み(), 地色: 盤の地色() }; };
+  const 盤の写し = () => { const cam = camRef.current; return { x: cam.x, y: cam.y, s: cam.s, 向き: 向きRef.current, 傾き: 遠Ref.current && 遠Ref.current.段 === "済" && 遠Ref.current.目 ? Math.sin(遠Ref.current.目.形.俯 * Math.PI / 180) : 縦の縮み(), 地色: 盤の地色() }; };
   /* 地の眺めを据える。一人働きなら与平（物頭なら預かる隊の組）で、与平の態は合戦のあいだ一つを保つ
      （盤へ戻ってまた降りても、居所・体力・勲功はそのまま。盤のあいだ与平は止まっている）。
      ふだんの合戦なら、盤の真ん中にいちばん近い組を、そのつど選んで見物する */
@@ -2355,6 +2359,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     if (Math.abs(h - 下欄の丈Ref.current) > 1) { 下欄の丈Ref.current = h; set下欄の丈(h); }
   });
   const つまみの丈 = 30;
+  { const 隠 = 縦の欄 && 下欄 ? 下欄の丈 : 0, r = 欄の下Ref.current; if (!r.丈 && 隠) r.刻 = performance.now(); r.丈 = 隠; }
   const 盤の下の丈 = { "--sheet-h": 縦の欄 && 下欄 ? `${下欄の丈}px` : "0px", "--tab-h": 縦の欄 ? `${つまみの丈}px` : "0px" };
 
   return (

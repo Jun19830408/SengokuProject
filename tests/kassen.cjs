@@ -5,7 +5,7 @@
    その逆で、地形も布陣も史実に定めた一戦である。
 
    見るのは八つ。
-     一　野が写しどおりに組めているか（山・川・街道・橋）
+     一　野が実際の土地どおりに組めているか（標高・坂・川・街道・橋。battle/jitsu/ba.js）
      二　布陣が盤に収まり、隊数と兵数が表と合うか
      三　黄の隊は戦に加わらないか（撃たず・撃たれず・動かず）
      四　南宮山の押さえは、山の去就が決まるまで動けないか
@@ -18,7 +18,7 @@ const path = require('path');
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
 const {
   合戦を仕立てる, 合戦を畳む, 合戦の問いに答える, 指図の縛り, 合戦を控える, 合戦を戻す,
-  stepBattle, corpsMen, terrainAt, FIELD, MOUNTAINS, TERRAIN, 関ヶ原, placeSquads, 山が遮るか,
+  stepBattle, corpsMen, terrainAt, FIELD, MOUNTAINS, HILLS, RIVERS, TERRAIN, 野の道, placeSquads, 山が遮るか,
   setFieldKind, setFieldSeed, layoutField,
 } = H;
 
@@ -42,32 +42,32 @@ console.log('\n── 一　関ヶ原の野');
 {
   const r = 合戦を仕立てる('sekigahara', '西');
   確('筋書きから盤が組める', !!r && !!r.b);
-  確('野の広さが布陣図どおり', FIELD.w === 8156 && FIELD.h === 5894, `${FIELD.w}×${FIELD.h}歩（一歩＝0.8m）`);
-  確('山が立っている', MOUNTAINS.length >= 5, `${MOUNTAINS.length}――${[...new Set(MOUNTAINS.map((m) => m.名))].join('・')}`);
-  // 南宮山の頂は山、関ヶ原の野は平地、相川の芯は淵
-  const 南 = MOUNTAINS.find((m) => m.名 === '南宮山');
-  確('南宮山の上は山である', terrainAt(南.x, 南.y) === 'mountain', `${terrainAt(南.x, 南.y)}`);
-  確('関ヶ原の野は平地である', terrainAt(3900, 2600) === 'plain', `${terrainAt(3900, 2600)}`);
-  const 川 = 関ヶ原.地形.川.find((x) => x.名 === '相川');
-  const n = 川.節[Math.floor(川.節.length / 2)];
-  確('相川の芯は淵である', terrainAt(n.x, n.y) === 'deep', `${terrainAt(n.x, n.y)}`);
+  確('野の広さが実際の土地どおり', FIELD.w === 9905 && FIELD.h === 6490, `${FIELD.w}×${FIELD.h}歩（一歩＝1m）`);
+  const 場 = H.実の場;
+  確('実際の標高の図を据えている', !!場 && 場.実.内.length === 場.実.gw * 場.実.gh);
+  const 峰 = (名) => [...MOUNTAINS, ...HILLS].find((m) => m.名 === 名), 南 = 峰('南宮山'), 松 = 峰('松尾山'), 宿 = 場.丈(3271, 2097);
+  確('布陣の山と丘に名が立つ', ['松尾山', '南宮山', '笹尾山', '天満山', '桃配山'].every(峰));
+  // 国土の高さ：南宮山は四百歩を超え、松尾山は三百歩に届かない。関ケ原の宿はどちらより百五十歩より低い
+  確('南宮山は四百歩、松尾山は二百八十歩ほどに立つ', Math.abs(場.丈(南.x, 南.y) - 410) < 25 && Math.abs(場.丈(松.x, 松.y) - 285) < 20,
+    `南宮山 ${場.丈(南.x, 南.y).toFixed(0)} ／ 松尾山 ${場.丈(松.x, 松.y).toFixed(0)} ／ 関ケ原宿 ${宿.toFixed(0)}`);
+  確('山は野より百五十歩より高い', 場.丈(松.x, 松.y) - 宿 > 150 && 場.丈(南.x, 南.y) - 宿 > 250);
+  確('関ヶ原の野は平らである', TERRAIN[terrainAt(3480, 2300)].speed >= 0.9 && 場.傾き(3480, 2300) < 0.08, `${terrainAt(3480, 2300)} 傾き ${場.傾き(3480, 2300).toFixed(3)}`);
+  const 川 = RIVERS.find((x) => x.名 === '相川'), n = 川.節[Math.floor(川.節.length / 2)];
+  確('相川は歩いて渡れる浅さである', terrainAt(n.x, n.y) === 'ford', `${terrainAt(n.x, n.y)}`);
   const 橋 = 川.渡し.find((w) => w.種 === '橋');
   確('相川に橋が架かっている', terrainAt(橋.x, 橋.y) === 'bridge', `${terrainAt(橋.x, 橋.y)}`);
-  const 道 = 関ヶ原.地形.道.find((x) => x.名 === '中山道');
-  const d = 道.節[Math.floor(道.節.length / 2)];
+  const 道 = 野の道.find((x) => x.名 === '中山道'), d = 道.節[Math.floor(道.節.length / 2)];
   確('中山道が通っている', terrainAt(d.x, d.y) === 'road', `${terrainAt(d.x, d.y)}`);
-  確('山は丘より足が鈍る', TERRAIN.mountain.speed < TERRAIN.hill.speed,
-    `山 ${TERRAIN.mountain.speed} ／ 丘 ${TERRAIN.hill.speed}`);
-  確('山は丘より遠くまで見える', TERRAIN.mountain.sight > TERRAIN.hill.sight,
-    `山 ${TERRAIN.mountain.sight} ／ 丘 ${TERRAIN.hill.sight}`);
-  // 山は向こう側を隠す。ただし山の上にいるなら隠されない
-  const 南宮 = MOUNTAINS.find((m) => m.名 === '南宮山');
-  確('山は向こう側を隠す',
-    山が遮るか(南宮.x - 南宮.r * 2, 南宮.y, 南宮.x + 南宮.r * 2, 南宮.y));
-  確('山の脇は隠されない',
-    !山が遮るか(南宮.x - 南宮.r * 2, 南宮.y + 南宮.r * 1.6, 南宮.x + 南宮.r * 2, 南宮.y + 南宮.r * 1.6));
-  確('山の上からは見える（見下ろしているのだから）',
-    !山が遮るか(南宮.x, 南宮.y, 南宮.x + 南宮.r * 2, 南宮.y));
+  確('森と急な斜面は、野より足が鈍る', [TERRAIN.kyushamen, TERRAIN.forest, TERRAIN.yamamori].every((t) => t.speed < TERRAIN.plain.speed) && H.坂の足(6300, 3400, 1, 0, 40) < 0.5,
+    `山の森 ${TERRAIN.yamamori.speed} ／ 森 ${TERRAIN.forest.speed} ／ 急斜面 ${TERRAIN.kyushamen.speed}×坂 ${H.坂の足(6300, 3400, 1, 0, 40).toFixed(2)}`);
+  // 登りは下りより鈍く、平らな所は変わらない
+  const 登 = H.坂の足(6300, 3400, 1, 0, 40), 坂向 = 場.丈(6340, 3400) > 場.丈(6260, 3400), 逆 = H.坂の足(6300, 3400, -1, 0, 40);
+  確('登りは下りより足が鈍る', 坂向 ? 登 < 逆 : 逆 < 登, `東へ ${登.toFixed(2)} ／ 西へ ${逆.toFixed(2)}`);
+  確('平らな所では坂に足を取られない', H.坂の足(3480, 2300, 1, 0, 40) > 0.85, H.坂の足(3480, 2300, 1, 0, 40).toFixed(2));
+  // 山は向こう側を隠す。山の上に居るなら、麓の野が見える
+  確('山は向こう側を隠す', 山が遮るか(南.x - 南.r * 2, 南.y, 南.x + 南.r * 1.6, 南.y));
+  確('平らな野では隠されない', !山が遮るか(3000, 2000, 3900, 2100));
+  確('松尾山の上からは関ヶ原の野が見える', !山が遮るか(松.x, 松.y - 200, 3000, 2300));
   合戦を畳む();
 }
 
@@ -174,13 +174,11 @@ console.log('\n── 二の二　川の位置と、当たる相手');
   確('宇喜多隊の正面は福島正則', 近い敵('宇喜多秀家') === '福島正則', 近い敵('宇喜多秀家'));
   確('大谷隊の正面は藤堂高虎', 近い敵('大谷吉継') === '藤堂高虎', 近い敵('大谷吉継'));
   確('島津隊の正面は稲葉貞通', 近い敵('島津義弘') === '稲葉貞通', 近い敵('島津義弘'));
-  // 西軍は西の高みに拠る
-  const 地 = (c) => { const 別 = {};
-    for (const q of c.squads) { if (q.men <= 0) continue; const t = terrainAt(q.x, q.y); 別[t] = (別[t] || 0) + 1; }
-    return Object.entries(別).sort((x, y) => y[1] - x[1])[0][0]; };
-  const 丘の西軍 = 生('西').filter((c) => 地(c) === 'hill').length;
-  確('西軍は西の高みに拠る（過半が丘の上）', 丘の西軍 >= 生('西').length * 0.6,
-    `${丘の西軍}／${生('西').length}隊`);
+  // 西軍は西の高みに拠る（正面の敵より高い所に立つ）
+  const 丈 = (c) => H.実の場.丈(c.x, c.y), 高い = 生('西').filter((c) => {
+    const e = 生('東').map((o) => ({ o, d: Math.hypot(o.x - c.x, o.y - c.y) })).sort((x, y) => x.d - y.d)[0].o;
+    return 丈(c) > 丈(e) + 3; }).length;
+  確('西軍は西の高みに拠る（八割が正面の敵より高い）', 高い >= 生('西').length * 0.8, `${高い}／${生('西').length}隊`);
   合戦を畳む();
 }
 

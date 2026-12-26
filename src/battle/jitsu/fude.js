@@ -156,7 +156,7 @@ vec4 e=u_vp*vec4(P,1.),f=u_vp*vec4(P+d*min(2.4,D*.05),1.);gl_Position=vec4(e.xy,
 export const 札面 = 光 + `in vec3 t;in vec4 g;flat in vec4 h;flat in float 種;in float 日当;out vec4 o;uniform sampler2DArray u_t;void main(){vec4 a=texture(u_t,t);
 if(種>.5&&種<1.5){float al=a.a*g.a;if(al<.004)discard;vec3 c=g.rgb*g.rgb*(SUNC*.17+SKYC*.55);o=vec4(調(mix(c*1.5,h.xyz,h.w))*al,al);return;}
 if(種>1.5&&種<2.5){float al=a.a*g.a;o=vec4(a.rgb*g.a*(1.-h.w*.7),al*.35);return;}
-a*=g.a;if(a.a<.02)discard;vec3 c=a.rgb/pow(a.a,1.7)*mix(vec3(.40,.50,.66),vec3(1.42,1.32,1.16),日当);c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,.74);o=vec4(調(mix(c,h.xyz,h.w))*a.a,a.a);}`;
+a*=g.a;if(a.a<.02)discard;vec3 c=a.rgb/pow(a.a,1.7)*mix(vec3(.40,.50,.66),vec3(1.42,1.32,1.16),日当);c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,.74);/* 旗の側の色（g。白なら何もしない）へ寄せる */c=mix(c,dot(c,vec3(.3,.59,.11))*g.rgb*g.rgb*1.3,min(.85,(1.-min(g.r,min(g.g,g.b)))*1.6));o=vec4(調(mix(c,h.xyz,h.w))*a.a,a.a);}`;
 /* 兵の足もとの影 */
 export const 影札頂 = 光 + `layout(location=0) in vec2 c;layout(location=1) in vec4 a;layout(location=2) in vec4 b;layout(location=3) in vec4 w;layout(location=4) in vec2 k;uniform mat4 u_vp;out vec3 t;out float s;void main(){vec2 q=c*.5+.5;vec3 P=vec3(mix(a.x,a.z,q.x),mix(mix(b.x,b.y,q.x),mix(b.z,b.w,q.x),q.y)+.12,mix(a.y,a.w,q.y));t=vec3(mix(w.xy,w.zw,q),k.x);vec3 M=vec3((a.x+a.z)*.5,(b.x+b.w)*.5+.5,(a.y+a.w)*.5);s=k.y/255.*影(M,.8)*(1.-霞の度(M).w);vec3 d=normalize(u_cam-P);vec4 e=u_vp*vec4(P,1.),f=u_vp*vec4(P+d*1.2,1.);gl_Position=vec4(e.xy,f.z/f.w*e.w,e.w);}`;
 export const 影札面 = `in vec3 t;in float s;out vec4 o;uniform sampler2DArray u_t;void main(){float a=texture(u_t,t).a*.60*s;if(a<.01)discard;o=vec4(vec3(.02,.03,.035)*a,a);}`;

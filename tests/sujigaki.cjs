@@ -16,7 +16,7 @@
      五　途中の控えから戻しても、下知を覚えている */
 const path = require('path');
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
-const { 合戦を仕立てる, 合戦を畳む, 合戦の問いに答える, 合戦を控える, 合戦を戻す, stepBattle, issueOrder, corpsMen } = H;
+const { 合戦を仕立てる, 合戦を畳む, 合戦の問いに答える, 合戦を控える, 合戦を戻す, stepBattle, issueOrder, corpsMen, 関ヶ原 } = H;
 
 const 咎 = [];
 const 確 = (名, 可, 添 = '') => {
@@ -40,7 +40,7 @@ const 探す = (b, re) => b.corps.filter((c) => re.test(c.name) && !c.detach && 
 const 隔 = (c, x, y) => Math.hypot(c.x - x, c.y - y);
 const 差 = (c, x, y) => { const d = Math.atan2(y - c.y, x - c.x) - c.facing; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); };
 const 噛 = (c) => c.squads.some((q) => q.engaged);
-const 陣場野 = [3160, 2330], 頂 = [1812, 4045];
+const 点 = (o) => [o.x, o.y], 陣場野 = 点(関ヶ原.所ら.陣場野), 頂 = 点(関ヶ原.所ら.松尾山);
 const 選 = process.argv[2] || '';                       // 一つずつ走らせるための口（省けばすべて）
 
 if (!選 || 選 === '一') {
@@ -126,7 +126,7 @@ if (!選 || 選 === '四') {
   合戦を畳む();
   /* 道の半ばに敵の小勢を置く。直す前の書き方では、触れた刹那に下知が解け、その場に立ち止まった */
   const b2 = 立てる('東', true); 進む(b2, 4);
-  const 家2 = 探す(b2, /徳川家康/)[0], 小 = 探す(b2, /大谷吉継/)[0], 所 = [4300, 2560], ずれ = [所[0] - 小.x, 所[1] - 小.y];
+  const 家2 = 探す(b2, /徳川家康/)[0], 小 = 探す(b2, /大谷吉継/)[0], 所 = [(家2.x + 陣場野[0]) / 2, (家2.y + 陣場野[1]) / 2], ずれ = [所[0] - 小.x, 所[1] - 小.y];
   小.x = 所[0]; 小.y = 所[1]; for (const q of 小.squads) { q.x += ずれ[0]; q.y += ずれ[1]; if (q.gx != null) { q.gx += ずれ[0]; q.gy += ずれ[1]; } if (q.tx != null) { q.tx += ずれ[0]; q.ty += ずれ[1]; } }
   問う(b2, '家康前進'); let 触れた = false, 着いた = false;
   for (let k = 0; k < 240 && !着いた; k++) { 進む(b2, 0.6); if (噛(家2)) 触れた = true; if (隔(家2, ...陣場野) < 200) 着いた = true; }
@@ -142,6 +142,16 @@ if (!選 || 選 === '五') {
   確('戻しても、進む下知を覚えている', !!家.筋の下知 && 家.筋の下知.進 === true);
   進む(戻, 40);
   確('戻したあとも、陣場野へ着く', 隔(家, ...陣場野) < 400, `(${Math.round(家.x)},${Math.round(家.y)})　${corpsMen(家) | 0}人`);
+  合戦を畳む();
+  /* 戦わぬと決めた隊の印（c.不戦）。もとは控えに入っておらず、続きから始めると、山を下りたはずの毛利勢と、動き出した島津勢が
+     また動かなくなった */
+  const b3 = 立てる('西', true); 進む(b3, 2);
+  const 戦わぬ = b3.corps.filter((c) => c.不戦 && !c.detach), 解く = 戦わぬ.filter((c, i) => i % 2 === 0).map((c) => c.id);
+  for (const c of 戦わぬ) if (解く.includes(c.id)) c.不戦 = false;
+  const 控3 = JSON.parse(JSON.stringify(合戦を控える(b3))); 合戦を畳む();
+  const 戻3 = new Map(合戦を戻す(控3).b.corps.map((c) => [c.id, c]));
+  確('戦わぬ隊と、動き出した隊の別が、控えから戻る', 戦わぬ.length >= 2 && 戦わぬ.every((c) => !!戻3.get(c.id).不戦 === !解く.includes(c.id)),
+    戦わぬ.map((c) => `${c.name} ${戻3.get(c.id).不戦 ? '戦わぬ' : '動く'}`).join('・'));
   合戦を畳む();
 }
 

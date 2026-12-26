@@ -70,7 +70,7 @@ export function 印の筆を作る(G, 盤, 日) {
   let 痕済 = 0, 痕元 = null;
   const 痕を足す = (b) => { const L = b.跡; if (!L) return; if (痕元 !== b) { 痕元 = b; 痕済 = 0; 痕.数 = 0; } const 前 = 痕.数; if (痕済 > L.length) { 痕済 = 0; 痕.数 = 0; }
     const 丸を = (x, y, r, 色, 濃) => { const p = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c]) => [x + a * r, 丈(x + a * r, y + c * r) + 0.1, y + c * r, a, c]); for (const i of [0, 1, 2, 0, 2, 3]) 点を(痕, p[i][0], p[i][1], p[i][2], 色, 濃, p[i][3], p[i][4]); };
-    for (; 痕済 < L.length && 痕.数 < 120000; 痕済++) { const m = L[痕済]; if (m.k === "踏") 丸を(m.x, m.y, m.r, [122, 102, 64], 0.30); else { 丸を(m.x, m.y, m.r, [84, 38, 26], 0.34); for (let k = 0; k < 3; k++) { const a = (m.x + m.y + k * 37) % 6.28; 丸を(m.x + Math.cos(a) * m.r * 0.5, m.y + Math.sin(a) * m.r * 0.5, 2.6, [46, 24, 18], 0.5); } } }
+    for (; 痕済 < L.length && 痕.数 < 120000; 痕済++) { const m = L[痕済]; if (m.k === "踏") 丸を(m.x, m.y, m.r, [138, 124, 86], 0.17); else { 丸を(m.x, m.y, m.r, [98, 52, 38], 0.24); for (let k = 0; k < 3; k++) { const a = (m.x + m.y + k * 37) % 6.28; 丸を(m.x + Math.cos(a) * m.r * 0.5, m.y + Math.sin(a) * m.r * 0.5, 2.6, [46, 24, 18], 0.5); } } }
     if (痕.数 !== 前 || !痕送) { 痕.送る(); 痕送 = true; } }; let 痕送 = false;
 
   return {

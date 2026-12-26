@@ -116,3 +116,6 @@ function 円で覆う(実, 下, 上) {
   const 出 = [], 桶 = new Map(), B = 180; for (const o of 候) { const x = (o % w + 0.5) * g, y = (((o / w) | 0) + 0.5) * g, r = Math.min(160, 距[o]), bi = (x / B) | 0, bj = (y / B) | 0; let 良 = true; for (let j = bj - 1; j <= bj + 1 && 良; j++) for (let i = bi - 1; i <= bi + 1 && 良; i++) for (const c of 桶.get(i + j * 1000) || []) if (Math.hypot(c.x - x, c.y - y) < Math.max(c.r, r) * 0.95) { 良 = false; break; } if (!良) continue; const c = { x: Math.round(x), y: Math.round(y), r: Math.round(r) }; 出.push(c); const k = bi + bj * 1000; if (!桶.has(k)) 桶.set(k, []); 桶.get(k).push(c); }
   return 出;
 }
+
+/* 元のデータの出典。合戦を選ぶ画面（ui/KassenScreen.jsx）に示す。推しはかった所と、おおよその所も併せて書く */
+export const 実の出典 = "標高 SRTM・GMTED2010（U.S. Geological Survey。AWS Terrain Tiles より）　森 © ESA WorldCover project 2021, Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium（CC BY 4.0。この今の森を元に、合戦の頃の林・草山・松・田を推しはかって置き換えた。当時の記録によるものではない）　川筋・街道・村・陣の所は、おおよその位置";
