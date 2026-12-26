@@ -1456,7 +1456,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   };
   const orderHint = {
     前進: "隊列を保って前へ出る。", 接戦: "最寄りの敵と槍を合わせる。",
-    突撃: "16秒だけ勢いをつけて当たる。速く強いが隊列と疲労を大きく損なう。",
+    突撃: "16秒だけ駆けて当たる。徒は駆け足、騎馬は走って先に出る。攻めは強まるが、受ける損も増え、隊列と疲労を大きく損なう。",
     転回: "前進せず、その場で向きだけ変える。",
     射撃: "弓鉄砲を前に立て、射程まで寄って撃つ。近づかれたら退きつつ撃つ。", 守備: "方陣で密集し、受ける損害を抑える。",
     後退: "敵から距離を取り直す。", 待機: "その場で隊列を整える。",
@@ -1838,7 +1838,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
                 {fmt(corpsMen(selC))}人／士気{Math.round(selC.morale)}／陣形
                 {Math.round(selC.squads.reduce((a, q) => a + q.cohesion, 0) / Math.max(1, selC.squads.length))}／
                 疲労{Math.round(selC.fatigue)}／{TERRAIN[selC.地 || terrainAt(selC.x, selC.y)].label}
-                {selC.chargeT > 0 ? `／突撃中 残${Math.ceil(selC.chargeT)}秒` : ""}
+                {selC.chargeT > 0 ? `／突撃中 残${Math.ceil(selC.chargeT)}秒（攻め強・守り弱）` : ""}
                 {selC.reformT > 0 ? `／陣形替え中 残${Math.ceil(selC.reformT)}秒` : ""}
                 {selC.faceTo != null ? "／回頭中" : ""}
                 {selC.pending ? `／伝令中 残${Math.ceil(selC.pending.t)}秒` : ""}

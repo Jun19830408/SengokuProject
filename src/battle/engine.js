@@ -63,6 +63,7 @@ export function createBattle(playerCorps, enemyCorps, attackerSide) {
   return b;
 }
 
+export const 突撃の攻め = 1.5, 突撃の受け = 1.25;
 export function applyDamage(b, fCorps, e, dmg, flank, valor, byCorps, byQ, 正味) {
   /* 正味（一人働き。src/hitori/tsunagi.js 兵を討つ）。与平が一人を討ったときは、
      挟撃の割増しも筋書きの手加減も掛けず、ちょうど dmg 人を減らす。
@@ -70,13 +71,18 @@ export function applyDamage(b, fCorps, e, dmg, flank, valor, byCorps, byQ, 正�
      帳簿（損・隊列の乱れ・士気の削れ・武功）は、ふだんの損害と同じく下で付ける。 */
   // 挟撃を受けている隊は受ける損害がやや増える（二方向1.12倍、三方向以上1.22倍）
   const pinch = 正味 ? 1 : fCorps.pinch >= 3 ? 1.22 : fCorps.pinch === 2 ? 1.12 : 1;
+  /* 突撃している隊は、受ける損が増える（遊ぶ人の申し出：「攻撃力が上がり防御力が下がるような判定にしたいです」）。
+     攻めは白兵の五割増し（下の push。もとは三割。騎馬が先に着いて徒が遅れるぶん、与える損が公開中の版より減らない
+     ように上げた）。守りは、槍・刀・矢玉・槍衾の返しのどれで受ける損も 突撃の受け 倍（城の矢倉・塀からの矢玉も同じ。
+     下の二か所）。一人働きで与平が一人を討つ損（正味）には掛けない。値は仮 */
+  const 駆け受 = 正味 ? 1 : fCorps.chargeT > 0 ? 突撃の受け : 1;
   const before = e.men;
   /* 筋書きのある一戦は、損害の出方を緩める（GDD 8.9）。
 
      街道の合戦は百秒ほどで片が付く。一回で遊びきる関ヶ原を同じ速さで
      走らせると、布陣を見終わらぬうちに三十四秒で決着した。それでは
      小早川も南宮山も出番が無い。史実の関ヶ原は六時間戦っている。 */
-  e.men = Math.max(0, e.men - dmg * pinch * (正味 ? 1 : (b.損の手加減 || 1)));
+  e.men = Math.max(0, e.men - dmg * pinch * 駆け受 * (正味 ? 1 : (b.損の手加減 || 1)));
   const lost = before - e.men;
   fCorps.loss[e.origin] += lost;
   /* 最後に損害を与えた敵の隊（風雲モードの勲功：敵の隊を潰した隊。下の 隊を潰した） */
@@ -428,23 +434,93 @@ export function 触れる隔たり(c, o, ux, uy) {
             騎馬三割の隊で一.四五倍ほど、騎馬ばかりの分遣隊で一.七倍。
      ・地 … 丘は増しの九掛け。突撃できない地（森・湿地・橋・浅瀬・淵・山・集落・柵）では増しなし（駆けられない）。
      ・終わり … 突撃の残り 息切れの秒 は馬が疲れ、一.一倍まで落ちる。
-   隊列の削れ・疲れ・突撃の長さは変えない。速いぶんだけ早く息が切れる。値は仮 */
+   隊列の削れ・疲れ・突撃の長さは変えない。速いぶんだけ早く息が切れる。値は仮
+
+   のちに峰を改めた（遊ぶ人の申し出：「全体が駆け足になって速度が早くなる」「騎馬は走り、歩兵は駆け足（騎馬が先行して
+   しまってもいいです。間延びになることも突撃の要素で、不利になるポイントです）」）。
+     ・峰 … 徒のいる隊は 徒の駆け足（一.五倍）。隊の代表点は徒の足で進む。騎馬ばかりの隊は 騎馬の走り（一.七倍。もとと同じ）。
+     ・先駆け … 徒と騎馬の混じる隊では、騎馬の組が持ち場より前へ出る（下の 先駆けを進める）。
+   駆け出し・丘の九掛け・突撃できない地・息切れは、もとのまま */
 const 駆け出しの秒 = 2.5, 息切れの秒 = 4, 息切れの足 = 1.1;
+export const 徒の駆け足 = 1.5, 騎馬の走り = 1.7;
 export function 騎馬の割(c) {
   let 総 = 0, 馬 = 0;
   for (const q of c.squads) if (q.men > 0) { 総 += q.men; if (q.type === "kiba") 馬 += q.men; }
   return 総 > 0 ? 馬 / 総 : 0;
 }
+export const 突撃の峰 = (c) => (騎馬の割(c) >= 1 ? 騎馬の走り : 徒の駆け足);
 export function 突撃の足(c, terr) {
   if (!(c.chargeT > 0)) return 1;
   if (terr && terr.charge === false) return 1;
-  let 峰 = 1.35 + 0.35 * 騎馬の割(c);
+  let 峰 = 突撃の峰(c);
   if (terr && terr.label === "丘") 峰 = 1 + (峰 - 1) * 0.9;
   const 経過 = c.突撃経過 || 0;
   let f = 峰;
   if (経過 < 駆け出しの秒) f = 1 + (峰 - 1) * (経過 / 駆け出しの秒);
   if (c.chargeT < 息切れの秒) f = Math.min(f, 息切れの足 + (峰 - 息切れの足) * (c.chargeT / 息切れの秒));
   return f;
+}
+
+/* 先駆け（遊ぶ人の申し出：「騎馬は走り、歩兵は駆け足（騎馬が先行してしまってもいいです。間延びになることも突撃の要素で、
+   不利になるポイントです）になるというリアルな動きを追求したい」）。
+
+   もとは突撃でも隊がひとかたまりで進み、騎馬は陣の前列へ入れ替わるだけであった（corps.js の CHARGE_ROLE）。
+   徒と騎馬の混じる隊が突撃しているあいだ、騎馬の組の持ち場を、進む向きへ c.先駆け 歩だけ前へ出す。
+     ・伸び … 隊が自分の足で進んだ幅に、（騎馬の走りの足÷隊の足−一）を掛けたぶんずつ伸びる。騎馬は走り、隊（徒）は駆け足で追う。
+     ・限り … 先駆けの限り（二百歩）と、前の敵の塊までの隙（触れる隔たりで測る。敵がいなければ行き先まで）の小さいほう。
+              敵の前面より先へは出ない。隊（徒）が着けば隙は〇になり、騎馬は陣の前列に収まる。
+              行く手に通れぬ地・淵・城の塀があれば、その手前まで（二十歩ごとに確かめる）。
+     ・戻り … 突撃が切れるか、駆けられない地に入るか、隊が崩れる・退くかすれば、隊が進んだぶんだけ縮む（騎馬が足を緩めて、
+              徒の追い付くのを待つ）。隊が止まっていても 先駆けの戻り（歩／秒）で縮む。城の内では出ない。
+   騎馬が先に着いて槍を合わせているあいだ（c.先駆け が 先駆けの噛み を超えるあいだ）は、隊はまだ「塊として当たって」いない。
+   噛み止め・戦の線・噛み合いの足の落とし・突き崩しの溜めは掛けない（掛けると、徒が敵の百数十歩手前で足を止めた）。
+   騎馬だけが先に当たるので、徒が着くまでは騎馬だけで敵の前面を受ける。それが間延びの不利である。値は仮 */
+export const 先駆けの限り = 200, 先駆けの戻り = 40, 先駆けの噛み = 12, 先駆けの向き替え = 30;
+export const 先駆け中 = (c) => (c.先駆け || 0) > 先駆けの噛み;
+const 隊の並足 = (c) => {
+  let 総 = 0, 和 = 0, 遅 = Infinity;
+  for (const q of c.squads) if (q.men > 0) { const v = ARM_STATS[q.type].speed; 総 += q.men; 和 += v * q.men; if (v < 遅) 遅 = v; }
+  return 総 > 0 ? Math.min(和 / 総, 遅 * 1.12) : 30;
+};
+function 先駆けを進める(b, c, alive, dt) {
+  const 前 = c.先駆け || 0;
+  if (c.dead || c.destroyed) { c.先駆け = 0; return; }
+  if (!(c.chargeT > 0) && !(前 > 0)) return;                          // 突撃していない隊は、ここまで
+  const 馬の割 = 騎馬の割(c), terr = TERRAIN[c.地] || null;
+  const 駆ける = c.chargeT > 0 && !c.routed && !c.withdraw && 馬の割 > 0 && 馬の割 < 1 && !(terr && terr.charge === false)
+    && !率いの刻比(b, c) && !城内(c.x, c.y);
+  const 歩 = c.歩いた幅 || 0;
+  if (!駆ける) {
+    if (前 > 0) c.先駆け = Math.max(0, 前 - Math.max(歩, 先駆けの戻り * fieldScale() * (b.足の手加減 || 1) * dt));
+    return;
+  }
+  /* 進む向き（行き先へ）。行き先のそば（先駆けの向き替え 歩の内）では、前の向きのまま。
+     そばでも向きを取り直していたころは、隊が行き先に着いて少し行き過ぎると向きが裏返り、騎馬の持ち場が隊の後ろへ回った */
+  const dx = c.tx - c.x, dy = c.ty - c.y, dist = Math.hypot(dx, dy);
+  if (dist > 先駆けの向き替え) { c.先駆けux = dx / dist; c.先駆けuy = dy / dist; }
+  else if (c.先駆けux == null) { c.先駆けux = Math.cos(c.facing); c.先駆けuy = Math.sin(c.facing); }
+  const ux = c.先駆けux, uy = c.先駆けuy;
+  // 伸び：騎馬の走りの足と、隊の足の比
+  const f = 突撃の足(c, terr), 峰 = 突撃の峰(c), 度 = 峰 > 1 ? Math.max(0, Math.min(1, (f - 1) / (峰 - 1))) : 0;
+  const 馬 = ARM_STATS.kiba.speed * (1 + (騎馬の走り - 1) * 度), 体 = 隊の並足(c) * f;   // 度 … 駆け出し・丘・息切れの度合い（隊の足と同じ割で騎馬の足も上がる）
+  let 先 = 前 + 歩 * Math.max(0, 馬 / Math.max(1, 体) - 1);
+  /* 限り：前の敵の塊までの隙。敵がいなければ行き先まで（進む向きに測る。行き過ぎていれば〇）。
+     隊そのものが敵の隊に触れていれば（c.接敵）、もう先駆けは無い（騎馬は陣の前列に収まる） */
+  let 隙 = c.接敵 ? 0 : Math.max(0, dx * ux + dy * uy);
+  for (const o of alive) {
+    if (o.side === c.side || !塊として立つ(o) || o.日和見) continue;
+    const ex = o.x - c.x, ey = o.y - c.y, ed = Math.hypot(ex, ey);
+    if (ed < 0.5 || ed > 先駆けの限り + 460) continue;
+    if ((ex * ux + ey * uy) < ed * 0.5) continue;                     // 進む向きの前（±六十度）にいる敵だけ
+    const g = ed - 触れる隔たり(c, o, ex / ed, ey / ed);
+    if (g < 隙) 隙 = g;
+  }
+  // 行く手を塞ぐ地（通れぬ地・淵・城の塀）の手前まで
+  for (let d = 20, 上 = Math.min(先, 先駆けの限り, 隙); d <= 上; d += 20) {
+    const qx = c.x + ux * d, qy = c.y + uy * d;
+    if (!passable(qx, qy) || !淵を踏めるか(c, b, qx, qy, null) || (MAP && !見通せる(c.x, c.y, qx, qy))) { 隙 = d - 20; break; }
+  }
+  c.先駆け = Math.max(0, Math.min(先, 先駆けの限り, 隙));
 }
 
 // 押し合う力。兵の数が第一、士気と勢いがそれに乗る。
@@ -1176,7 +1252,7 @@ export function stepBattle(b, dt) {
          割が 噛み止めの割 に届いたら掛かり、噛む敵 を覚えているあいだ（粘り秒。組が一つも噛まなくなって 噛みの粘り秒）保つ。
          前列が討たれて次の列が出るまでの一、二秒は噛む組が無くなる。そこで外すと、線も止めも解けた隊が歩き出し、
          相手の脇へ回って向こうへ抜けた（tests/tsukinuke） */
-      c.噛み止め = !!(c.噛む敵 && (c.噛み割 >= 噛み止めの割 || c.噛み止め));
+      c.噛み止め = !!(c.噛む敵 && (c.噛み割 >= 噛み止めの割 || c.噛み止め)) && !先駆け中(c);   // 騎馬だけが先に着いているあいだは、隊はまだ当たっていない（上の 先駆け）
       /* 将は、相手の槍を合わせている組の線を越えない（上の 将の余白）。
 
          隊の中どころ（将の居所）は陣の前列にあり、組の持ち場はそこから測る。噛み合っている組は持ち場へ戻らない
@@ -1237,14 +1313,14 @@ export function stepBattle(b, dt) {
     /* 差し渡しの触れ合いが外れていても、噛む敵を覚えているあいだは、その相手との戦の線に並び続ける（前列が討たれて
        次の列が出るまでのあいだも線を解かない）
        （上の 線の割）。前列が討たれて差し渡しが痩せると触れ合いが外れ、次の列が席に留まって槍が届かなかった */
-    else if (c.噛む敵 && !割れている(b, c.噛む敵, c) && !割れている(b, c, c.噛む敵)) { c.線の敵 = c.噛む敵; c.線の刻 = b.t; }   // 崩された側も線を解く（上の 接敵の但し書き）
+    else if (c.噛む敵 && !割れている(b, c.噛む敵, c) && !割れている(b, c, c.噛む敵) && !先駆け中(c) && !先駆け中(c.噛む敵)) { c.線の敵 = c.噛む敵; c.線の刻 = b.t; }   // 崩された側も線を解く（上の 接敵の但し書き）
     /* 中どころどうしが噛み間の二倍（六十八歩）まで寄っていて、組どうしもその二.二倍の内なら、まだ噛み合っていなくても
        その隊との戦の線に前列を出す。前の列が討たれ尽くすと、残った列は席（中どころの三十〜八十歩後ろ）に留まり、
        相手の残った列とのあいだが五十歩余り空く。塊の差し渡しは痩せて触れ合いにならず、接戦の行き先（相手の手前
        三十八歩）にはもう着いているので、どちらも動かぬまま矢玉の撃ち合いだけになった（千五百を横から当てた盤で、
        七十秒から先の五十秒、槍が一度も合わなかった。tests/sokumen 三）。槍合わせの構え（上の 構えの間）と同じく、
        間近の敵へは前列が歩み出る */
-    else if (最寄 && !c.routed && !c.withdraw && (c.組の最近 == null || c.組の最近 <= 噛み間 * 2.2) && !割れている(b, 最寄, c) && !割れている(b, c, 最寄)) { c.線の敵 = 最寄; c.線の刻 = b.t; }
+    else if (最寄 && !c.routed && !c.withdraw && (c.組の最近 == null || c.組の最近 <= 噛み間 * 2.2) && !割れている(b, 最寄, c) && !割れている(b, c, 最寄) && !先駆け中(c) && !先駆け中(最寄)) { c.線の敵 = 最寄; c.線の刻 = b.t; }
     else if (c.線の敵) {
       const o = c.線の敵;
       const ex = o.x - c.x, ey = o.y - c.y, ed = Math.hypot(ex, ey);
@@ -1820,17 +1896,21 @@ export function stepBattle(b, dt) {
       c.静止t = 0;
       const terr = TERRAIN[c.門の列 && c.地 === "gate" ? "gateopen" : c.地];   // 列が開けた門は開いた門の足（上の 門の列を見る）
       const avgSpeed = c.squads.length ? c.squads.reduce((s, q) => s + ARM_STATS[q.type].speed * q.men, 0) / Math.max(1, corpsMen(c)) : 30;
-      const engaged = c.squads.some((q) => q.engaged);
+      const engaged = c.squads.some((q) => q.engaged) && !先駆け中(c);   // 騎馬だけが先に着いているあいだは、隊の足を落とさない（上の 先駆け）
       const W = WEATHER[b.weather];
       const chg = 突撃の足(c, terr) * (c.reformT > 0 ? 0.55 : 1)    // 突撃中は速く（上の 突撃の足）、陣形替え中は鈍い
         * (率刻 && c.駆け足 ? 2 : 1);   // 背中越しに率いている手勢の駆け足（hitori/tezei.js 手勢へ下知。遊ぶ人の申し出「ダッシュもできません」）
       // 隊が伸びきっていたら足を緩めて組の追いつきを待つ。
       // これをしないと、遅れた組を置き去りにして武将だけが先へ出てしまう。
       let far = 0, nq = 0;
+      /* 先駆けの騎馬（上の 先駆け）は、前へ出たぶんを引いて測る。引かないと、隊が「伸びきった」と見て騎馬の追い付きを
+         待ち、徒の足を五割五分に落とした（騎馬は前で待っているのに、徒が遅れて着いた） */
+      const 先駆x = (c.先駆け || 0) > 0 ? c.先駆けux * c.先駆け : 0, 先駆y = (c.先駆け || 0) > 0 ? c.先駆けuy * c.先駆け : 0;
       for (const q of c.squads) {
         if (q.men <= 0) continue;
         nq++;
-        const dq = Math.hypot(q.x - c.x, q.y - c.y);
+        const 出 = q.type === "kiba" && !q.reserve;
+        const dq = Math.hypot(q.x - c.x - (出 ? 先駆x : 0), q.y - c.y - (出 ? 先駆y : 0));
         if (dq > far) far = dq;
       }
       const room = 60 + Math.sqrt(Math.max(1, nq)) * SP * 0.7;
@@ -2305,8 +2385,12 @@ export function stepBattle(b, dt) {
     let 最前座 = Infinity;
     for (const q of c.squads) if (q.men > 0 && q.座席 && !q.reserve && ARM_STATS[q.type].range === 0 && q.座席.y < 最前座) 最前座 = q.座席.y;
     if (!Number.isFinite(最前座)) 最前座 = 0;
+    先駆けを進める(b, c, alive, dt);
+    const 先x = (c.先駆け || 0) > 0 ? c.先駆けux * c.先駆け : 0, 先y = (c.先駆け || 0) > 0 ? c.先駆けuy * c.先駆け : 0;
     for (const q of c.squads) {
-      let targetX = 元x + q.slotX, targetY = 元y + q.slotY;
+      /* 騎馬の組の持ち場は、先駆けのぶん前へ出る（上の 先駆け）。控えの組は出ない */
+      const 出x = q.type === "kiba" && !q.reserve ? 先x : 0, 出y = q.type === "kiba" && !q.reserve ? 先y : 0;
+      let targetX = 元x + q.slotX + 出x, targetY = 元y + q.slotY + 出y;
       const st0 = ARM_STATS[q.type];
       /* 前列は戦の線を作る（GDD 8.3）。
 
@@ -2351,7 +2435,7 @@ export function stepBattle(b, dt) {
           targetX = q.foe.x + ux * want; targetY = q.foe.y + uy * want;
         }
         // 隊列から離れられるのは持ち場の周りだけ。隊を飛び出して単独で敵へ向かわない。
-        const homeX = 元x + q.slotX, homeY = 元y + q.slotY;
+        const homeX = 元x + q.slotX + 出x, homeY = 元y + q.slotY + 出y;
         const off = Math.hypot(targetX - homeX, targetY - homeY);
         // 組の第一の務めは陣形を保つこと。持ち場の周りをわずかに動くだけ。
         const leash = c.chargeT > 0 ? 24 : 14;
@@ -2592,7 +2676,7 @@ export function stepBattle(b, dt) {
            持ち場から遅れているぶんだけ、足を速められるようにする。
            駆け足で列に戻る、というだけのことである。追いついた組は元の速さに戻り、
            行き過ぎることもない（歩幅は残りの隔たりで頭打ちにしてある）。 */
-        const 遅れ = Math.hypot(q.x - (元x + q.slotX), q.y - (元y + q.slotY));
+        const 遅れ = Math.hypot(q.x - (元x + q.slotX + 出x), q.y - (元y + q.slotY + 出y));
         /* 門をくぐる列の組は、列の足（一.四倍まで）で歩く。持ち場から遠いからといって駆け込むと、
            狭い門の口で組が重なり合う */
         /* 背中越しに率いている手勢（上の 率刻）は、遅れ六歩で倍の足（ふだんは三十四歩）。遅れを溜めたまま歩むと、
@@ -3033,7 +3117,7 @@ export function stepBattle(b, dt) {
                持ち場を出ては呼び戻される往き来を止めると、本城の守りが固くなり、出城に将と兵を
                割いた城のほうが寄せ手の損が軽くなった（出城の有無で〇.九八倍。tests/demaru）。
                出城の値打ちは寄せ手を引きつけて射ることにあるので、出城の矢倉を一.五倍から上げた */
-            let hit = 11 * kit.guard * (f.出城 ? 3 : 1) * 城の射の倍 * (tgt.gate待ち > 0 ? 控えの陰 : 1);
+            let hit = 11 * kit.guard * (f.出城 ? 3 : 1) * 城の射の倍 * (tgt.gate待ち > 0 ? 控えの陰 : 1) * (tgt.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える（applyDamage と同じ）
             const qs = tgt.squads.filter((q) => q.men > 0)
               .sort((a, b) => Math.hypot(a.x - f.x, a.y - f.y) - Math.hypot(b.x - f.x, b.y - f.y));
             for (const q of qs) {
@@ -3132,7 +3216,7 @@ export function stepBattle(b, dt) {
          一.五倍（大坂冬の陣の真田丸。寄せ手は空堀の底から撃ち上げることもできなかった） */
       const 空堀の底 = 出城の守り && 出城の内か(MAP, 的.mx == null ? 的.x : 的.mx, 的.my == null ? 的.y : 的.my, MAP.t + MAP.出城.堀 + 4)
         && !出城の内か(MAP, 的.mx == null ? 的.x : 的.mx, 的.my == null ? 的.y : 的.my, MAP.t);
-      let hit = 射手 * 0.0095 * kit.guard * (出城の守り ? (空堀の底 ? 4.5 : 3) : 1) * 城の射の倍 * (的.gate待ち > 0 ? 控えの陰 : 1);
+      let hit = 射手 * 0.0095 * kit.guard * (出城の守り ? (空堀の底 ? 4.5 : 3) : 1) * 城の射の倍 * (的.gate待ち > 0 ? 控えの陰 : 1) * (的.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える
       const qs = 的.squads.filter((q) => q.men > 0)
         .sort((x, y2) => Math.hypot(x.x - c.x, x.y - c.y) - Math.hypot(y2.x - c.x, y2.y - c.y));
       for (const q of qs) {
@@ -3391,7 +3475,7 @@ export function stepBattle(b, dt) {
         const rel = Math.abs(((ang - 敵の陣向 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
         const flank = rel > 2.2 ? 2.0 : rel > 1.1 ? 1.45 : 1.0;
         const charge = q.type === "kiba" && terr.charge ? 1 + c.gen.valor / 260 : 1;
-        const push = c.chargeT > 0 && terr.charge ? 1.3 : 1;              // 突撃中の圧力
+        const push = c.chargeT > 0 && terr.charge ? 突撃の攻め : 1;       // 突撃中の圧力（五割増し。もとは三割）
         const guard = melee.f.order === "守備" ? 0.85 : 1;                 // 密集して守る側は硬い
         /* 騎馬の本領と天敵（GDD 8.4）。
 
@@ -3540,7 +3624,7 @@ export function stepBattle(b, dt) {
     c.前chargeT = c.chargeT;
     /* 突き崩し（上の 崩しの敷居・崩しの溜め・割れの秒）。突撃中に噛み合っている相手との勢いの比が敷居を超えるあいだ
        溜まり、溜めに届けば相手の陣が割れる。割れた隊は士気と隊列を削られ、割れの秒のあいだ突き抜けられる。 */
-    if (c.chargeT > 0 && c.噛む敵 && fighting && !率いの刻比(b, c) && !率いの刻比(b, c.噛む敵)) {
+    if (c.chargeT > 0 && c.噛む敵 && fighting && !率いの刻比(b, c) && !率いの刻比(b, c.噛む敵) && !先駆け中(c)) {   // 徒が着くまでは溜めない（上の 先駆け）
       const o = c.噛む敵;
       c.崩し勢 = Math.max(0, (c.崩し勢 || 0) + (突きの勢い(c, o) - 崩しの敷居) * dt);
       if (c.崩し勢 >= 崩しの溜め && !割れている(b, o, c)) {
