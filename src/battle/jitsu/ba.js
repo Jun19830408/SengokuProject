@@ -12,7 +12,8 @@
      網 … 道さがし（battle/route.js）の升の重さと高さ
 
    設 … { 田: "ta"|"fukada"（水を落とした田か、水の張った深田か）, 深い川: [名]（淵のある川。ほかはどこでも渡れる）,
-          峰: [{ 名, x, y, r, 山?, 札? }]（名札のための円）, 開け: [{ x, y, 向, 兵 }]（陣の所。木を伐り開く）, 名: { 川8: "連吾川" }（名の分かる川） }
+          峰: [{ 名, x, y, r, 山?, 札? }]（名札のための円）, 開け: [{ x, y, 向, 兵 }]（陣の所。木を伐り開く）, 名: { 川8: "連吾川" }（名の分かる川）,
+          季: "秋"|"夏"（田と草の色。toji.js 当時の筆を作る） }
 
    値はすべて仮。割合や境の値は、その土地の記録によるものではない */
 import { 実を起こす, 均す, 橋を拾う } from "./jitsu.js";
@@ -60,17 +61,19 @@ export function 場を起こす(元, 設 = {}) {
   /* 見通し。目の高さ三mどうしを結ぶ線が、地に遮られるか */
   const 遮るか = (x1, y1, x2, y2) => { const D = Math.hypot(x2 - x1, y2 - y1), n = Math.min(40, Math.ceil(D / 40)), a = 丈(x1, y1) + 3, b = 丈(x2, y2) + 3; for (let k = 1; k < n; k++) { const t = k / n; if (丈(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) > a + (b - a) * t) return true; } return false; };
 
-  const 場 = { 元, 実, 橋ら, 格: { ce: 升, w, h, d }, 丈, 傾き, 坂, 坂の割, 水際, 遮るか, 段: (x, y) => 丈(x, y) / 一段m, 足もと: (x, y) => 丈(x, y) / 足もと一段m,
+  const 場 = { 元, 設, 実, 橋ら, 格: { ce: 升, w, h, d }, 丈, 傾き, 坂, 坂の割, 水際, 遮るか, 段: (x, y) => 丈(x, y) / 一段m, 足もと: (x, y) => 丈(x, y) / 足もと一段m,
     引く, 網: (歩, 費) => 網を量る(場, 歩, 費), 並び: 並びを作る(実, 橋ら, 設) };
   控え.set(元, 場); return 場;
 }
 
-/* 陣の所の木を伐り開く。開け … { x, y, 向, 兵 }（隊の前列の中ほど・向き・兵の数）の並び。隊の広がり（横陣で、半幅が兵の数の
+/* 陣の所の木を伐り開く。開け … { x, y, 向, 兵 }（隊の前列の中ほど・向き・兵の数）か、{ 線: [x0, y0, x1, y1], 幅 }（柵）の並び。隊の広がり（横陣で、半幅が兵の数の
    平方根の一.三六倍、奥が一.九七倍）に十四歩の余りを足した四角の内を開き、縁の十六歩でもとの森へ戻す。伐り残しの木は絵の側で
    まばらに立てる（chikei_jitsu.js） */
 function 陣を開く(実, 開け) {
   const { gw, gh, s, 森, 柴 } = 実;
-  for (const { x, y, 向, 兵 } of 開け) {
+  for (const { x, y, 向, 兵, 線, 幅 } of 開け) {
+    /* 柵の線。線から 幅 の内を開く */
+    if (線) { const [ax, ay, bx, by] = 線, dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1, R = 幅 + 16; for (let j = Math.max(0, Math.floor((Math.min(ay, by) - R) / s)); j <= Math.min(gh - 1, (Math.max(ay, by) + R) / s); j++) for (let i = Math.max(0, Math.floor((Math.min(ax, bx) - R) / s)); i <= Math.min(gw - 1, (Math.max(ax, bx) + R) / s); i++) { const t = Math.max(0, Math.min(1, ((i * s - ax) * dx + (j * s - ay) * dy) / L)), 外 = Math.hypot(i * s - ax - dx * t, j * s - ay - dy * t) - 幅; if (外 >= 16) continue; const o = j * gw + i, k = Math.max(0, 外) / 16; 森[o] = 森[o] * k; if (柴) 柴[o] = Math.min(柴[o], 40 + 215 * k); } continue; }
     const 根 = Math.sqrt(兵), 半 = 根 * 1.36 + 14, 奥 = 根 * 1.97 + 14, ux = Math.cos(向), uy = Math.sin(向), R = Math.hypot(半, 奥) + 16;
     for (let j = Math.max(0, Math.floor((y - R) / s)); j <= Math.min(gh - 1, (y + R) / s); j++) for (let i = Math.max(0, Math.floor((x - R) / s)); i <= Math.min(gw - 1, (x + R) / s); i++) {
       const dx = i * s - x, dy = j * s - y, f = dx * ux + dy * uy, w = Math.abs(dy * ux - dx * uy), 外 = Math.max(w - 半, f - 14, -f - 奥, 0); if (外 >= 16) continue;

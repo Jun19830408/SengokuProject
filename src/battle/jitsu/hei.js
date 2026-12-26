@@ -13,7 +13,7 @@ const 印名 = [null, "長旗", "金の扇", "金の唐傘"];
 const 倍24 = 16777216;
 
 export function 兵の棚を作る(G, 設 = {}) {
-  const gl = G.gl, 寸 = 設.寸 || 1024, 層数 = 設.層 || 12, Kら = 設.K || [56, 30, 16, 8], コマら = 設.コマ || [12, 8, 6, 4], 日方数 = 設.日方数 || 8, 即 = !!設.即;
+  const gl = G.gl, 寸 = 設.寸 || 1024, 層数 = 設.層 || 12, Kら = 設.K || [56, 30, 16, 8], コマら = 設.コマ || [12, 8, 6, 4], 日方数 = 設.日方数 || 8, 即 = !!設.即, 側色 = 設.側色 || null;      // 側色 … 小さく映る兵に掛ける旗の側の色（{ P, E, Y }。馬の栗毛や槍の柄の赤みで、藍の隊が朱に見えるのを防ぐ）
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.SRGB8_ALPHA8, 寸, 寸, 層数); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v); G.計.絵の量 += 寸 * 寸 * 4 * 層数;
   const 下 = 画布(640, 640), g = 下.getContext("2d", { willReadFrequently: true }), 計 = { 焼: 0, 焼ms: 0, 空け: 0, 札: 0, 影: 0, 兵: 0, 欠: 0, 影欠: 0 };
   let 枚 = 1, 札ら = new Map(), 影札ら = new Map(); const 層ら = Array.from({ length: 層数 }, () => ({ 棚: [], y: 0, 使: 0, 札: [] }));
@@ -106,7 +106,8 @@ export function 兵の棚を作る(G, 設 = {}) {
       const 槍を積む = () => { const a = 点(s.槍.a), b2 = 点(s.槍.b), L = Math.hypot(a[0] - b2[0], a[1] - b2[1], a[2] - b2[2]) / M; 積む(...a, ...b2, 槍の寸.柄 * M * 1.16, 0.95, 常[`槍${側}${L > 3.8 ? 0 : L > 2.6 ? 1 : 2}`], 255, 255, 255, 255, 3); };
       const 指物を積む = () => { const a = 点(s.指.a), b2 = 点(s.指.b); 積む(...a, ...b2, 指物の寸.竿 * M * 0.75, 0.45, 常.竿, 255, 255, 255, 255, 3); const 波 = (((旗波 + 旗位) % 1 + 1) % 1 * 12) | 0, fk = ((鍵 >>> 20) & 3) << 20 | 種番.指物 << 16 | (鍵 & (15 << 8)) | (段 ? 波 & ~1 : 波) | (1 << 22); 旗札(fk, b2, 0); };
       const 旗札 = (fk, p) => { const q = 引く(fk, 段, 仰番, 0, 0) || 代り(fk, 段, 仰番, 0, 0); if (!q) return; q.使 = 枚; 層ら[q.l].使 = 枚; const m = M / q.K, cxs = (q.w / 2 - q.ax) * m, bt = -(q.h - q.ay) * m, tp = q.ay * m, cx = p[0] + rx * cxs, cz = p[2] + rz * cxs; 積む(cx + Ux * bt, p[1] + Uy * bt, cz + Uz * bt, cx + Ux * tp, p[1] + Uy * tp, cz + Uz * tp, q.w / 2 * m, 0, q, 255, 255, 255, 255, 0); };
-      const 体を積む = () => { const cxs = (s.w / 2 - s.ax) * mx, bt = -(s.h - s.ay) * my, tp = s.ay * my, cx = x + rx * cxs, cz = y + rz * cxs; 積む(cx + Ux * bt, z + Uy * bt, cz + Uz * bt, cx + Ux * tp, z + Uy * tp, cz + Uz * tp, s.w / 2 * mx, 0, s, 255, 255, 255, 255, 0); };
+      const 体を積む = () => { const cxs = (s.w / 2 - s.ax) * mx, bt = -(s.h - s.ay) * my, tp = s.ay * my, cx = x + rx * cxs, cz = y + rz * cxs; 積む(cx + Ux * bt, z + Uy * bt, cz + Uz * bt, cx + Ux * tp, z + Uy * tp, cz + Uz * tp, s.w / 2 * mx, 0, s, 色r, 色g, 色b, 255, 0); };
+      let 色r = 255, 色g = 255, 色b = 255; if (側色 && px < 26) { const c = 側色[側], w = px < 10 ? 1 : (26 - px) / 16; 色r = 255 - (255 - c[0]) * w; 色g = 255 - (255 - c[1]) * w; 色b = 255 - (255 - c[2]) * w; }
       if (遠 || 倒) { 体を積む(); continue; }
       if (s.槍 && !s.槍.前) 槍を積む(); if (s.指 && 旗位 >= 0 && !s.指.前) 指物を積む(); 体を積む(); if (s.指 && 旗位 >= 0 && s.指.前) 指物を積む(); if (s.槍 && s.槍.前) 槍を積む();
       if (s.竿 && 印) { const a = 点(s.竿.a), b2 = 点(s.竿.b); 積む(...a, ...b2, 馬印の寸.竿 * M * 0.6, 0.6, 常.竿, 255, 255, 255, 255, 3); const 波 = 印 === 1 ? ((旗波 * 0.7 % 1 + 1) % 1 * 12) | 0 : 0; 旗札(((鍵 >>> 20) & 3) << 20 | 種番.馬印 << 16 | (鍵 & (15 << 8)) | (馬印の姿[印名[印]] + 波) | (1 << 22), b2); } }

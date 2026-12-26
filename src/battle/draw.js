@@ -1,6 +1,6 @@
 import { axisOf, fromUV, gateOpenU, gatePos, 門の輪, 出城の塀, 付城の柵, 枡形の切れ目 } from "./castleMap.js";
 import { KOMA, rot } from "./corps.js";
-import { ARM_STATS, BASE, FIELD, FORESTS, HILLS, MARSH, MOUNTAINS, RIVER, RIVERS, ROAD, ROADS, WOODS, hasRiver, riverShift, 水際まで, 地形の代, 節までの隔たり } from "./field.js";
+import { ARM_STATS, BASE, FIELD, FORESTS, HILLS, MARSH, MOUNTAINS, RIVER, RIVERS, ROAD, ROADS, WOODS, hasRiver, riverShift, 実の場, 水際まで, 地形の代, 節までの隔たり } from "./field.js";
 import { px, py } from "../data/geo.js";
 import { VILLAGES, fieldScale } from "./field.js";
 import { clamp } from "../core/util.js";
@@ -2541,7 +2541,7 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
   if (b.phase === "deploy" && !b.筋書き && (!b.map || (b.map.広い && (b.attacker === "P" || b.朝の布陣)))) 自陣の帯を描く(ctx, ownZone(b), S, cam.s, dpr);
 
   // 川の流れ（mori.js）。水面の筋が下手へ流れる
-  if (!b.map || b.map.広い) 川の流れを描く(ctx, (typeof performance !== "undefined" ? performance.now() : 0) / 1000, 1);
+  if ((!b.map || b.map.広い) && !実の場) 川の流れを描く(ctx, (typeof performance !== "undefined" ? performance.now() : 0) / 1000, 1);
   // 集落の家と湿地の葦（sato.js）。兵を一人ずつ描く寄りでは、兵と前後を重ねて描く
   if ((!b.map || b.map.広い) && 縮 < 1 && !個人絵) {
     // 引いた眺めは、木・家・葦を一度だけ焼いておいた画を貼る（無ければ一本ずつ）
@@ -2888,8 +2888,8 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
      梢の塊の案では、梢の高さまで持ち上げて被せる */
   const 木で描く = 縮 < 1 && 斜め.森 === "木";
   // 兵を一人ずつ描いているのに一人も映らない隊ばかりのとき（引いた眺めは上で焼いた画を貼った）
-  if (木で描く && 個人絵 && !新絵隊.length) 立木を描く(ctx, cam, W, H);
-  if ((!b.map || b.map.広い) && !木で描く && (FORESTS.length || WOODS.length)) {
+  if (木で描く && !実の場 && 個人絵 && !新絵隊.length) 立木を描く(ctx, cam, W, H);
+  if ((!b.map || b.map.広い) && !実の場 && !木で描く && (FORESTS.length || WOODS.length)) {
     for (const f of [...WOODS, ...FORESTS]) {
       const 濃 = FORESTS.includes(f);
       ctx.save();
@@ -2909,6 +2909,19 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
 
   // 空模様と日暮れ。地と隊の上、標識の下に被せる
   空模様を被せる(ctx, b, W, H);
+  標識を描く(ctx, b, { S, W, H, sel, selAll, shown, 倍: () => cam.s, 人で: (c) => 個人絵 && 一人ずつ.has(c.id), 所: 本陣の所,
+    /* 丘や山の陰に隠れた隊の標識は薄く描く。兵は隠れているのに札だけが頂の上に
+       浮かぶと、頂の上に立っているように見える */
+    陰: (c, x, y) => 縮 < 1 && 隠れの際(x, y) < 画の縦(x, y) - 6 });
+}
+
+/* 標識（馬印・名札・士気の帯・狙い札）を、画面の点で描く。盤の眺め（上の drawBattle）と、遠近のある眺め（battle/jitsu/enkin.js）の
+   両方が使う。眺 … { S（盤の所 → 画面の点。映らない所なら null）, W, H, sel, selAll, shown（奥から手前へ並べた隊）,
+     倍(c, 点)（その所の一歩が何点か）, 人で(c, 点)（兵を一人ずつ描いているか）, 所(c)（絵の本陣の所）, 陰(c, x, y)（山の陰か）,
+     向き(c, x, y)（向きの矢の角。無ければ隊の向きのまま）, 濃さ(c, 点)（遠い隊を薄くする割。無ければ一）,
+     控える(c, x, y, [左, 上, 右, 下])（描いた所を控える先。無くてよい） } */
+export function 標識を描く(ctx, b, 眺) {
+  const { S, W, H, sel, selAll, shown } = 眺;
 
   /* 名札の重なりを避ける（GDD 8.2）。
 
@@ -2934,7 +2947,8 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
      扱い、上か下へ逃がす（跡は、札を描く所より札の丈（十六）だけ上で比べているので、それに合わせる） */
   const 縦柵 = [];
   for (const s of 柵の一覧()) {
-    const [ax, ay] = S(s.x0, s.y0), [bx, by] = S(s.x1, s.y1);
+    const 端 = [S(s.x0, s.y0), S(s.x1, s.y1)]; if (!端[0] || !端[1]) continue;
+    const [[ax, ay], [bx, by]] = 端;
     if (Math.max(ax, bx) < -80 || Math.min(ax, bx) > W + 80 || Math.max(ay, by) < -80 || Math.min(ay, by) > H + 80) continue;
     if (Math.abs(by - ay) >= Math.abs(bx - ax)) 縦柵.push([ax, ay, bx, by]);
     else { const n = Math.max(1, Math.ceil(Math.abs(bx - ax) / 24));
@@ -2967,14 +2981,18 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
        白い丸と旗に隠れて見えない――遊ぶ側から「将が見えない」との申し出は
        これである。新しい絵のときは、標識だけを将の上へ逃がし、
        細い線で足元へ結ぶ。押せる所（狙い札）も札に付いて動く。 */
-    const 人で = 個人絵 && 一人ずつ.has(c.id);
-    const 本 = 人で ? 本陣の所(c) : null;
+    const 芯点 = S(c.x, c.y);
+    const 人で = !!芯点 && 眺.人で(c, 芯点);
+    const 本 = 人で ? 眺.所(c) : null;
     const 将所 = 本 || { x: c.gx == null ? c.x : c.gx, y: c.gy == null ? c.y : c.gy };
-    const [x, y0] = S(将所.x, 将所.y);
+    const 点 = S(将所.x, 将所.y); if (!点) continue;                   // 遠近のある眺めで、目の後ろの隊
+    const [x, y0] = 点, 濃 = 眺.濃さ && sel !== c.id && !selAll ? 眺.濃さ(c, 点) : 1;
+    if (眺.濃さ && (濃 < 0.12 || x < -120 || x > 眺.W + 120 || y0 < -60 || y0 > 眺.H + 160)) continue;
     /* 逃がす高さは、将の背丈より高く取る。実測で、将の丈は寄り七.二倍のとき
        五十二点ほど――二十六×倍×〇.三では札の底が将の兜に掛かっていた。 */
-    const 逃 = 人で && !c.destroyed ? Math.min(92, Math.max(34, 30 * cam.s * 0.38)) : 0;
+    const 逃 = 人で && !c.destroyed ? Math.min(92, Math.max(34, 30 * 眺.倍(c, 点) * 0.38)) : 0;
     const y = y0 - 逃;
+    ctx.globalAlpha = 濃;
     if (逃 > 0) {                                  // 標識と将を結ぶ細い線
       ctx.strokeStyle = "rgba(60,58,50,0.45)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, y + 6); ctx.lineTo(x, y0 - 4); ctx.stroke();
@@ -2989,8 +3007,9 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
        松尾山にも南宮山にも、旗指物を立てた一万五千が白昼堂々と居座っている。
        それを「敵影」と点線で描くのは、見えているものを見えぬことにする話である。 */
     if (!isP && !c.seen && !c.日和見 && b.phase === "fight") {
-      if (c.lastSeen && b.t - c.lastSeen.t < 45) {
-        const [lx, ly] = S(c.lastSeen.x, c.lastSeen.y);
+      const 見た点 = c.lastSeen && b.t - c.lastSeen.t < 45 ? S(c.lastSeen.x, c.lastSeen.y) : null;
+      if (見た点) {
+        const [lx, ly] = 見た点;
         ctx.strokeStyle = side + "88"; ctx.setLineDash([5, 5]); ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(lx, ly, 28, 0, 7); ctx.stroke(); ctx.setLineDash([]);
         ctx.fillStyle = side; ctx.font = "12px sans-serif"; ctx.fillText("敵影", lx - 13, ly + 4);
@@ -2999,10 +3018,8 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
     }
     if (c.ambush && !c.revealed && !isP) continue;
 
-    /* 丘や山の陰に隠れた隊の標識は薄く描く。兵は隠れているのに札だけが頂の上に
-       浮かぶと、頂の上に立っているように見える */
-    const 陰 = 縮 < 1 && 隠れの際(将所.x, 将所.y) < 画の縦(将所.x, 将所.y) - 6;
-    ctx.globalAlpha = (c.routed || c.withdraw ? 0.55 : 1) * (陰 ? 0.45 : 1);
+    /* 山の陰の隊の標識は薄く */
+    ctx.globalAlpha = (c.routed || c.withdraw ? 0.55 : 1) * (眺.陰(c, 将所.x, 将所.y) ? 0.45 : 1) * 濃;
     // 武将の居場所は馬印で示す。総大将は旗を二本立て、金の輪をつける。
     const lord = c.gen.lord && !c.detach;
     const H = lord ? 30 : 22;
@@ -3033,16 +3050,17 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
       ctx.strokeStyle = side; ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.arc(x, y, 16, 0, 7); ctx.stroke();
       // 向きを示す矢
-      const fx2 = x + Math.cos(c.facing) * 24, fy2 = y + Math.sin(c.facing) * 24;
+      const 矢 = 眺.向き ? 眺.向き(c, 将所.x, 将所.y) : c.facing;
+      const fx2 = x + Math.cos(矢) * 24, fy2 = y + Math.sin(矢) * 24;
       ctx.strokeStyle = side; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x + Math.cos(c.facing) * 15, y + Math.sin(c.facing) * 15); ctx.lineTo(fx2, fy2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + Math.cos(矢) * 15, y + Math.sin(矢) * 15); ctx.lineTo(fx2, fy2); ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(fx2, fy2);
-      ctx.lineTo(fx2 + Math.cos(c.facing + 2.5) * 6, fy2 + Math.sin(c.facing + 2.5) * 6);
-      ctx.lineTo(fx2 + Math.cos(c.facing - 2.5) * 6, fy2 + Math.sin(c.facing - 2.5) * 6);
+      ctx.lineTo(fx2 + Math.cos(矢 + 2.5) * 6, fy2 + Math.sin(矢 + 2.5) * 6);
+      ctx.lineTo(fx2 + Math.cos(矢 - 2.5) * 6, fy2 + Math.sin(矢 - 2.5) * 6);
       ctx.closePath(); ctx.fillStyle = side; ctx.fill();
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = 濃;
 
     /* 狙い札（GDD 8.2）。
 
@@ -3064,6 +3082,7 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
     const [札x, 札y] = 札の場(x, y - ly0, w, 16), ly = y - 札y;
     ctx.fillStyle = 狙える ? "rgba(255,246,240,0.96)" : "rgba(255,255,255,0.85)";
     ctx.fillRect(札x - w / 2 - 4, y - ly, w + 8, 16);
+    if (眺.控える) 眺.控える(c, x, y, [札x - w / 2 - 6, y - ly - 3, 札x + w / 2 + 6, y - ly + 19]);
     if (狙える) {
       b.狙い札.push({ id: c.id, x: 札x - w / 2 - 8, y: y - ly - 4, w: w + 16, h: 24 });
       ctx.strokeStyle = side; ctx.lineWidth = 1.4;
@@ -3115,5 +3134,6 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
       ctx.fillStyle = side; ctx.font = "11px sans-serif"; ctx.fillText("伏兵", x - 11, y + 34);
     }
   }
+  ctx.globalAlpha = 1;
 }
 

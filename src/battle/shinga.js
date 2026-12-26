@@ -5034,10 +5034,26 @@ function 煙の玉() {
    盤の見た目の状態（組態・本陣態）を進め、映る兵を一人ずつ 出 へ書く。
      目 … 眺める所 [x, y]（盤の歩）　範 … 状態を進める四角（無ければ盤のすべて）　映る(x, y, 余り) … 画に掛かるか
      出 … { f: 小数の並び（一人八つ：x, y, 丈, 幅, 旗のずれ（差さぬ者は負）, 馬印の番（無ければ〇）, 倒れたか, 組の動き）, k: 札の鍵, 限: 人数の上限,
-          間引く: 隔たりから、何人に一人を描くかを返す手（無ければ全員）。間引いたぶん、描く一人を大きくして、隊の濃さを保つ }
-   向きの目は、眺める所から兵を見る向きに合わせて一人ずつ決める（画面の真ん中と端とで、見る向きが違うため） */
+          間引く: 隔たりから、何人に一人を描くかを返す手（無ければ全員）。間引いたぶん、描く一人を大きくして、隊の濃さを保つ,
+          隠す: 描かない隊を返す手（見つけていない敵。無ければすべて描く） }
+   向きの目は、眺める所から兵を見る向きに合わせて一人ずつ決める（画面の真ん中と端とで、見る向きが違うため）。
+   範 の外の組（いま状態を進めていない組）は、組の所と向きから持ち場へじかに並べる。十数万の兵をみな歩ませると重く、遠くの兵は
+   数画素にしか映らないので、押し合いや槍合わせの線は省く */
 /* 間引いたときの、一人の大きさ。中ほどの遠さでは少しだけ、数キロ先では一人が一画素を割らないように大きくする */
 const 間引きの倍 = (飛) => (飛 <= 1 ? 1 : Math.pow(飛, 飛 > 4 ? 0.42 : 0.2));
+const 遠態 = new WeakMap();                       // 組 → 遠い組の歩み { x, y, t, 速, 距 }
+const 遠い歩み = (q, b) => { let e = 遠態.get(q); if (!e) 遠態.set(q, e = { x: q.x, y: q.y, t: b.t, 速: 0, 距: 0 });
+  const dt = b.t - e.t; if (dt > 0.02 || dt < 0) { const d = Math.hypot(q.x - e.x, q.y - e.y); e.速 += ((dt > 0 ? d / dt : 0) - e.速) * Math.min(1, 0.2 + dt * 3); e.距 += Math.min(d, 60); e.x = q.x; e.y = q.y; e.t = b.t; } return e; };
+const 遠い姿 = (q, e, h, 騎, 尺2) => {
+  if (e.速 > 3 * 尺2) { const 走 = e.速 > 30 * 尺2 ? 1 : 0, 周 = (騎 ? [4, 9.6] : [3.7, 7.4])[走]; return 32 + 走 * 24 + ((((e.距 / 周 + (h % 97) / 97) % 1) * 24) | 0); }
+  if (騎) return (h >>> 4) & 3;
+  if (!q.engaged) return 0;
+  if (q.type !== "yari") return 5;
+  const u = (動時.刻 / 2.2 + ((h >>> 12) % 89) / 89) % 1; return u < 0.62 ? 8 + Math.min(9, (u / 0.62 * 10) | 0) : 5; };
+const 名の鍵 = (c) => { let k = 7; for (const ch of String(c.name || "")) k = (Math.imul(k, 31) + ch.codePointAt(0)) | 0; return k >>> 0; };   // 立体の本陣 と同じ（馬の毛色が、近くと遠くで替わらないように）
+/* 本陣衆も、その隊の組のどれかがいまの刻まで進めてあるときだけ、進めた所に描く（ほかは本陣の所へじかに並べる） */
+const 本陣は近いか = (c, b) => { const t = 本陣態.get(c); return !!(t && t.初 && t.広.初 && c.squads.some((q) => { const s = 組態.get(q); return s && s.初 && s.見t === b.t; })); };
+export const 遠近の本陣の所 = (c, b) => (本陣は近いか(c, b) ? 本陣の所(c) : null);
 export function 遠近の兵(b, nowSec, 目所, 範, 映る, 出) {
   城盤 = false;
   const dt = 新絵状態を進める(b, nowSec, 範 || null), 態 = 盤の態(b), 尺2 = fieldScale(), 段 = 1, 角 = Math.PI / 8;
@@ -5052,11 +5068,26 @@ export function 遠近の兵(b, nowSec, 目所, 範, 映る, 出) {
       0.9 + ((h >>> 3) % 21) / 100, 0.92 + ((h >>> 9) % 17) / 100, -1, 0, 1, 0);
   }
   for (const c of b.corps) {
-    if (c.dead || c.destroyed) continue;
-    const 側 = c.日和見 ? "Y" : (c.side === "P" ? "P" : "E");
+    if (c.dead || c.destroyed || (出.隠す && 出.隠す(c))) continue;
+    const 側 = c.日和見 ? "Y" : (c.side === "P" ? "P" : "E"), 側n = 側番[側];
     for (const q of c.squads) {
       if (q.men <= 0) continue;
-      const s = 組態.get(q); if (!s || !s.初 || !映る(s.dx, s.dy, 60)) continue;
+      const s = 組態.get(q);
+      if (!s || !s.初 || s.見t !== b.t) {
+        /* 遠い組 */
+        if (!映る(q.x, q.y, 60)) continue;
+        const 飛 = 出.間引く ? 出.間引く(Math.hypot(q.x - 目所[0], q.y - 目所[1])) : 1, 倍 = 間引きの倍(飛), 騎隊 = q.type === "kiba", alive = Math.max(0, Math.min(50, Math.round(q.men))), 場 = 騎隊 ? 馬持場 : 持場;
+        const 頭 = 組頭の番(q, c, alive), 変わり = 変わり者(q, 頭), 歩 = 遠い歩み(q, b), th = q.facing || 0, fx = Math.cos(th), fy = Math.sin(th), 向 = th / 角 + 見向き(q.x, q.y), 種 = q.type === "yumi" ? 種番.yumi : q.type === "teppo" ? 種番.teppo : 騎隊 ? 種番.kiba : 種番.yari;
+        for (let n = 0; n < alive; n++) {
+          if (飛 > 1 && n % 飛 && n !== 頭) continue;
+          const 長 = n === 頭, h = 長 ? 組頭の種(q) : 兵の種(q, n), o = 場[n], 横 = 長 ? 0 : o[0], 深 = 長 ? o[1] + 組頭の奥 : o[1];
+          const wx = q.x - fy * 横 - fx * 深 + (((h >>> 21) % 7) - 3) * 0.22, wy = q.y + fx * 横 - fy * 深 + (((h >>> 24) % 7) - 3) * 0.22, 騎 = 長 || 騎隊;
+          const 目 = ((Math.round(向 + (((h >>> 18) % 9) - 4) * 0.11) % 16) + 16) % 16, 癖0 = 長 ? 3 : 被り物の癖(h, n, 変わり), 姿 = 遠い姿(q, 歩, h, 騎, 尺2);
+          置く(wx, wy, 鍵を組む(側n, 長 ? 種番.頭 : 種, 癖0 === 1 ? 0 : 癖0, 騎 ? (h >>> 15) % 3 : (h >>> 15) & 1, 目, 姿, 段), (0.9 + ((h >>> 3) % 21) / 100) * 倍, (0.92 + ((h >>> 9) % 17) / 100) * 倍, !騎 && 指物を差すか(h) ? ((h >>> 13) % 64) / 64 : -1, 0, 0, 歩.速);
+        }
+        continue;
+      }
+      if (!映る(s.dx, s.dy, 60)) continue;
       const 飛 = 出.間引く ? 出.間引く(Math.hypot(s.dx - 目所[0], s.dy - 目所[1])) : 1, 倍 = 間引きの倍(飛);
       const alive = Math.max(0, Math.min(50, Math.round(q.men)) - (s.借り || 0)), 場 = q.type === "kiba" ? 馬持場 : 持場, 頭 = 組頭の番(q, c, alive), 変わり = 変わり者(q, 頭);
       for (let n = 0; n < alive; n++) {
@@ -5070,7 +5101,16 @@ export function 遠近の兵(b, nowSec, 目所, 範, 映る, 出) {
         置く(wx, wy, 鍵, (0.9 + ((h >>> 3) % 21) / 100) * 倍, (0.92 + ((h >>> 9) % 17) / 100) * 倍, n !== 頭 && q.type !== "kiba" && 指物を差すか(h) ? ((h >>> 13) % 64) / 64 : -1, 0, 0, s.速[n]);
       }
     }
-    const t = 本陣態.get(c); if (!t || !t.初 || !t.広.初) continue; const T = t.広, 飛 = 出.間引く ? 出.間引く(Math.hypot(T.x[0] - 目所[0], T.y[0] - 目所[1])) : 1, 倍 = 間引きの倍(飛);
+    const t = 本陣態.get(c);
+    if (!本陣は近いか(c, b)) {
+      /* 遠い本陣。将と旗持と馬廻を、本陣の所へじかに並べる */
+      if (c.手勢) continue; const x = c.gx == null ? c.x : c.gx, y = c.gy == null ? c.y : c.gy; if (!映る(x, y, 24)) continue;
+      const 飛 = 出.間引く ? 出.間引く(Math.hypot(x - 目所[0], y - 目所[1])) : 1, 倍 = 間引きの倍(飛), 名 = 名の鍵(c), th = c.facing || 0, fx = Math.cos(th), fy = Math.sin(th), 目 = ((Math.round(th / 角 + 見向き(x, y)) % 16) + 16) % 16;
+      for (let n = 0; n < 本陣の数; n++) { if ((飛 > 1 && n > 1 && n % 飛) || (n === 0 && c.将討たれ)) continue; const 横 = n === 0 ? 0 : ((n % 5) - 2) * 4.6, 奥 = n === 0 ? 0 : (((n / 5) | 0) - 2) * 4.2, h = (名 + n * 2654435761) >>> 0;
+        置く(x - fy * 横 - fx * 奥, y + fx * 横 - fy * 奥, n === 0 ? 鍵を組む(側n, 種番.将, 3, (名 >>> 5) & 3, 目, h & 3, 段) : n === 1 ? 鍵を組む(側n, 種番.旗持, 3, (名 >>> 7) & 1, 目, h & 3, 段) : 鍵を組む(側n, 種番.頭, 3, (名 + n) % 3, 目, h & 3, 段), (0.96 + ((n * 13) % 10) / 100) * 倍, 倍, n > 1 ? ((n * 29) % 64) / 64 : -1, n === 1 ? { 長旗: 1, 金の扇: 2, 金の唐傘: 3 }[馬印の形[将の格(b, c)]] : 0, 0, 0); }
+      continue;
+    }
+    const T = t.広, 飛 = 出.間引く ? 出.間引く(Math.hypot(T.x[0] - 目所[0], T.y[0] - 目所[1])) : 1, 倍 = 間引きの倍(飛);
     for (let n = 0; n < t.数; n++) {
       if (飛 > 1 && n > 1 && n % 飛) continue;
       const wx = T.x[n], wy = T.y[n]; if (!映る(wx, wy, 16) || (n === 0 && c.将討たれ)) continue;

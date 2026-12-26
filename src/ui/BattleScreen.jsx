@@ -9,8 +9,11 @@ import { 立体の札を捨てる } from "../battle/rittai_fuda.js";
 import { stepBattle, 夜を明かす, 兵糧攻めに移る, 寄せ手の夜の思案, 今の刻, 日の名, 兵糧の日, 引き鉦を打つ, この日の損 } from "../battle/engine.js";
 import { 計略を仕掛ける, 計略の見込み, 計略の減り, 仕掛け手, 仕掛けた, 内応の者 } from "../battle/keiryaku.js";
 import { 鼓舞する, 鼓舞の残り, 鼓舞の見込み, 鼓舞の割, 鼓舞の大将か, 近くにも届くか, 鼓舞の回数 } from "../battle/kobu.js";
-import { 真ん中に据える, 縦の縮み, 盤へ戻す, 斜めに焼く, 斜めに写す, 高さ図があるか, 視点を読む, 視点を替える, 斜め, 向きを据える, 視, 視から盤, 視の寸, 区の高さ図を外す, 今の面, 面を据える } from "../battle/naname.js";
-import { ARM_STATS, BASE, FIELD, FORESTS, MARSH, MOUNTAINS, HILLS, RIVER, TERRAIN, VILLAGES, WEATHER, WOODS, fieldScale, passable, terrainAt } from "../battle/field.js";
+import { 平らな盤にする, 真ん中に据える, 縦の縮み, 盤へ戻す, 斜めに焼く, 斜めに写す, 高さ図があるか, 視点を読む, 視点を替える as 斜めを替える, 斜め, 向きを据える, 視, 視から盤, 視の寸, 区の高さ図を外す, 今の面, 面を据える } from "../battle/naname.js";
+import { ARM_STATS, BASE, FIELD, FORESTS, MARSH, MOUNTAINS, HILLS, RIVER, TERRAIN, VILLAGES, WEATHER, WOODS, fieldScale, passable, terrainAt, 実の場 } from "../battle/field.js";
+/* 実際の土地の合戦（関ヶ原・長篠）の遠近のある眺めと、その支度のあいだの平らな地図 */
+import { 遠近を作る } from "../battle/jitsu/enkin.js";
+import { 実の地図を描く } from "../battle/jitsu/hira.js";
 import { U, clamp, fmt } from "../core/util.js";
 import { FormationPicker } from "./panels.jsx";
 import { 伏せ場を探す, 伏兵に置ける, 伏兵の策士, 退かせる, 内応させる, 内応の門を開く } from "../battle/corps.js";
@@ -57,6 +60,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const 向きRef = useRef(null);
   if (向きRef.current === null) 向きRef.current = 向きを据える(0, FIELD.w, FIELD.h);
   const [, force] = useState(0);
+  /* 実際の土地の合戦（関ヶ原・長篠。battle/jitsu/）。盤を遠近のある眺めで描く。描く画布は 宿Ref の内に置き、これまでの画布は
+     その上の透けた画布として、名札と空模様を描く。支度（数秒）のあいだと、描けない機器では、平らな地図（battle/jitsu/hira.js）で描く */
+  const 宿Ref = useRef(null), 遠Ref = useRef(null), 触ったRef = useRef(false), 実か = useRef(null), 平描きRef = useRef(0);
+  if (実か.current === null) { 実か.current = !!実の場; 平らな盤にする(実か.current); }
   const [sel, setSel] = useState(null);
   const [speed, setSpeedState] = useState(0);
   const [phase, setPhase] = useState("deploy");
@@ -296,6 +303,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
       } else {
         g2.setTransform(k, 0, 0, k, 0, 0); drawCastleTerrain(g2, ctx.b.map, k);
       }
+    } else if (実か.current && 実の場) {
+      焼きRef.current = 焼きを仕込む(t, k, (g, kk) => 実の地図を描く(g, kk, 実の場), { 控え: 野の面Ref });
     } else if (新) {
       焼きRef.current = 焼きを仕込む(t, k, (g, kk) => 野を焼く(g, kk), { 控え: 野の面Ref });
     } else {
@@ -316,9 +325,16 @@ export function BattleScreen({ ctx, land, onEnd }) {
     跡Ref.current = a;
     if (ctx.b) { ctx.b.跡 = []; ctx.b.跡焼済 = 0; }
   };
+  /* 筋書きの一戦の、はじめに画に収める四角（盤の歩） */
+  const 初めの四角 = () => {
+    const 主 = ctx.b.筋書き ? ctx.b.corps.filter((c) => !c.日和見 && !c.控え && !c.縛り) : [];
+    if (!主.length) return null;
+    const 余 = 700, xs = 主.map((c) => c.x), ys = 主.map((c) => c.y);
+    return [Math.min(...xs) - 余, Math.min(...ys) - 余, Math.max(...xs) + 余, Math.max(...ys) + 余];
+  };
   useEffect(() => {
     paintTerrain();
-    const t = terrainRef.current;
+    if (実か.current && 実の場 && 宿Ref.current) 遠Ref.current = 遠近を作る(実の場, 宿Ref.current);
     const w = wrapRef.current;
     if (w && w.clientWidth) {
       /* 初めから全体が映るようにする（盤が広いときは 0.2 では収まらない）。
@@ -326,13 +342,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
          ただし筋書きの一戦は、盤が野の広がりそのものなので、全体を映すと
          隊が芥子粒になる。関ヶ原の盤は八千百五十六歩あるが、初めに槍を
          合わせるのは西の三千歩ほどである。まず戦う隊だけを枠に収める。 */
-      const 主 = ctx.b.筋書き
-        ? ctx.b.corps.filter((c) => !c.日和見 && !c.控え && !c.縛り) : [];
-      if (主.length) {
-        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-        for (const c of 主) { if (c.x < x0) x0 = c.x; if (c.x > x1) x1 = c.x; if (c.y < y0) y0 = c.y; if (c.y > y1) y1 = c.y; }
-        const 余 = 700;
-        x0 -= 余; x1 += 余; y0 -= 余; y1 += 余;
+      const 四角 = 初めの四角();
+      if (四角) {
+        const [x0, y0, x1, y1] = 四角;
         camRef.current.x = (x0 + x1) / 2; camRef.current.y = (y0 + y1) / 2;
         camRef.current.s = clamp(Math.min(w.clientWidth / (x1 - x0), w.clientHeight / ((y1 - y0) * 縦の縮み())) * 0.96, 0.08, 3);
       } else {
@@ -512,7 +524,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
       // 委ねている間は絵を描かない。描かぬぶんだけ時が速く進む。
       // 鳴らしたい音の列も、委ねているあいだは鳴らさずに捨てる（決着の締めだけを鳴らす）
       if (委ねRef.current) { if (b.音) b.音.length = 0; 兵の音を掛ける(null); handle = requestAnimationFrame(loop); return; }
-      if (b.phase === "fight" && sp > 0) {
+      const 遠 = 遠Ref.current;                 // 遠近のある眺め（実際の土地の合戦だけ）。支度が済むまでは戦を進めない
+      if (b.phase === "fight" && sp > 0 && !(遠 && 遠.段 === "支度")) {
         /* 早送り（上の 早送りの速さ）は、一コマを幾つかの刻みに割って踏む */
         const 回 = Math.max(1, Math.ceil(sp / 一歩の上限 - 1e-9));
         for (let i = 0; i < 回 && b.phase === "fight"; i++) stepBattle(b, (dt * sp) / 回);
@@ -526,7 +539,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
       音の列を鳴らす(b);                       // 理が積んだ音（知らせの有利・不利、鼓舞の勝鬨など）
       /* 地の焼きを少しずつ進める（GDD 8.11）。一コマ十ミリ秒を上限に汲み、
          焼き上がったら数コマかけて溶暗で差し替える。 */
-      const 焼 = 焼きRef.current;
+      /* 遠近の眺めの支度を先に済ませる。細かい平らな地図は、背中越しの眺め（身分のあるとき）と、遠近の眺めを描けない機器のほかは要らない */
+      const 焼 = 遠 && (遠.段 === "支度" || (遠.段 === "済" && !身分)) ? null : 焼きRef.current;
       if (焼) {
         if (!焼.済) {
           const t0 = performance.now();
@@ -565,10 +579,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
         const dpr = Math.min(2, window.devicePixelRatio || 1);
         const W = wrap.clientWidth || 800, H = wrap.clientHeight || 500;
         if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
-          cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+          cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); 平描きRef.current = 0;
         }
         // 新しく増えた戦の痕だけを、跡の画布へ焼き足す
-        if (跡Ref.current) 跡を焼き足す(跡Ref.current.getContext("2d"), b, Math.min(0.5, 画布の倍()));
+        if (跡Ref.current && !(遠 && 遠.段 === "済" && !身分)) 跡を焼き足す(跡Ref.current.getContext("2d"), b, Math.min(0.5, 画布の倍()));
         /* 斜めの地。高さの図がある野だけ焼き直す（溶暗の最中は待つ） */
         let 斜め地 = null;
         向きを据える(向きRef.current, FIELD.w, FIELD.h);     // 野の寸法は戦ごとに違うので、毎コマ据え直す
@@ -620,7 +634,19 @@ export function BattleScreen({ ctx, land, onEnd }) {
           降りの段を合わせる();
         }
         const 地 = 背中Ref.current, 降り2 = 降りRef.current, u = 降り2 ? 降り2.u : 1;
-        const 盤を描く = () => drawBattle(cv.getContext("2d"), b, selRef.current, terrainRef.current, camRef.current, W, H, dpr, allRef.current, 跡Ref.current, 城Ref.current, 斜め地, 区Ref.current);
+        if (遠 && 遠.段 === "支度") {
+          遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入);
+          if (!触ったRef.current && !降りRef.current && 初めの四角()) { 触ったRef.current = "初め"; const 四角 = 初めの四角(); Object.assign(camRef.current, 遠.収める(...四角, W, H, 向きRef.current, !斜め.入)); 遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入); }
+          遠.進める(b, 45);
+        }
+        const 盤を描く = () => {
+          if (遠 && 遠.段 === "済") {
+            遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入);
+            if (遠.描く(cv.getContext("2d"), b, { sel: selRef.current, selAll: allRef.current }, dpr, ts)) return;
+          } else if (遠 && 遠.段 === "支度") { if (ts - 平描きRef.current < 400) return; 平描きRef.current = ts; }      // 支度のあいだは、平らな地図を間を置いて描く（支度を早く済ませるため）
+          平らに描く();
+        };
+        const 平らに描く = () => drawBattle(cv.getContext("2d"), b, selRef.current, terrainRef.current, camRef.current, W, H, dpr, allRef.current, 跡Ref.current, 城Ref.current, 斜め地, 区Ref.current);
         const 止め = sp === 0 || b.phase !== "fight";
         if (地 && u < 寄りで動ける境) {
           盤を描く();
@@ -674,7 +700,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     handle = requestAnimationFrame(loop);
     /* 合戦の画面を離れれば音を止める。寄ったときの立体の兵の絵（battle/rittai_fuda.js の棚。多いときで五十メガほど）も畳んで場所を返す
        （次の合戦で寄れば、また焼く） */
-    return () => { alive = false; cancelAnimationFrame(handle); 効果を止める(); 立体の札を捨てる(); };
+    return () => { alive = false; cancelAnimationFrame(handle); 効果を止める(); 立体の札を捨てる(); if (遠Ref.current) { 遠Ref.current.捨てる(); 遠Ref.current = null; } 平らな盤にする(false); };
   }, []);
 
   const b = bRef.current;
@@ -682,7 +708,16 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const selC = b.corps.find((c) => c.id === sel && !c.dead);
 
   /* ---- 座標変換とカメラ操作（GDD 8.2 / 15.2） ---- */
+  /* 遠近のある眺めが使えるなら、いまのカメラに据えて返す（支度のあいだは平らな地図なので null） */
+  const 遠を使う = () => {
+    const 遠 = 遠Ref.current, w = wrapRef.current;
+    if (!遠 || 遠.段 !== "済" || !w || !w.clientWidth) return null;
+    遠.据える(camRef.current, w.clientWidth, w.clientHeight, 向きRef.current, !斜め.入);
+    return 遠;
+  };
+  const 画の点 = (clientX, clientY) => { const r = wrapRef.current.getBoundingClientRect(); return [clientX - r.left, clientY - r.top]; };
   const toField = (clientX, clientY) => {
+    const 遠 = 遠を使う(); if (遠) return 遠.地へ(...画の点(clientX, clientY));
     const wrap = wrapRef.current, r = wrap.getBoundingClientRect();
     const cam = camRef.current;
     /* 斜めの眺めでは、画の縦から盤の縦へ戻す（地の持ち上げも解く） */
@@ -703,6 +738,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const 縮みの限り = () => {
     const w = wrapRef.current;
     if (!w || !w.clientWidth) return 0.25;
+    if (遠を使う()) return 遠Ref.current.縮みの限り(w.clientWidth, w.clientHeight, 向きRef.current, !斜め.入);
     const 寸 = 視の寸();
     const 収まる = Math.min(w.clientWidth / 寸.w, w.clientHeight / (寸.h * 縦の縮み()));
     return Math.min(0.25, 収まる * 0.9);
@@ -714,6 +750,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   /* 降り始めの盤の写し。地の色は、いま描いている盤の画から草地らしい色（緑の勝つ点）を拾って平らにならす
      （hitori/senaka.js 降りの写し：高いところでは地をこの色に寄せる）。拾えなければ寄せない */
   const 盤の地色 = () => {
+    if (遠Ref.current && 遠Ref.current.段 === "済") return [150, 162, 100];      // 描く画布から色を拾えないので、草地の色を決めておく
     try {
       const cv = canvasRef.current; if (!cv || !cv.width) return null;
       /* 盤の画を二十四×十六に縮めて写し（大きな画をそのまま読むと重い）、緑の勝つ点だけを平らにならす */
@@ -813,8 +850,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
     const 限り = 寄りの限り();
     const 余り = k > 1 && cam.s * k > 限り && 降りられるか() ? Math.log((cam.s * k) / 限り) / Math.log(降りの倍) : 0;
     const before = clientX == null ? null : toField(clientX, clientY);
-    cam.s = clamp(cam.s * k, 縮みの限り(), 限り);
-    if (before) {
+    cam.s = clamp(cam.s * k, 縮みの限り(), 限り); 触ったRef.current = true;
+    const 遠 = 遠を使う();
+    if (遠) { if (before && !before.空) 遠.合わせる(cam, before, ...画の点(clientX, clientY), 遠.目.D * 2); }      // 指の下の所を、指の下に保つ
+    else if (before) {
       const after = toField(clientX, clientY);
       cam.x += before.x - after.x; cam.y += before.y - after.y;
     }
@@ -963,15 +1002,17 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const fitAll = () => {
     const w = wrapRef.current;
     const cam = camRef.current;
+    if (遠を使う()) { Object.assign(cam, 遠Ref.current.収める(0, 0, FIELD.w, FIELD.h, w.clientWidth, w.clientHeight, 向きRef.current, !斜め.入, 0.98)); force((n) => (n + 1) % 1000); return; }
     cam.x = FIELD.w / 2; cam.y = FIELD.h / 2;
     const 寸 = 視の寸();
     if (w) cam.s = clamp(Math.min(w.clientWidth / 寸.w, w.clientHeight / (寸.h * 縦の縮み())) * 0.98, 縮みの限り(), 寄りの限り());
     force((n) => (n + 1) % 1000);
   };
   // 隊のどこを押しても選べるようにする。50人組の広がりと、頭上の武将名の札を当たり判定にする。
-  const hitCorps = (p, ownOnly) => {
+  const hitCorps = (p, ownOnly, 点) => {
     const sc = Math.max(0.25, camRef.current.s);
     const cands = b.corps.filter((c) => !c.dead && !c.destroyed && (!ownOnly || c.side === "P"));
+    const 遠 = 点 && 遠を使う(); if (遠) return 遠.隊を当てる(...画の点(点.clientX, 点.clientY), cands);
     let best = null, bd = 1e9;
     for (const c of cands) {
       // 武将名の札（隊の少し上）
@@ -999,7 +1040,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     }
     const p = pointerOf(e);
     const f = toField(p.clientX, p.clientY);
-    const own = hitCorps(f, true);
+    const own = hitCorps(f, true, p);
     /* 部隊の上から始めたドラッグは移動・布陣、そのほかはカメラ移動（GDD 8.2）。
 
        ただし「選んでいる隊」の上から始めたときだけである。何も選んでいない
@@ -1009,7 +1050,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     const 掴める = !柵結いRef.current && own && (allRef.current || selRef.current === own.id);   // 柵を結っている間は隊を掴まない
     gesture.current = {
       mode: 掴める ? "unit" : "camera", corps: 掴める ? own : null, moved: 0,
-      sx: p.clientX, sy: p.clientY, camX: camRef.current.x, camY: camRef.current.y,
+      sx: p.clientX, sy: p.clientY, camX: camRef.current.x, camY: camRef.current.y, 掴: f, lx: p.clientX, ly: p.clientY,
     };
   };
   const onMove = (e) => {
@@ -1026,7 +1067,13 @@ export function BattleScreen({ ctx, land, onEnd }) {
     const p = pointerOf(e);
     g.moved = Math.max(g.moved, Math.hypot(p.clientX - g.sx, p.clientY - g.sy));
     if (g.mode === "camera") {
-      const cam = camRef.current;
+      const cam = camRef.current, 遠 = 遠を使う(); 触ったRef.current = true;
+      /* 遠近のある眺めでは、つかんだ所を指の下に保つ（空をつかんだら、指の動いたぶんだけずらす） */
+      if (遠) {
+        const dx = p.clientX - g.lx, dy = p.clientY - g.ly; g.lx = p.clientX; g.ly = p.clientY;
+        if (g.掴 && !g.掴.空) 遠.合わせる(cam, g.掴, ...画の点(p.clientX, p.clientY), 3.5 * Math.hypot(dx, dy) / cam.s); else 遠.ずらす(cam, dx, dy);
+        return;
+      }
       /* 引いた分だけ、回した眺めの上で動かしてから盤の所へ戻す */
       const [vx, vy] = 視(g.camX, g.camY);
       const [x, y] = 視から盤(vx - (p.clientX - g.sx) / cam.s, vy - (p.clientY - g.sy) / (cam.s * 縦の縮み()));
@@ -1114,7 +1161,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     if (!g || g.mode === "pinch" || 降りRef.current) return;
     const p = pointerOf(e);
     const f = toField(p.clientX, p.clientY);
-    if (g.mode === "unit" && g.moved > 8) { orderTo(g.corps, f, null); return; }   // 部隊ドラッグ＝移動／布陣
+    if (g.mode === "unit" && g.moved > 8) { if (!f.空) orderTo(g.corps, f, null); return; }   // 部隊ドラッグ＝移動／布陣（遠近のある眺めで、空へ引いたときは何もしない）
     if (g.moved > 8) return;                                                       // カメラ移動だった
     if (柵結いRef.current && b.phase === "deploy") { 柵を結う押し(f); return; }   // 柵を結う（下の 柵を結う押し）
     /* 狙い札を先に見る（GDD 8.2）。
@@ -1130,10 +1177,11 @@ export function BattleScreen({ ctx, land, onEnd }) {
       const hit = b.狙い札.find((t) => px >= t.x && px <= t.x + t.w && py >= t.y && py <= t.y + t.h);
       return hit ? b.corps.find((c) => c.id === hit.id) : null;
     })();
-    const own = 札 ? null : hitCorps(f, true);
+    const own = 札 ? null : hitCorps(f, true, p);
     if (own && !allRef.current) { pickCorps(sel === own.id ? null : own.id); setFoeSel(null); return; }  // 再タップで解除
-    const foe = 札 || b.corps.find((c) => !c.dead && !c.destroyed && c.side === "E" && c.seen
-      && Math.hypot(c.x - f.x, c.y - f.y) < 42 / Math.max(0.4, camRef.current.s));
+    const 遠 = 遠を使う(), 見える敵 = (c) => !c.dead && !c.destroyed && c.side === "E" && c.seen;
+    const foe = 札 || (遠 ? 遠.芯で当てる(...画の点(p.clientX, p.clientY), b.corps.filter(見える敵), 42)
+      : b.corps.find((c) => 見える敵(c) && Math.hypot(c.x - f.x, c.y - f.y) < 42 / Math.max(0.4, camRef.current.s)));
     /* 敵の隊を押したら、その隊の帳面を開く（GDD 8.2）。
        これまでは、自隊を選んでいるときだけ「そこへ攻めかかれ」の意味しか持たず、
        何も選んでいなければただの移動先になっていた。敵の様子を検めてから
@@ -1156,7 +1204,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
       for (const c of live) orderTo(c, { x: 的.x + (c.x - cx), y: 的.y + (c.y - cy) }, foe, false);
       return;
     }
-    if (!selC) return;
+    if (!selC || (f.空 && !札)) return;
     orderTo(selC, 札 ? { x: 札.x, y: 札.y } : f, foe);
   };
 
@@ -2418,7 +2466,15 @@ export function BattleScreen({ ctx, land, onEnd }) {
             onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => (gesture.current = null)}
             onTouchStart={onDown} onTouchMove={onMove} onTouchEnd={onUp} onTouchCancel={onCancel}
             onWheel={(e) => zoomAt(e.deltaY < 0 ? 1.12 : 0.89, e.clientX, e.clientY)}>
-            <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block", touchAction: "none" }} />
+            {/* 遠近のある眺めの画布の置き場（下）と、その支度の知らせ。上の画布は透けていて、名札と空模様を描く */}
+            {実か.current && <div ref={宿Ref} aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }} />}
+            <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block", touchAction: "none", position: "relative" }} />
+            {遠Ref.current && 遠Ref.current.段 === "支度" && !委ね中 && (
+              <div className="mn" style={{ position: "absolute", left: "50%", top: "42%", transform: "translate(-50%,-50%)", zIndex: 5, pointerEvents: "none", textAlign: "center",
+                padding: "10px 20px", borderRadius: 8, background: "rgba(40,40,36,.88)", color: "#fff", fontSize: 15, lineHeight: 1.7 }}>
+                戦場を支度しています<div style={{ fontSize: 12, opacity: 0.85 }}>{遠Ref.current.進み}</div>
+              </div>
+            )}
             {/* 委ねている間の目安。戦場の刻がどこまで進んだかを示す。 */}
             {委ね中 && (
               <div style={{ position: "absolute", inset: 0, zIndex: 20, background: "rgba(244,241,232,.92)",
@@ -2528,8 +2584,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
               {/* 視点（battle/naname.js）。斜めから見下ろすか、真上から見るか */}
               <div className="mbtn" onClick={() => {
                 /* カメラは盤の所で持っているので、替えても同じ所が真ん中に映る */
-                set視点(視点を替える(!視点));
+                set視点(斜めを替える(!視点));                        // 下の 視点を替える（背中越しへの釦）とは別のもの。もとは名が重なり、この釦で背中越しへ降りてしまっていた
                 斜め地Ref.current = null; 斜め城Ref.current = null;
+                if (実か.current) { force((n) => (n + 1) % 1000); return; }      // 実際の土地の合戦は、地を焼き直さなくてよい
                 // 斜めと真上で、城の画布と野の地に描くもの（門・櫓、集落の家）が違うので焼き直す
                 if (!paintCastle()) paintTerrain();
                 force((n) => (n + 1) % 1000);
