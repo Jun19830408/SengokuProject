@@ -19,7 +19,7 @@ import { BASE, 格種, 筋書きの野を組む, 野の広さ } from "../field.j
 import { 場を起こす } from "./ba.js";
 
 /* 元のデータの出典。出陣前の画面（ui/Shutsujin.jsx）と説明書（data/manual.js「合戦」）に示す。推しはかった所と、おおよその所も併せて書く */
-export const 街道の場の出典 = "標高 SRTM・GMTED2010（U.S. Geological Survey。AWS Terrain Tiles より）　森・海・湖 © ESA WorldCover project 2021, Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium（CC BY 4.0。この今の森を元に、合戦の頃の林・草山・松・田を推しはかって置き換えた。当時の記録によるものではない。海と湖の岸は今のもの）　川筋・街道・村は、土地の形から起こしたおおよその位置。戦場の所は街道の道筋から選んだもので、合戦のあった所とは限らない";
+export const 街道の場の出典 = "標高 SRTM・GMTED2010（U.S. Geological Survey。AWS Terrain Tiles より）　森・海・湖 © ESA WorldCover project 2021, Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium（CC BY 4.0。この今の森を元に、合戦の頃の林・草山・松・田を推しはかって置き換えた。当時の記録によるものではない。海と湖の岸は今のもの）　川筋・街道・村は、土地の形から起こしたおおよその位置。戦場の所は、名のある古戦場のそばを通る街道の一部ではその古戦場のあたり、ほかは街道の道筋から選んだ所で、合戦のあった所とは限らない";
 
 export function 街道の場の名(a, b) {
   const r = ROADS.find((r) => (r[0] === a && r[1] === b) || (r[0] === b && r[1] === a));
