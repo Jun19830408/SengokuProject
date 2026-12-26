@@ -1,5 +1,5 @@
 import { battleAI } from "./ai.js";
-import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す } from "./castleMap.js";
+import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る } from "./castleMap.js";
 import { ROW, SP, corpsMax, corpsMen, notify, placeSquads, 前列を入れ替える, 支えの向き数, 支えの幅, 空 } from "./corps.js";
 import { 組の鍵 } from "../core/roster.js";
 import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 足もとの高さ, 坂の足, 実の場, 仮橋を架ける, 率いの刻比 } from "./field.js";
@@ -319,6 +319,22 @@ function 淵を踏めるか(c, b, x, y, 足元) {
   if (c.routed || c.withdraw) return true;                 // 崩れた兵は何でも渡る
   if (足元 === "deep") return true;                        // すでに水の中。岸へ上がるために動く
   return false;
+}
+
+/* 堀（城の水堀・空堀、出城の空堀）は踏まない（GDD 9.3。castleMap.js 堀の輪と橋）。
+
+   遊ぶ人の申し出は「城攻めの堀に落ちまくっているのが気になります。堀に落ちないような移動と
+   門の攻めができればしたいです」。組（五十人の列）は、堀を踏まず、門ごとの橋（土橋）で渡る。
+   堀を踏めるのは、すでに堀の中にいて岸へ上がろうとする組と、崩れて逃げる兵だけである
+   （淵と同じ。崩れた兵まで縛ると、堀の内に取り残されて動けなくなる）。引き鉦で退く隊は
+   崩れていないので、橋を渡って退く。隊の代表点は縛らない（道は堀を避けて引いてある。
+   castleMap.js buildNav の重み） */
+const 堀の地 = { moat: 1, karabori: 1 };
+function 堀を踏めるか(c, x, y, 足元) {
+  if (!MAP || !堀の帯か(MAP, x, y)) return true;         // 帯の外は地を引くまでもない
+  if (!堀の地[terrainAt(x, y)]) return true;             // 橋・土橋
+  if (!c || c.routed) return true;
+  return !!堀の地[足元];
 }
 
 /* 隊の前面までの隔たり（GDD 8.3）。
@@ -1138,6 +1154,11 @@ export function stepBattle(b, dt) {
   for (const c of alive) {
     for (const q of c.squads) { q.地 = 踏み込んだ地(q.x, q.y); q.高 = 足もとの高さ(q.x, q.y); }
     c.地芯 = 踏み込んだ地(c.x, c.y);
+    /* 隊の代表点だけが堀の上に掛かっていても、堀に入っている組が無ければ、隊は堀に踏み込んでいない
+       （下の 堀を踏めるか。組は堀を踏まないので、代表点――陣の前列の真ん中の目印――が岸から
+       はみ出しても、兵は岸にいる）。もとのままでは、兵が一人も水に入っていない隊が、堀の足
+       （二割八分）と堀の戦いぶり（六割五分）を負う */
+    if (MAP && 堀の地[c.地芯] && !c.squads.some((q) => q.men > 0 && 堀の地[q.地])) c.地芯 = "plain";
     c.地 = 隊の地(c);
   }
   柵を斬る(b, alive, dt);                                 // 柵の際に取り付いた敵の組が斬り壊す（saku.js）
@@ -1427,6 +1448,19 @@ export function stepBattle(b, dt) {
         const back = Math.max(0, Math.min(depth, 90) - ROW * 1.6);
         let gx2 = cx2 - Math.cos(c.facing) * back, gy2 = cy2 - Math.sin(c.facing) * back;
         if (!passable(gx2, gy2)) { gx2 = cx2; gy2 = cy2; }
+        /* 将と馬廻（絵）を堀の上に立たせない。後ろ寄りの点が堀なら組の重心へ、重心も堀なら
+           （堀の両岸に分かれた隊。橋の脇に重心が落ちる）いちばん近い組の所へ。崩れた隊はそのまま */
+        if (MAP && !c.routed && 堀の帯か(MAP, gx2, gy2) && 堀の地[terrainAt(gx2, gy2)]) {
+          gx2 = cx2; gy2 = cy2;
+          if (堀の帯か(MAP, gx2, gy2) && 堀の地[terrainAt(gx2, gy2)]) {
+            let 近 = Infinity;
+            for (const q of c.squads) {
+              if (q.men <= 0) continue;
+              const d = (q.x - cx2) * (q.x - cx2) + (q.y - cy2) * (q.y - cy2);
+              if (d < 近 && !堀の地[q.地]) { 近 = d; gx2 = q.x; gy2 = q.y; }
+            }
+          }
+        }
         c.gx = gx2; c.gy = gy2;
 
         /* 代表点そのものを、兵から離れすぎないようにする（GDD 8.3）。
@@ -2328,6 +2362,10 @@ export function stepBattle(b, dt) {
     // 「移動」は行き先へ進む命令。近くの敵に食いつくのは接戦・突撃・前進・射撃のとき。
     const aggressive = c.order === "接戦" || c.order === "突撃" || c.order === "前進" || c.order === "射撃";
     const 流 = MAP ? 隊の流れ(c) : null;              // 城の盤だけ（下の 回り先）
+    /* 堀の輪があるか（城の盤だけ。上の 堀を踏めるか）と、陣の横の広がり（堀に掛かった席を橋の幅へ絞る割） */
+    const 堀あり = !!MAP && 堀の輪ら(MAP).length > 0;
+    let 陣半x = 0, 陣半y = 0;
+    if (堀あり) for (const q of c.squads) { if (q.men <= 0) continue; if (Math.abs(q.slotX || 0) > 陣半x) 陣半x = Math.abs(q.slotX); if (Math.abs(q.slotY || 0) > 陣半y) 陣半y = Math.abs(q.slotY); }
     const 曲輪の内 = (x, y) => MAP.layers.some((L) => inLayer(MAP, L, x, y));
     const 将は内 = 流 ? 曲輪の内(c.x, c.y) : false;
     /* 持ち場の元（GDD 8.3）。
@@ -2479,6 +2517,12 @@ export function stepBattle(b, dt) {
         }
         q.回り先 = 回り先;
       }
+      /* 堀に掛かった持ち場は、橋の幅か岸へ寄せる（castleMap.js 堀の持ち場）。門をくぐる列と、
+         塀を回っている組（回り先）は、それぞれの道のまま */
+      if (堀あり && !列中 && !回り先 && !c.routed) {
+        const p = 堀の持ち場(MAP, c.x, c.y, 陣半x, 陣半y, targetX, targetY);
+        if (p) { targetX = p.x; targetY = p.y; }
+      }
       /* 隊からはぐれた組は、まず隊の来た道を辿って追いつく。追いついたら定位置へ戻る。
 
          ただし槍を合わせている組は「はぐれ」ではない。足を止めて斬り結んで
@@ -2522,7 +2566,7 @@ export function stepBattle(b, dt) {
           /* 城の盤では、隊の将から塀を挟まずに見える所にだけ置く。持ち場が本丸の際に
              掛かっていると、閉じた本丸の内へ組を置いてしまい、門も破らずに本丸を
              押さえたことになった */
-          if (passable(nx2, ny2) && 淵を踏めるか(c, b, nx2, ny2, null)
+          if (passable(nx2, ny2) && 淵を踏めるか(c, b, nx2, ny2, null) && 堀を踏めるか(c, nx2, ny2, null)
             && (!MAP || 見通せる(c.x, c.y, nx2, ny2))) put = { x: nx2, y: ny2 };
         }
         if (put) { q.x = put.x; q.y = put.y; q.lost = false; q.cohesion = Math.max(0, q.cohesion - 8); }
@@ -2578,6 +2622,12 @@ export function stepBattle(b, dt) {
         if (着いた(先)) { while (先 < 末 && 着いた(先)) 先++; targetX = 端(先).x; targetY = 端(先).y; }
         else if (bd > 26 * 26) { targetX = 近x; targetY = 近y; }
         else { targetX = 端(先).x; targetY = 端(先).y; }
+      }
+      /* まっすぐ歩くと堀を跨ぐなら、橋の口（城の角を挟むなら輪の角）を回る（castleMap.js 堀を回る）。
+         すでに堀の中にいる組は、そのまま岸へ上がる */
+      if (堀あり && !列中 && !c.routed && !堀の地[q.地]) {
+        const 経 = 堀を回る(MAP, q.x, q.y, targetX, targetY);
+        if (経) { targetX = 経.x; targetY = 経.y; q.lost = false; }
       }
       const qd = Math.hypot(targetX - q.x, targetY - q.y);
       const terr = TERRAIN[c.門の列 && q.地 === "gate" ? "gateopen" : q.地];   // 列が開けた門は開いた門の足。閉じた門の地の足（百分の一）で這わせない
@@ -2709,7 +2759,7 @@ export function stepBattle(b, dt) {
         /* 破れていない敵の柵（saku.js）。組も踏めない。突撃している隊の組が当たれば突撃は止む
            （騎馬は列が削れる）。一歩の道筋で跨ぐかを見る（組の一歩は厚み八歩を越えることがある） */
         if (c.chargeT > 0) { const 柵s = 柵を挟む(q.x, q.y, q.x + sx, q.y + sy, c.side); if (柵s) 突撃を阻む(b, c, q, 柵s); }
-        const 踏めるq = (nx, ny) => passableFor(c, b, nx, ny) && 淵を踏めるか(c, b, nx, ny, 足元q) && (足元塞 || 跨がぬ(nx, ny))
+        const 踏めるq = (nx, ny) => passableFor(c, b, nx, ny) && 淵を踏めるか(c, b, nx, ny, 足元q) && 堀を踏めるか(c, nx, ny, q.地) && (足元塞 || 跨がぬ(nx, ny))
           && 柵を踏めるか(c, nx, ny) && !(c.routed ? null : 柵を挟む(q.x, q.y, nx, ny, c.side));
         if (踏めるq(q.x + sx, q.y + sy)) { q.x += sx; q.y += sy; }
         else if (踏めるq(q.x + sx, q.y)) q.x += sx;
@@ -3440,7 +3490,7 @@ export function stepBattle(b, dt) {
             const ax = ((melee.e.x - q.x) / Math.max(1, mdist)) * pull;
             const ay = ((melee.e.y - q.y) / Math.max(1, mdist)) * pull;
             // 詰め寄るときも淵は踏まない。水の中で槍を合わせに行く道理はない
-            const 寄れる = (nx, ny) => (MAP && MAP.出城 ? passableFor(c, b, nx, ny) : passable(nx, ny)) && 淵を踏めるか(c, b, nx, ny, q.地)
+            const 寄れる = (nx, ny) => (MAP && MAP.出城 ? passableFor(c, b, nx, ny) : passable(nx, ny)) && 淵を踏めるか(c, b, nx, ny, q.地) && 堀を踏めるか(c, nx, ny, q.地)
               && 柵を踏めるか(c, nx, ny) && !柵を挟む(q.x, q.y, nx, ny, c.side);   // 柵越しに槍を合わせる。柵の中へは寄らない
             if (寄れる(q.x + ax, q.y + ay)) { q.x += ax; q.y += ay; }
             else if (寄れる(q.x + ax, q.y)) q.x += ax;

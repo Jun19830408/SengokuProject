@@ -831,6 +831,240 @@ export function 門の控え口(m, l, g, 順 = 0) {
   return fromUV(m, a, gateOpenU(g), v0 + 順 * 70);
 }
 
+/* ------------------------------------------------------------ 堀の輪と橋（GDD 9.3）
+
+   遊ぶ人の申し出は「城攻めの堀に落ちまくっているのが気になります。堀に落ちないような移動と
+   門の攻めができればしたいです」であった。測ると、寄せ手六千五百の城攻め（清洲）で、兵の一割
+   七分ほど（千百人あまり）が水堀の中に立っていた。隊の道は堀を避けて引いてある（下の buildNav
+   の重み）が、組（五十人の列）は陣形の席へまっすぐ歩くので、
+     ・堀の外を回る隊は、陣の片側が堀に掛かり、
+     ・橋を渡る隊は、橋より広い陣の両脇が堀に掛かり、
+     ・門に取り付いた隊（代表点は枡形の中）は、陣の後ろの列が堀に掛かった。
+
+   堀は、門ごとの橋（土橋）でしか渡らない。そのために、堀を「輪と橋」の寸法で持つ。
+   輪は芯のまわりの四角い帯（内の際〜外の際）、橋は面ごとの横の幅（面に沿う座標 u。S・N の面は
+   x、E・W の面は y。芯からの隔たり）。城の堀（水堀・空堀）と、出城の空堀の二つ。地の判じ
+   （castleTerrainAt と 出城の地）と同じ寸法を引く。組の歩みは engine.js（堀を踏めるか・下の
+   堀の持ち場・堀を回る）を見よ */
+export function 堀の輪ら(m) {
+  if (m.堀輪) return m.堀輪;
+  const 輪 = [], t = m.t;
+  const o = m.layers[0], band = m.moat ? m.moat.band : 0;
+  if (o && band > 0) {
+    const out = o.masu + t + 8;
+    輪.push({ cx: m.cx, cy: m.cy, 内w: o.hw + t + out, 内h: o.hh + t + out, 外w: o.hw + t + out + band, 外h: o.hh + t + out + band,
+      内口: -3,                                             // 橋の内の口は、堀と枡形のあいだの帯（八歩）の中
+      帯: out,                                              // 塀と堀のあいだの帯の幅（五十歩ほど）
+      橋: o.gates.map((g) => { const ub = gateOpenU(g) + (g.face === "S" || g.face === "N" ? (o.ox || 0) : (o.oy || 0)); return { face: g.face, u0: ub - g.w * 0.8, u1: ub + g.w * 0.8 }; }) });
+  }
+  if (m.出城) {
+    const 出 = m.出城, 門 = 出.gates[0];
+    輪.push({ cx: m.cx + 出.ox, cy: m.cy + 出.oy, 内w: 出.hw + t, 内h: 出.hh + t, 外w: 出.hw + t + 出.堀, 外h: 出.hh + t + 出.堀,
+      内口: 3,                                              // 出城の土橋は塀の際まで。内の口は土橋の内の端
+      帯: 0,                                                // 出城の空堀は塀の際から（帯が無い）
+      橋: [{ face: "S", u0: 門.off - 門.w * 0.8, u1: 門.off + 門.w * 0.8 }, { face: "N", u0: 出.口.off - 出.口.w * 0.8, u1: 出.口.off + 出.口.w * 0.8 }] });
+  }
+  return (m.堀輪 = 輪);
+}
+/* 輪の内（0）・帯（1）・外（2）。dx, dy は輪の芯から */
+const 輪の側 = (R, dx, dy) => (Math.abs(dx) <= R.内w && Math.abs(dy) <= R.内h ? 0 : Math.abs(dx) <= R.外w && Math.abs(dy) <= R.外h ? 1 : 2);
+/* 面の軸。u は面に沿う座標、v は面の外向きの隔たり（芯から） */
+const 面のu = (face, dx, dy) => (face === "S" || face === "N" ? dx : dy);
+const 面のv = (face, dx, dy) => (face === "S" ? dy : face === "N" ? -dy : face === "E" ? dx : -dx);
+const 面から = (R, face, u, v) => (face === "S" ? { x: R.cx + u, y: R.cy + v } : face === "N" ? { x: R.cx + u, y: R.cy - v }
+  : face === "E" ? { x: R.cx + v, y: R.cy + u } : { x: R.cx - v, y: R.cy + u });
+const 面の内外 = (R, face) => (face === "S" || face === "N" ? [R.内h, R.外h] : [R.内w, R.外w]);
+/* 輪の帯のうち、橋でない所（水や空堀の底） */
+function 輪の水か(R, dx, dy) {
+  if (輪の側(R, dx, dy) !== 1) return false;
+  for (const B of R.橋) { const u = 面のu(B.face, dx, dy); if (面のv(B.face, dx, dy) > 0 && u >= B.u0 && u <= B.u1) return false; }
+  return true;
+}
+/* その所が、どれかの堀の帯に掛かるか（橋も含む。engine が地を引く前の早見） */
+export function 堀の帯か(m, x, y) {
+  const 輪 = m.堀輪 || 堀の輪ら(m);
+  for (let i = 0; i < 輪.length; i++) if (輪の側(輪[i], x - 輪[i].cx, y - 輪[i].cy) === 1) return true;
+  return false;
+}
+/* 堀に掛かった持ち場（陣形の席）を、橋の幅か岸へ寄せる。寄せるまでもなければ null。
+
+     ・隊（代表点）が堀の外にいれば、堀と、堀の向こう（堀と塀のあいだ）に掛かった席を、隊の側の
+       外の岸へ出す（外の際から踏み込んだ深さの四割だけ岸から離す。一線に重ねない）。堀ぎわを
+       回る隊は、堀の側の組が岸に沿って詰まる。陣は幅が百四十歩ほどあるので、堀の外を回る
+       隊の翼の席は、堀を越えて塀の下まで届く。そこへは橋を渡らねば着けないので、初めは
+       その組だけが遠くの橋へ走り、隊は「伸びきった」と見て足を緩めた（搦手へ回る隊が一割遅れた）。
+     ・隊が橋の上か、橋の前（橋と横に重なる所。門に取り付いた隊も、門をくぐった隊もここ）にいれば、
+       その面の堀に掛かった席を、橋の幅へ絞る（陣の横の並びを、橋の真ん中に合わせて縮める）。
+       橋を渡る隊と、門に取り付いた隊の後ろの列は、橋の上に細い列を成す。堀の外に残る列は、
+       もとの幅のまま岸で待つ。
+     ・隊が塀の下の帯（塀と堀のあいだ）を、橋から離れて行くなら、堀と、堀の向こう（外）に掛かった
+       席を、帯の内へ寄せる（外の岸の鏡。初めは、堀に掛かった席をいちばん近い橋へ絞ったので、
+       帯を行く隊の組が四百歩先の橋へ走り出した）。
+     ・それ以外（城の内にいる隊の、橋から離れた堀の席）は、隊へ寄せて、初めに堀を出た所で止める。
+     ・橋の上の席と、堀の内にいる隊の内の席は、そのまま。
+   隊の代表点が橋でない堀の上にあるときは、近い際の側にいるものとする。
+   半x・半y は陣の横の広がり（席の |x|・|y| のいちばん大きいもの）。絞る割と、橋の前の幅を決める */
+export function 堀の持ち場(m, 隊x, 隊y, 半x, 半y, x, y) {
+  const 輪 = m.堀輪 || 堀の輪ら(m);
+  for (let i = 0; i < 輪.length; i++) {
+    const R = 輪[i], dx = x - R.cx, dy = y - R.cy, 席側 = 輪の側(R, dx, dy);
+    const cdx = 隊x - R.cx, cdy = 隊y - R.cy, 余 = 5;
+    let 隊側 = 輪の側(R, cdx, cdy);
+    if (隊側 === 1 && 輪の水か(R, cdx, cdy)) {
+      const 外まで = Math.min(R.外w - Math.abs(cdx), R.外h - Math.abs(cdy));
+      const 内まで = Math.max(Math.abs(cdx) - R.内w, Math.abs(cdy) - R.内h);
+      隊側 = 外まで <= 内まで ? 2 : 0;
+    }
+    /* 隊にいちばん近い橋と、隊がその橋の前（横に重なる所）にいるか */
+    let B = null, 近 = Infinity;
+    if (隊側 !== 2) {
+      for (const b of R.橋) {
+        const [内, 外] = 面の内外(R, b.face), p = 面から(R, b.face, (b.u0 + b.u1) / 2, (内 + 外) / 2);
+        const d = Math.hypot(p.x - 隊x, p.y - 隊y);
+        if (d < 近) { 近 = d; B = b; }
+      }
+    }
+    const 半 = B ? (B.face === "S" || B.face === "N" ? 半x : 半y) || 0 : 0;
+    const 寄 = 30 + 半 * 0.5;
+    const 橋の前 = !!B && 面のv(B.face, cdx, cdy) > 0 && 面のu(B.face, cdx, cdy) >= B.u0 - 寄 && 面のu(B.face, cdx, cdy) <= B.u1 + 寄;
+    /* 塀の下の帯を、橋から離れて行く隊 */
+    const 帯の隊 = 隊側 === 0 && R.帯 > 0 && !橋の前 && (Math.abs(cdx) > R.内w - R.帯 || Math.abs(cdy) > R.内h - R.帯);
+    if (席側 === 2 && !帯の隊) continue;
+    const 水 = 席側 === 1 && 輪の水か(R, dx, dy);
+    if (席側 === 1 && !水) return null;                    // 橋の上
+    if (隊側 === 2) {
+      /* 隊のいる側の外の岸へ。角の外にいる隊は、動かす幅の小さいほうへ */
+      let 先 = null, 幅 = Infinity;
+      const sx = Math.sign(cdx) || 1, sy = Math.sign(cdy) || 1;
+      if (Math.abs(cdy) > R.外h || Math.abs(cdx) <= R.外w) {
+        const 深 = R.外h - sy * dy, ny = sy * (R.外h + 余 + Math.max(0, 深) * 0.4);
+        if (Math.abs(ny - dy) < 幅) { 幅 = Math.abs(ny - dy); 先 = { x: R.cx + dx, y: R.cy + ny }; }
+      }
+      if (Math.abs(cdx) > R.外w) {
+        const 深 = R.外w - sx * dx, nx = sx * (R.外w + 余 + Math.max(0, 深) * 0.4);
+        if (Math.abs(nx - dx) < 幅) { 幅 = Math.abs(nx - dx); 先 = { x: R.cx + nx, y: R.cy + dy }; }
+      }
+      return 先;
+    }
+    if (帯の隊) {
+      if (席側 === 0) return null;                         // 帯の内・城の内の席はそのまま
+      /* 隊のいる面の帯へ。角にいる隊は、動かす幅の小さいほうへ。内の際から踏み出した深さの四割だけ
+         際から離す（帯の幅まで） */
+      let 先 = null, 幅 = Infinity;
+      const sx = Math.sign(cdx) || 1, sy = Math.sign(cdy) || 1, 限 = Math.max(0, R.帯 - 余 * 2 - 4);
+      if (Math.abs(cdy) > R.内h - R.帯) {
+        const 深 = sy * dy - R.内h, ny = sy * (R.内h - 余 - Math.min(限, Math.max(0, 深) * 0.4));
+        if (Math.abs(ny - dy) < 幅) { 幅 = Math.abs(ny - dy); 先 = { x: R.cx + clamp(dx, -(R.内w - 余), R.内w - 余), y: R.cy + ny }; }
+      }
+      if (Math.abs(cdx) > R.内w - R.帯) {
+        const 深 = sx * dx - R.内w, nx = sx * (R.内w - 余 - Math.min(限, Math.max(0, 深) * 0.4));
+        if (Math.abs(nx - dx) < 幅) { 幅 = Math.abs(nx - dx); 先 = { x: R.cx + nx, y: R.cy + clamp(dy, -(R.内h - 余), R.内h - 余) }; }
+      }
+      return 先;
+    }
+    if (!水) return null;                                  // 堀の内の席（隊も内か橋の上）
+    if (B && 橋の前) {
+      const [内, 外] = 面の内外(R, B.face), v = 面のv(B.face, dx, dy);
+      if (v >= 内 - 0.5 && v <= 外 + 0.5) {
+        const 心 = (B.u0 + B.u1) / 2, 幅 = Math.max(4, (B.u1 - B.u0) / 2 - 余);
+        const u = 心 + clamp((面のu(B.face, dx, dy) - 面のu(B.face, cdx, cdy)) * Math.min(1, 幅 / Math.max(幅, 半)), -幅, 幅);
+        return 面から(R, B.face, u, v);
+      }
+    }
+    /* ほかの堀の席は、隊へ寄せて、初めに堀を出た所で止める */
+    const n = Math.max(1, Math.ceil(Math.hypot(cdx - dx, cdy - dy) / 6));
+    for (let k = 1; k <= n; k++) {
+      const px = dx + (cdx - dx) * k / n, py = dy + (cdy - dy) * k / n;
+      if (!輪の水か(R, px, py)) return { x: R.cx + px, y: R.cy + py };
+    }
+    return { x: 隊x, y: 隊y };
+  }
+  return null;
+}
+/* 組の足で（x, y）から（tx, ty）へまっすぐ歩くと堀を跨ぐなら、まず向かう所（橋の口か、輪の角）
+   を返す。跨がなければ null。
+
+     ・外から内へ（内から外へ）：行き先にいちばん近く渡れる橋の、手前の口へ。口に着いたら、
+       橋の幅の内をまっすぐ向こうの口へ渡る。
+     ・外から外へ（城の角を挟んで）：輪の外の角を回る。
+   engine は、この先へ歩かせるだけである（堀は踏めないので、岸に沿って滑る） */
+export function 堀を回る(m, x, y, tx, ty) {
+  const 輪 = m.堀輪 || 堀の輪ら(m);
+  for (let i = 0; i < 輪.length; i++) {
+    const R = 輪[i], qx = x - R.cx, qy = y - R.cy, gx = tx - R.cx, gy = ty - R.cy;
+    const q側 = 輪の側(R, qx, qy), g側 = 輪の側(R, gx, gy);
+    if (q側 === 0 && g側 === 0) continue;
+    if (Math.min(qx, gx) > R.外w || Math.max(qx, gx) < -R.外w || Math.min(qy, gy) > R.外h || Math.max(qy, gy) < -R.外h) continue;
+    const 跨ぐ = (ax, ay, bx, by) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 6));
+      for (let k = 1; k <= n; k++) if (輪の水か(R, ax + (bx - ax) * k / n, ay + (by - ay) * k / n)) return true;
+      return false;
+    };
+    if (!跨ぐ(qx, qy, gx, gy)) continue;
+    if (q側 === 2 && g側 === 2) {
+      let 先 = null, 安 = Infinity, 近先 = null, 近 = Infinity;
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        const kx = sx * (R.外w + 8), ky = sy * (R.外h + 8);
+        const d0 = Math.hypot(kx - qx, ky - qy), d = d0 + Math.hypot(gx - kx, gy - ky);
+        if (d0 < 3) continue;                                // いま居る角
+        if (d0 < 近) { 近 = d0; 近先 = { x: R.cx + kx, y: R.cy + ky }; }
+        if (d < 安 && !跨ぐ(qx, qy, kx, ky)) { 安 = d; 先 = { x: R.cx + kx, y: R.cy + ky }; }
+      }
+      return 先 || 近先;
+    }
+    let 良 = null, 費 = Infinity;
+    for (const B of R.橋) {
+      const [内, 外] = 面の内外(R, B.face);
+      const qu = 面のu(B.face, qx, qy), qv = 面のv(B.face, qx, qy), gu = 面のu(B.face, gx, gy), gv = 面のv(B.face, gx, gy);
+      const lo = B.u0 + 7, hi = Math.max(B.u0 + 7, B.u1 - 7), 渡u = clamp(gu, lo, hi);
+      const 外口v = 外 + 6, 内口v = 内 + R.内口;
+      const 筋 = qv > 0 && qu >= B.u0 + 1 && qu <= B.u1 - 1;           // 橋の幅の内（同じ面の側）
+      const 手前v = q側 === 2 ? 外口v : 内口v, 向こうv = g側 === 2 ? 外口v : 内口v;
+      const c = (q側 === 1 ? (筋 ? 0 : 1e6) : Math.hypot(qu - 渡u, qv - 手前v)) + Math.hypot(gu - 渡u, gv - 向こうv);
+      if (c < 費) { 費 = c; 良 = { B, qu, qv, 渡u, 外口v, 内口v, 筋, lo, hi }; }
+    }
+    if (!良) continue;
+    const { B, qu, qv, 渡u, 外口v, 内口v, 筋, lo, hi } = 良, 真っすぐ = clamp(qu, lo, hi);
+    if (q側 === 1) return 面から(R, B.face, 真っすぐ, g側 === 2 ? 外口v : 内口v);
+    if (q側 === 2) return 筋 && qv <= 外口v + 8 ? 面から(R, B.face, 真っすぐ, 内口v) : 面から(R, B.face, 渡u, 外口v);
+    return 筋 && qv >= 内口v - 8 ? 面から(R, B.face, 真っすぐ, 外口v) : 面から(R, B.face, 渡u, 内口v);
+  }
+  return null;
+}
+
+/* 二点を結ぶ線が、橋でない堀（水や空堀の底）を跨ぐか。六歩ごとに見る */
+export function 堀を跨ぐか(m, x0, y0, x1, y1) {
+  const 輪 = m.堀輪 || 堀の輪ら(m);
+  for (let i = 0; i < 輪.length; i++) {
+    const R = 輪[i], ax = x0 - R.cx, ay = y0 - R.cy, bx = x1 - R.cx, by = y1 - R.cy;
+    if (Math.min(ax, bx) > R.外w || Math.max(ax, bx) < -R.外w || Math.min(ay, by) > R.外h || Math.max(ay, by) < -R.外h) continue;
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 6));
+    for (let k = 0; k <= n; k++) if (輪の水か(R, ax + (bx - ax) * k / n, ay + (by - ay) * k / n)) return true;
+  }
+  return false;
+}
+/* 堀の中の所を、岸へ寄せる（隊の行き先に堀の中を押したとき）。隊が堀の外にいれば外の岸、内にいれば
+   内の岸、堀の上なら近いほうの岸。堀の中でなければ null */
+export function 堀の岸へ(m, x, y, 隊x, 隊y) {
+  const 輪 = m.堀輪 || 堀の輪ら(m);
+  for (let i = 0; i < 輪.length; i++) {
+    const R = 輪[i], dx = x - R.cx, dy = y - R.cy;
+    if (!輪の水か(R, dx, dy)) continue;
+    const 外まで = Math.min(R.外w - Math.abs(dx), R.外h - Math.abs(dy));        // 外の際までの深さ
+    const 内まで = Math.max(Math.abs(dx) - R.内w, Math.abs(dy) - R.内h);        // 内の際からの隔たり
+    const 隊側 = 輪の側(R, 隊x - R.cx, 隊y - R.cy);
+    const 外へ = 隊側 === 2 || (隊側 === 1 && 外まで <= 内まで);
+    const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1, 余 = 8;
+    if (外へ) {
+      /* 近いほうの外の際を越える */
+      return R.外w - Math.abs(dx) <= R.外h - Math.abs(dy) ? { x: R.cx + sx * (R.外w + 余), y } : { x, y: R.cy + sy * (R.外h + 余) };
+    }
+    /* 内の岸へ。角では両方を内へ入れる */
+    return { x: R.cx + sx * Math.min(Math.abs(dx), R.内w - 余), y: R.cy + sy * Math.min(Math.abs(dy), R.内h - 余) };
+  }
+  return null;
+}
+
 /* 二点のあいだに塀や閉じた門が無いか。五歩ごとに見る。 */
 export function 見通せる(x0, y0, x1, y1) {
   const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 5));
@@ -912,6 +1146,12 @@ export const SIEGE_KIT = {
 /* 塀ぎわの重み。塀に接する升目に二、その隣に一、三升目に〇.三を足す。堀と塀のあいだの帯（五十歩
    ほど）は二升余りなので、帯を回るより、堀の外を回って橋を渡るほうが軽くなる */
 export const 塀ぎわの重み = [0, 2, 1, 0.3];
+/* 堀（水堀・空堀）の升目の重み。組は堀を踏めない（engine.js 堀を踏めるか）ので、隊の道が堀を突っ切ると、
+   旗印だけが堀を越えて、組は遠くの橋へ回ることになる。もとの重み（一を足の速さで割る。水堀で三.六、
+   空堀で二.四）では、橋まで百三十歩（空堀なら七十歩）より遠回りになると、道は堀を突っ切った。
+   八十なら、堀の幅（五十歩ほど）を渡るのが四千歩ぶんで、城をひと回りするより重い。値は仮。
+   塞ぎ切らないのは、枡形の前の帯（八歩）のように、升目では堀としか見えない細い所を通すため */
+export const 堀の道の重み = 80;
 export function buildNav(m) {
   /* 格子は二十二歩四方。ところが城壁は十歩しかない。
      升目の真ん中だけを見ていたので、壁は升目と升目のあいだをすり抜け、
@@ -941,12 +1181,13 @@ export function buildNav(m) {
      途中の門の枡形に挟まり、塀ぎわを一分余り這っていた。足の遅い地は遅さに見合うだけ重く
      （一を足の速さで割る）、塀ぎわの升目は窮屈なので重くする（上の 塀ぎわの重み）。道は堀の外を
      回り、目当ての門の橋を渡って入るようになる */
-  const 重 = new Float32Array(w * h);
+  const 重 = new Float32Array(w * h), 堀升 = new Uint8Array(w * h);
   for (let j = 0; j < h; j++) {
     for (let i = 0; i < w; i++) {
       const t = terrainAt(X0 + i * CS + CS / 2, Y0 + j * CS + CS / 2);
       if (BLOCKED[t]) continue;
       ok[j * w + i] = 1;
+      if (t === "moat" || t === "karabori") 堀升[j * w + i] = 1;
       const 足 = (TERRAIN[t] || {}).speed;
       重[j * w + i] = 1 / clamp(足 == null ? 1 : 足, 0.25, 1);
     }
@@ -1015,6 +1256,8 @@ export function buildNav(m) {
       if (j > 0 && ok[k - w] && 地の重[k - w] > 重[k]) 重[k] = 地の重[k - w];
     }
   }
+  /* 堀の升目そのものは、渡らぬものとして重くする（際の升目は、上で揃えたもとの重みのまま） */
+  for (let k = 0; k < w * h; k++) if (堀升[k] && 重[k] < 堀の道の重み) 重[k] = 堀の道の重み;
   for (let k = 0; k < w * h; k++) if (際[k]) 重[k] += 塀ぎわの重み[際[k]];
   m.nav = { CS, w, h, ok, eR, eD, 重, 際, x0: X0, y0: Y0 };
   return m.nav;
@@ -1492,11 +1735,13 @@ export function 道の頭を詰める(path, cx, cy) {
 }
 
 /* 城の中を手ずから動かす道（遊ぶ側が地図を押して「移動」を命じたとき）。行き先とのあいだに塀や
-   閉じた門があれば、塀を回り込む道を返す。見通せれば null（これまでどおりまっすぐ向かう。森へ入れ、
-   堀を渡れという下知もありうる）。もとは城の中でもまっすぐ向かったので、塀の向こうを押すと隊は
-   塀に当たって止まった（地図で裏の門を押すと、三十六回のうち十八回は塀の前で立ち尽くした） */
+   閉じた門があれば、塀を回り込む道を返す。見通せれば null（これまでどおりまっすぐ向かう。森へ入れ
+   という下知もありうる）。もとは城の中でもまっすぐ向かったので、塀の向こうを押すと隊は
+   塀に当たって止まった（地図で裏の門を押すと、三十六回のうち十八回は塀の前で立ち尽くした）。
+   見通せても、まっすぐ歩くと堀を跨ぐなら道を引く（橋を渡る。組は堀を踏めないので、まっすぐ
+   向かわせると旗印だけが堀を越える） */
 export function 城の中の道(m, x0, y0, x1, y1) {
-  if (!m || 見通せる(x0, y0, x1, y1)) return null;
+  if (!m || (見通せる(x0, y0, x1, y1) && !堀を跨ぐか(m, x0, y0, x1, y1))) return null;
   const p = navPath(m, x0, y0, x1, y1);
   return p && p.length ? 道の頭を詰める(p, x0, y0) : null;
 }

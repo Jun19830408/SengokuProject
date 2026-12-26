@@ -1,4 +1,4 @@
-import { MAP, axisOf, fromUV, gateOpenU, gatePos, navPath, nearestOpenGate, routeToCastleGate, 門の輪, 出城が保つ, 出城の退き道, 城の中の道 } from "./castleMap.js";
+import { MAP, axisOf, fromUV, gateOpenU, gatePos, navPath, nearestOpenGate, routeToCastleGate, 門の輪, 出城が保つ, 出城の退き道, 城の中の道, 堀の岸へ } from "./castleMap.js";
 import { ARM_STATS, FORESTS, HILLS, MAX_CORPS_MEN, RIVER, VILLAGES, WOODS, fieldScale, hasRiver, nearestOf, riverShift, terrainAt, 高み, 高みの格 } from "./field.js";
 import { clamp } from "../core/util.js";
 import { ARMS } from "../data/roads.js";
@@ -1092,6 +1092,9 @@ export function 門へ向かわせる(b, c, gate, 命じる = issueOrder) {
    あれば、塀を回り込む道を引く（castleMap.js 城の中の道）。見通せればまっすぐ向かう */
 export function 城の中を動かす(b, c, x, y, 命じる = issueOrder, order = "移動") {
   const m = b && b.map;
+  /* 堀の中を押したら、岸へ寄せる（隊のいる側の岸。組は堀を踏めない） */
+  const 岸 = m ? 堀の岸へ(m, x, y, c.x, c.y) : null;
+  if (岸) { x = 岸.x; y = 岸.y; }
   const wp = m ? 城の中の道(m, c.x, c.y, x, y) : null;
   if (wp && wp.length) {
     if (命じる(b, c, { order, tx: wp[0].x, ty: wp[0].y, keepPath: true }) !== false) { c.wp = wp; c.stuck = 0; c.lastD = null; }
