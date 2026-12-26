@@ -247,11 +247,18 @@ const 麓か = (c) => Math.hypot(c.x - 松尾山の頂.x, c.y - 松尾山の頂.
 function 家康を進める(b) {
   const s = b.筋書き;
   s.家康前進 = true; s.前進の刻 = b.t;
+  const 本陣 = b.corps.find((c) => c.筋 && c.筋.家康), 本 = 本陣 ? { x: 本陣.x, y: 本陣.y } : 陣場野;
   for (const c of b.corps) if (/徳川/.test(c.name)) c.控え = false;
   for (const c of b.corps) {
-    if (!c.筋 || !c.筋.家康) continue;
-    筋書きで命じる(b, c, { 進: true, ...陣場野 });          // 桃配山から陣場野へ、二千歩ほど前へ出る
-    c.morale = Math.min(100, c.morale + 4);
+    if (c === 本陣) {
+      筋書きで命じる(b, c, { 進: true, ...陣場野 });        // 桃配山から陣場野へ、二千歩ほど前へ出る
+      c.morale = Math.min(100, c.morale + 4);
+    } else if (/徳川/.test(c.name) && !c.dead && !c.destroyed && !c.routed && !c.withdraw) {
+      /* 旗本の先手と後備は、桃配山での並びのまま本陣に付いて出る（本陣から四百歩の内）。命じないと、手の余った隊として
+         山に残り、本陣だけが前へ出ていた */
+      const 脇 = [c.x - 本.x, c.y - 本.y], 縮 = Math.min(1, 400 / Math.max(1, Math.hypot(...脇)));
+      筋書きで命じる(b, c, { 進: true, x: 陣場野.x + 脇[0] * 縮, y: 陣場野.y + 脇[1] * 縮 });
+    }
   }
   for (const c of b.corps) if (c.筋 && c.筋.旗 === "東" && !c.日和見) c.morale = Math.min(100, c.morale + 3);
   報せる(b, "家康が桃配山を下り、陣場野へ本陣を進めた。全軍の目が本陣を見ている。", "吉");

@@ -4,7 +4,7 @@ import * as 元 from "./fude.js";
 
 const 替ら = [
   /* 空と霞の境を遠くへ（盤の外の山が、近くで霞に溶けないように） */
-  [`smoothstep(2500.,6500.,d)*.75`, `smoothstep(7000.,20000.,d)*.60`],
+  [`smoothstep(2500.,6500.,d)*.75`, `smoothstep(max(7000.,.30*u_haze),max(20000.,.46*u_haze),d)*.60`],
   /* 林の色と光（遠い森は、木を立てずに梢の敷き詰めで見せる） */
   [`float 陰(vec4 k,float 凹){`, `/* 梢の敷き詰め。樹冠一つずつの丸み（xy）・高さ（z）・木ごとの違い（w） */
 vec4 梢(vec2 p,float w){vec2 q=p/w,c=floor(q);float t=-1.;vec3 r=vec3(0.,0.,.5);for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 g=c+vec2(float(i),float(j));vec3 h=fract(sin(vec3(dot(g,vec2(127.1,311.7)),dot(g,vec2(269.5,183.3)),dot(g,vec2(419.2,371.9))))*43758.5453);vec2 d=q-(g+.5+(h.xy-.5)*.7);float R=.55+h.z*.35,k=(1.-dot(d,d)/(R*R))*(.75+.45*h.x);if(k>t){t=k;r=vec3(d/R,h.z);}}return vec4(r.xy,max(t,0.),r.z);}
@@ -13,9 +13,9 @@ vec3 林の色(vec2 p,vec3 n,float s,float 凹,float 丸){vec4 u=梢(p,9.5);vec4
 float 陰(vec4 k,float 凹){`],
   /* 木の陰を明るめに */
   [`天(n,ao*ao*.85+.02);o=vec4(調(霞(c*L*.92,p)),al);`, `天(n,ao*mix(.45,1.,ao)*1.15+.07);o=vec4(調(霞(c*L*.92,p)),al);`],
-  /* 霞は九キロから先で濃くし、地の端を空に溶かす */
-  [`float k=1.-exp(-pow(d/u_haze,1.25));`, `float k=1.-exp(-pow(d/u_haze,1.25));k=mix(k,1.05,smoothstep(9000.,24000.,d));`],
-  [`return vec4(h,k*.95);`, `h=mix(h,vec3(.50,.70,.90),smoothstep(6000.,23000.,d));return vec4(h,min(1.,k*.95));`],
+  /* 霞は九キロから先で濃くし、地の端を空に溶かす。目が高く引いたとき（u_haze を延ばす）は、霞の始まりも盤の向こうの縁まで遠ざける（引いた盤が霞に埋もれないように） */
+  [`float k=1.-exp(-pow(d/u_haze,1.25));`, `float k=1.-exp(-pow(d/u_haze,1.25));k=mix(k,1.05,smoothstep(max(9000.,.345*u_haze),max(24000.,.50*u_haze),d));`],
+  [`return vec4(h,k*.95);`, `h=mix(h,vec3(.50,.70,.90),smoothstep(max(6000.,.28*u_haze),max(23000.,.49*u_haze),d));return vec4(h,min(1.,k*.95));`],
   [`mix(vec3(1.),g3,.30+.55*textureLod(u_noise,p/1900.,0.).g)`, `mix(vec3(1.),g3,.10+.30*textureLod(u_noise,p/1900.,0.).g)`],
   /* 日の光を白めに */
   [`SUNC=vec3(4.05,3.35,2.30)`, `SUNC=vec3(3.70,3.28,2.58)`],

@@ -389,7 +389,7 @@ export function 地のGLで描く(C, W, H, F, dpr, 画, 版) {
 const 実の霞 = "float t = 1.0 - (0.26 * exp(-v_d / 3500.0) + 0.74 * exp(-max(0.0, v_d - 8.0) / u_hz));";
 const 替 = (s, ...対) => { for (const [a, b] of 対) { if (!s.includes(a)) throw new Error("書き付けに無い筋：" + a); s = s.replace(a, b); } return s; };
 const 霞の筋 = "float t = 1.0 - exp(-max(0.0, v_d - 8.0) / u_hz);";
-const 網の区 = 24, 木の区 = 420;                           // 網の区（升）・木の区（歩）。画面に入らない区は描かない
+const 網の区を = (s) => Math.max(6, Math.min(24, Math.round(150 / s))), 木の区 = 420;      // 網の区（升。およそ百五十m 四方まで）・木の区（歩）。画面に入らない区は描かない
 const 斜めの写り = 4;                                     // 地を斜めから見たときの写りを整える強さ。二枚重ねて読むので、ほかの盤（八）より弱くして軽くする
 const 足の間 = 1, 足の半 = 50, 足の張り直し = 8, 木の濃い所 = 330, 木の残し = 0.3;
 function 実を据える(st) {
@@ -417,6 +417,7 @@ function 実の網(gl, x0, z0, nx, nz, s, 丈, 水 = null, 抜く = null) {
     地v[k] = x; 地v[k + 1] = h; 地v[k + 2] = z; 地v[k + 3] = ax / L; 地v[k + 4] = 2 * s / L; 地v[k + 5] = az / L; 地v[k + 6] = h;
     if (水v) { const w = 水(x / 尺, -z / 尺); if (w != null) 有 = true; 水v[k] = x; 水v[k + 1] = w == null ? h - 1 : w * 尺; 水v[k + 2] = z; 水v[k + 4] = 1; 水v[k + 6] = h; }
   }
+  const 網の区 = 網の区を(s);
   /* 番の並びは区（縦横 網の区 升）ごとにまとめ、区を囲む球を控える。描くときに、画面に入らない区を飛ばす */
   const idx = new Uint16Array((nx - 1) * (nz - 1) * 6), 区 = []; let q = 0;
   for (let J = 0; J < nz - 1; J += 網の区) for (let I = 0; I < nx - 1; I += 網の区) {
@@ -481,12 +482,16 @@ function 実の地を描く(st, 手, C, W, H, F, dpr, 画, 版) {
     if (!m.区) { gl.drawElements(gl.TRIANGLES, m.数, gl.UNSIGNED_SHORT, 0); return; }
     let 始 = 0, 数 = 0; const 出す = () => { if (数) gl.drawElements(gl.TRIANGLES, 数, gl.UNSIGNED_SHORT, 始 * 2); 数 = 0; };
     for (const k of m.区) if ((!選 || 選(k)) && 入る(k[0], k[1], k[2], k[3])) { if (数 && 始 + 数 === k[4]) 数 += k[5]; else { 出す(); 始 = k[4]; 数 = k[5]; } } 出す(); };
-  /* 手前（足もと・近い網）から遠くへ描く。先に描いた所の奥は、色を引かずに済む。細かい画（u_tex2）は、それの掛かる区だけで読む */
-  const 近の穴 = [網.近, 近の半 - 近の間], 足の穴 = [網.足, 足の半 - 足の間], Q = 実.地, Z = 実.遠地; 共(Q); gl.uniform1i(Q.u.u_tex, 0); gl.uniform1i(Q.u.u_tex2, 1);
-  const 窓 = 実.細の窓; gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, 窓 ? 実.細膚 : st.膚); gl.uniform4f(Q.u.u_r2, 窓 ? 窓.x0 / 手.FW : 0, 窓 ? 窓.y0 / 手.FH : 0, 窓 ? 窓.w / 手.FW : 1, 窓 ? 窓.h / 手.FH : 1); gl.uniform1f(Q.u.u_two, 窓 ? 1 : 0);
-  const 細に掛かる = (k) => !!窓 && k[0] + k[3] > 窓.x0 * 尺 && k[0] - k[3] < (窓.x0 + 窓.w) * 尺 && -k[2] + k[3] > 窓.y0 * 尺 && -k[2] - k[3] < (窓.y0 + 窓.h) * 尺;
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, st.膚); 網を描く(Q, 網.足, 網.足.地, null); 網を描く(Q, 網.近, 網.近.地, 足の穴); 網を描く(Q, 網.遠, 網.遠.地, 近の穴, 細に掛かる);
-  共(Z); gl.uniform1i(Z.u.u_tex, 0); 網を描く(Z, 網.遠, 網.遠.地, 近の穴, (k) => !細に掛かる(k));
+  /* 手前（足もと・近い網）から遠くへ描く。先に描いた所の奥は、色を引かずに済む。細かい画（窓）がすっかり覆う区は細かい画だけ、
+     窓の縁に掛かる区は二枚を重ね（縁の一割でぼかす。地2 の 0.1）、ほかは盤の画だけで塗る */
+  const 近の穴 = [網.近, 近の半 - 近の間], 足の穴 = [網.足, 足の半 - 足の間], 三つ = [[網.足, null], [網.近, 足の穴], [網.遠, 近の穴]], Z = 実.遠地, 窓 = 実.細の窓;
+  const 窓に = (k, 縮) => { const a = 窓.x0 * 尺, b = 窓.y0 * 尺, w = 窓.w * 尺, h = 窓.h * 尺, mx = w * 0.1 + k[3], my = h * 0.1 + k[3], x = k[0], y = -k[2]; return 縮 ? x > a + mx && x < a + w - mx && y > b + my && y < b + h - my : x + k[3] > a && x - k[3] < a + w && y + k[3] > b && y - k[3] < b + h; };
+  const 内 = (k) => 窓に(k, true), 縁 = (k) => 窓に(k, false) && !窓に(k, true), 外 = (k) => !窓 || !窓に(k, false);
+  共(Z); gl.uniform1i(Z.u.u_tex, 0); gl.activeTexture(gl.TEXTURE0);
+  if (窓) { gl.bindTexture(gl.TEXTURE_2D, 実.細膚); gl.uniform2f(Z.u.u_fd, 窓.w * 尺, 窓.h * 尺); gl.uniform2f(Z.u.u_off, -窓.x0 * 尺, -窓.y0 * 尺); for (const [m, 穴] of 三つ) 網を描く(Z, m, m.地, 穴, 内);
+    const Q = 実.地; 共(Q); gl.uniform1i(Q.u.u_tex, 0); gl.uniform1i(Q.u.u_tex2, 1); gl.uniform4f(Q.u.u_r2, 窓.x0 / 手.FW, 窓.y0 / 手.FH, 窓.w / 手.FW, 窓.h / 手.FH); gl.uniform1f(Q.u.u_two, 1); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, 実.細膚); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, st.膚); for (const [m, 穴] of 三つ) 網を描く(Q, m, m.地, 穴, 縁);
+    gl.useProgram(Z.p); gl.uniform2f(Z.u.u_fd, Wm, Hm); gl.uniform2f(Z.u.u_off, 0, 0); }
+  gl.bindTexture(gl.TEXTURE_2D, st.膚); for (const [m, 穴] of 三つ) 網を描く(Z, m, m.地, 穴, 外);
   gl.bindTexture(gl.TEXTURE_2D, 実.外膚); gl.uniform2f(Z.u.u_fd, ...実.外.fd); gl.uniform2f(Z.u.u_off, ...実.外.off); 網を描く(Z, 網.外, 網.外.地, null);
   if (実.橋網) { 共(実.橋); 網を描く(実.橋, 実.橋網, 実.橋網.地, null); }
   if (実.木束) { const T = 実.木; gl.useProgram(T.p); gl.uniform3f(T.u.u_cam, C.x, C.h, C.z); gl.uniform4f(T.u.u_dir, C.fx, C.fz, C.rx, C.rz); gl.uniform2f(T.u.u_pc, C.cs, C.sn); gl.uniform2f(T.u.u_k, 2 * F / W, 2 * F / H); gl.uniform2f(T.u.u_nf, 0.3, 14000); gl.uniform3f(T.u.u_haze, ...霞); gl.uniform1f(T.u.u_hz, 霞尺); gl.uniform1f(T.u.u_near, 木の近); gl.bindTexture(gl.TEXTURE_2D, 実.木の絵); gl.uniform1i(T.u.u_tex, 0);

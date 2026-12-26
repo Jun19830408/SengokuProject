@@ -328,9 +328,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
     跡Ref.current = a;
     if (ctx.b) { ctx.b.跡 = []; ctx.b.跡焼済 = 0; }
   };
-  /* 筋書きの一戦の、はじめに画に収める四角（盤の歩） */
+  /* 筋書きの一戦の、はじめに画に収める四角（盤の歩）。まだ戦わない隊（南宮山の毛利勢など）は数えない */
   const 初めの四角 = () => {
-    const 主 = ctx.b.筋書き ? ctx.b.corps.filter((c) => !c.日和見 && !c.控え && !c.縛り) : [];
+    const 主 = ctx.b.筋書き ? ctx.b.corps.filter((c) => !c.日和見 && !c.控え && !c.縛り && !c.不戦) : [];
     if (!主.length) return null;
     const 余 = 700, xs = 主.map((c) => c.x), ys = 主.map((c) => c.y);
     return [Math.min(...xs) - 余, Math.min(...ys) - 余, Math.max(...xs) + 余, Math.max(...ys) + 余];
@@ -639,7 +639,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
         const 地 = 背中Ref.current, 降り2 = 降りRef.current, u = 降り2 ? 降り2.u : 1;
         if (遠 && 遠.段 === "支度") {
           遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入);
-          if (!触ったRef.current && !降りRef.current && 初めの四角()) { 触ったRef.current = "初め"; const 四角 = 初めの四角(); Object.assign(camRef.current, 遠.収める(...四角, W, H, 向きRef.current, !斜め.入)); 遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入); }
+          if (!触ったRef.current && !降りRef.current && 初めの四角()) { 触ったRef.current = "初め"; const 四角 = 初めの四角(); Object.assign(camRef.current, 遠.収める(...四角, W, H, 向きRef.current, !斜め.入, 0.96, 欄の下Ref.current.丈)); 遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入); }
           遠.進める(b, 45);
         }
         const 盤を描く = () => {
@@ -1006,7 +1006,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const fitAll = () => {
     const w = wrapRef.current;
     const cam = camRef.current;
-    if (遠を使う()) { Object.assign(cam, 遠Ref.current.収める(0, 0, FIELD.w, FIELD.h, w.clientWidth, w.clientHeight, 向きRef.current, !斜め.入, 0.98)); force((n) => (n + 1) % 1000); return; }
+    if (遠を使う()) { Object.assign(cam, 遠Ref.current.収める(0, 0, FIELD.w, FIELD.h, w.clientWidth, w.clientHeight, 向きRef.current, !斜め.入, 0.98, 欄の下Ref.current.丈)); force((n) => (n + 1) % 1000); return; }
     cam.x = FIELD.w / 2; cam.y = FIELD.h / 2;
     const 寸 = 視の寸();
     if (w) cam.s = clamp(Math.min(w.clientWidth / 寸.w, w.clientHeight / (寸.h * 縦の縮み())) * 0.98, 縮みの限り(), 寄りの限り());

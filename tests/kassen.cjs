@@ -355,7 +355,8 @@ console.log('\n── 八　途中から続ける');
   console.log('\n── 十　損害の物差し');
   const r = 合戦を仕立てる('sekigahara', '西');
   const b = r.b;
-  確('損の手加減は両軍に等しく掛かる', b.損の手加減 === 0.11, String(b.損の手加減));
+  /* 実際の土地の盤では、いくつもの隊が一度に槍を合わせる。もとの 0.11 では早く決しすぎるので、資料の側で緩めてある */
+  確('損の手加減は両軍に等しく掛かる', b.損の手加減 === 0.085, String(b.損の手加減));
   確('初めの兵から黄と不戦を除いてある',
     b.initial.P < b.corps.filter((c) => c.side === 'P').reduce((a, c) => a + corpsMen(c), 0),
     `初め ${b.initial.P} ／ 盤の西 ${Math.round(b.corps.filter((c) => c.side === 'P').reduce((a, c) => a + corpsMen(c), 0))}`);
