@@ -711,10 +711,11 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     if (ha) { set軍sel(ha); setSel(null); setTownSel(null); return; }
     setSel(null); setTownSel(null); set軍sel(null);
   };
-  /* 風雲モード（大名になる前）の地図の押し。地図は見るだけだが、自家の城だけは、押せばその城の様子を開く（遊ぶ人の申し出：
-     「風雲モードですが、少なくとも自家の情報(城を押して情報が見れる)はわかるようにしたいです」）。開くのは城の帳の上の段
-     （城主・石高・兵数・兵糧・城防・所属武将など）だけで、下知の欄は出さない（ui/CastleSheet.jsx 見るだけ）。
-     よその家の城・町・軍は、これまでどおり押しても開かない。当たりは上の onUp と同じ（指の幅ぶん。引きずったあとは開かない） */
+  /* 風雲モード（大名になる前）の地図の押し。地図は見るだけだが、城を押せば、その城の様子を開く（遊ぶ人の申し出：
+     「風雲モードですが、少なくとも自家の情報(城を押して情報が見れる)はわかるようにしたいです」。初めは自家の城だけにしていたが、
+     よその家の城も読むだけで開けるようにした）。開くのは城の帳の上の段（城主・石高・兵数・兵糧・城防・所属武将など）だけで、
+     下知の欄は出さない（ui/CastleSheet.jsx 見るだけ）。よその家の城の内情は、キャンペーンと同じ決まり（家が偵察しているか）で伏せる。
+     町と軍は、これまでどおり押しても開かない。当たりは上の onUp と同じ（指の幅ぶん。引きずったあとは開かない） */
   const 風雲の押し = (e) => {
     const d = drag.current; drag.current = null;
     if (!d || d.moved > 6 || e.target !== cvRef.current) return;
@@ -723,7 +724,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     const wx = (p.clientX - r.left - r.width / 2) / view.s + view.x;
     const wy = (p.clientY - r.top - r.height / 2) / view.s + view.y;
     let hit = null, best = 26 / view.s;
-    for (const c of g.castles) { if (c.faction !== g.player) continue; const dd = Math.hypot(c.x - wx, c.y - wy); if (dd < best) { best = dd; hit = c.id; } }
+    for (const c of g.castles) { const dd = Math.hypot(c.x - wx, c.y - wy); if (dd < best) { best = dd; hit = c.id; } }
     setSel(hit);
   };
   /* 拡げられる限り（GDD 13.1）。
@@ -2022,6 +2023,9 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       /* 広く組まれる戦は、大合戦の曲にする（場面の曲）。街道の実際の戦場は盤の広さに頭打ちがあるので、頭打ちの前の広さで見る */
       大合戦: 野の広さ(総兵, 隊数).w0 > 大合戦の幅,
       実の戦場: !!場の元,
+      /* 名のある古戦場を通る街道なら、見出し（出陣前の画面・合戦の上の帯）にその名を出す（遊ぶ人への問い「見出しに戦場の名を出すか」への
+         答え：「出す」）。戦の後の文と年代記は、これまでどおり城の名で書く */
+      ...(場の元 && 場の元.所 ? { 古戦場: 場の元.所, 街道の両端: [場の元.始, 場の元.終].map((id) => (nodeById(id) || {}).name || id) } : {}),
       sally: sally ? { castleId: sally.castleId, gens: sally.gens, local: sally.local } : null,
       pName: g.factions[playerIsAtk ? army.faction : defFaction].name,
       eName: g.factions[playerIsAtk ? defFaction : army.faction].name,
@@ -3472,13 +3476,13 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   /* 風雲モードの政務の画面も、キャンペーンと同じ全国地図を真ん中に出す（遊ぶ人の申し出：「政務フェーズですが、
      キャンペーンモードと同じで全国地図をメインにしてください。家の図は小さくでも構いません」）。屋敷の欄
      （家の絵・身分・月の行い・月を送る・記）は、横長の画面では地図の右に、縦長の画面では地図の下に置く。
-     主人公は大名ではないので、地図は見るだけ（拡げ縮め・居所・全体図・全土図は使える）。城や軍を押しても帳は開かないが、
-     自家の城だけは、押せば城の様子を見るだけの帳が開く（上の 風雲の押し）。帳は地図と屋敷の欄の上に重ねる
+     主人公は大名ではないので、地図は見るだけ（拡げ縮め・居所・全体図・全土図は使える）。軍や町を押しても帳は開かないが、
+     城は、押せば城の様子を見るだけの帳が開く（上の 風雲の押し）。帳は地図と屋敷の欄の上に重ねる
      （縦長の画面では下から、横長の画面では右の端に。キャンペーンの城の帳と同じ置き方） */
   /* 大名になれば（hitori/daimyo.js）、屋敷でなくキャンペーンと同じ画面で家を差配する */
   if (g.風雲 && !風雲の大名か(g)) return (
     <div className="sp" style={{ height: "100dvh" }}>
-      <風雲の帯 g={g} onTitle={onTitle} on記録={() => setModal("save")} 記録の文={savedMsg} />
+      <風雲の帯 g={g} onTitle={onTitle} on記録={() => setModal("save")} 記録の文={savedMsg} 帯ref={帯Ref} />
       <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: land ? "row" : "column", position: "relative" }}>
         <div className="mapwrap" ref={wrapRef}
           onMouseDown={onDown} onMouseMove={onMove} onMouseUp={風雲の押し} onMouseLeave={() => (drag.current = null)}
@@ -3516,8 +3520,8 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
           on出陣={() => setModal("sortie")} on攻め寄せる={(id) => { set在陣(id); setModal("marchon"); }} on陣を解く={陣を解く}
           on下剋上={(id) => setG((p) => { const s = structuredClone(p); const r = 下剋上を起こす(s, id); return r.ok ? s : { ...p, 風雲: { ...p.風雲, 下準備の文: r.訳 } }; })}
           on独立={() => setG((p) => { const s = structuredClone(p); const r = 独立する(s); return r.ok ? s : { ...p, 風雲: { ...p.風雲, 下準備の文: r.訳 } }; })} />
-        {/* 自家の城の様子（見るだけ。上の 風雲の押し）。城が人手に渡れば閉じる */}
-        {selCastle && selCastle.faction === g.player && !battle && (
+        {/* 城の様子（見るだけ。上の 風雲の押し）。自家の城が人手に渡れば、よその家の城としての見え方（内情を伏せる）に替わる */}
+        {selCastle && !battle && (
           <CastleSheet g={g} castle={selCastle} land={land} tab={tab} setTab={setTab} onClose={() => setSel(null)} 見るだけ />
         )}
       </div>

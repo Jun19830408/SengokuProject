@@ -325,6 +325,23 @@ function 塀の手前に据える(c) {
   }
 }
 
+/* 布陣で、隊を渡れない水（淵。海・湖・大河・深い川）の上に置かない（遊ぶ人への問い「布陣のとき、渡れない水の上に隊を置ける」への
+   答え：「置けないようにする」）。
+
+   (x, y) に隊を並べてみて、まん中も組も水に掛からなければ、そこに置いて null を返す。まん中が水なら置かず、"水" を返す。まん中は陸でも
+   端の組が水に掛かるなら、組がみな陸に載るいちばん近い所（まわり四百歩まで）へ寄せて "寄せた" を返す。寄せる所も無ければ、もとの所に
+   戻して "狭い" を返す。可 … 寄せてよい所か（自陣の帯の内か、など） */
+export function 陸に置く(c, x, y, 可 = () => true) {
+  const 水か = (px, py) => terrainAt(px, py) === "deep", 組 = c.squads.filter((q) => q.men > 0), 元 = { x: c.x, y: c.y, tx: c.tx, ty: c.ty };
+  const 据える = (px, py) => { c.x = px; c.y = py; c.tx = px; c.ty = py; placeSquads(c, true); return !組.some((q) => 水か(q.x, q.y)); };
+  if (水か(x, y)) return "水";
+  if (据える(x, y)) return null;
+  const 席 = 組.map((q) => [q.slotX, q.slotY]), 載る = (px, py) => !水か(px, py) && 席.every(([a, b]) => !水か(px + a, py + b));
+  for (let r = 20; r <= 400; r += 20) { const n = Math.max(8, Math.round(r / 10));
+    for (let k = 0; k < n; k++) { const t = k / n * Math.PI * 2, px = Math.round(x + Math.cos(t) * r), py = Math.round(y + Math.sin(t) * r); if (可(px, py) && 載る(px, py) && 据える(px, py)) return "寄せた"; } }
+  Object.assign(c, 元); placeSquads(c, true); return "狭い";
+}
+
 /* 座席を陣の向きへ回す。割り当てはそのままに、向きだけを掛け直す。 */
 function 座席を向ける(c, snap) {
   for (const q of c.squads) {

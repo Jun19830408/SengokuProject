@@ -23,6 +23,10 @@ const 確 = (名, 可, 添 = '') => {
   if (!可) 咎.push(名);
 };
 
+/* 賽を固定する。もとへ戻すには Math.random = もとの賽 */
+const もとの賽 = Math.random;
+const 種を据える = (n) => { let 種 = n; Math.random = () => { 種 |= 0; 種 = (種 + 0x6D2B79F5) | 0; let t = Math.imul(種 ^ (種 >>> 15), 1 | 種); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+
 /* 大身の家を二つこしらえる。城を配って石高と兵を持たせる。 */
 function 大身の盤() {
   const s = initState('oda');
@@ -221,6 +225,9 @@ console.log('\n── 四　六十四隊の盤');
 
 console.log('\n── 四の三　持ち場（高みと押さえ）');
 {
+  /* 盤の作りと戦の賽を固定する（遊ぶ人の了解「はい」）。固定しないと、賽の目しだいで通ったり落ちたりした。
+     種は、ほかと比べずに初めの一を選んだ */
+  種を据える(1);
   const { s, 甲, 乙 } = 大身の盤();
   s.player = 甲;
   天下分け目を起こす(s, 甲, 乙, { 野: 'toride' });
@@ -247,7 +254,18 @@ console.log('\n── 四の三　持ち場（高みと押さえ）');
   }
 
   const 初 = new Map(b.corps.map((c) => [c.id, { x: c.x, y: c.y }]));
-  for (let i = 0; i < 2400; i++) stepBattle(b, 0.25);
+  /* 自分から離れた歩：槍を合わせていない間に、持ち場から遠ざかった分（戻れば減る） */
+  const 自離 = new Map(b.corps.filter((c) => c.役 === '高み').map((c) => [c.id, { 隔: 0, 歩: 0, 槍: false }]));
+  for (let i = 0; i < 2400; i++) {
+    stepBattle(b, 0.25);
+    for (const c of b.corps) {
+      const k = 自離.get(c.id);
+      if (!k) continue;
+      const p = 初.get(c.id), 隔 = Math.hypot(c.x - p.x, c.y - p.y), 槍 = c.squads.some((q) => q.men > 0 && q.engaged);
+      if (!槍 && !k.槍) k.歩 = Math.max(0, k.歩 + 隔 - k.隔);
+      k.隔 = 隔; k.槍 = 槍;
+    }
+  }
   const 離 = (役) => {
     const ls = b.corps.filter((c) => c.役 === 役 && !c.dead && !c.destroyed && !c.routed);
     if (!ls.length) return 0;
@@ -265,16 +283,16 @@ console.log('\n── 四の三　持ち場（高みと押さえ）');
      いまは二分のあいだ縄の内に敵が来なければ縄を解き、常の隊として戦う。
 
      ゆえに「持ち場を離れない」は、縄を抱えているあいだの話になる。
-     縄を抱えたままの隊は八百歩の内に留まり、見限った隊は戦へ向かう。 */
+     縄を抱えたままの隊は八百歩の内に留まり、見限った隊は戦へ向かう。
+
+     測るのは、隊が自分から離れた分である。持ち場で槍を合わせた隊は、敵に押されて下がる（種一では一隊が
+     五千歩ほど押し下げられた）。それは持ち場を捨てたのではないので、押された分は控えとして書き出すだけにする */
   const 縄持ち = b.corps.filter((c) => c.役 === '高み' && c.持ち場
     && !c.dead && !c.destroyed && !c.routed);
-  const 縄離 = 縄持ち.length
-    ? Math.round(縄持ち.reduce((a, c) => {
-        const p = 初.get(c.id); return a + Math.hypot(c.x - p.x, c.y - p.y);
-      }, 0) / 縄持ち.length)
-    : 0;
-  確('縄を抱えている高みの隊は、持ち場を離れない（八百歩の内）', 縄離 < 800,
-    `${縄離}歩（${縄持ち.length}隊）`);
+  const 均 = (f) => (縄持ち.length ? Math.round(縄持ち.reduce((a, c) => a + f(c), 0) / 縄持ち.length) : 0);
+  const 縄離 = 均((c) => 自離.get(c.id).歩), 隔ら = 縄持ち.map((c) => Math.round(自離.get(c.id).隔)).sort((a, z) => z - a);
+  確('縄を抱えている高みの隊は、自分からは持ち場を離れない（八百歩の内）', 縄離 < 800,
+    `${縄離}歩（${縄持ち.length}隊。敵に押された分も入れた隔たりは平均${均((c) => 自離.get(c.id).隔)}歩、遠い順に ${隔ら.slice(0, 3).join('・')}歩）`);
   確('敵の来ない高みは、いつまでも抱えない',
     縄持ち.length < b.corps.filter((c) => c.役 === '高み' && !c.dead && !c.destroyed).length
     || 高離 < 800,
@@ -301,6 +319,7 @@ console.log('\n── 四の三　持ち場（高みと押さえ）');
     確('縄を解けば持ち場を離れて戦う', 高.dead || 高.destroyed || 動 > 100 || 噛んだ,
       `${動}歩${噛んだ ? '・槍を合わせた' : ''}`);
   } else console.log('  （縄を抱えた高みの隊が残っていないので、縄を解く確かめは見送った）');
+  Math.random = もとの賽;
 }
 
 console.log('\n── 四の二　兵の出納');

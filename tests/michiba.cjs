@@ -20,9 +20,13 @@
          もとは、列の後ろが海に掛かる盤（土佐の海沿い）で受け手の帯が決まらず、隊が海の上に置かれた。離れ小島に本陣が
          置かれたり（肥後の海沿い）、入り海の向こう岸に置かれたり（丹後）もした。森の多い盤では、置けぬ地から寄せた隊が
          ほかの隊と同じ所に重なった
+     十一、平野の盤にも、起伏・村・林・畑・小道がある（battle/jitsu/hirano.js）。遊ぶ人の申し出は「何の凹凸もない戦場に
+         なってしまっています。オブジェクトも何もありません。合戦モード同様、地形の修正をしてください」であった。盤の広さが
+         違っても同じ村が同じ所に立ち、家は水・街道の上に掛からない
+     十二、布陣のとき、渡れない水の上に隊を置けない（battle/corps.js 陸に置く）。水際では陸へ寄せる
 
    見本の元は tests/ba/（近江の湖岸 観音寺〜坂本、相模の海沿い 小田原〜玉縄、土佐の海沿い 香宗我部〜安芸、肥後の海沿い
-   八代〜出水、丹後の入り海 建部山〜宮津）。tools/chizu2/michi.cjs が作ったもの */
+   八代〜出水、丹後の入り海 建部山〜宮津、尾張の平野 勝幡〜長島）。tools/chizu2/michi.cjs が作ったもの */
 const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
@@ -36,7 +40,7 @@ fs.writeFileSync(entry,
 + 'export { ROADS as 街道の表 } from "../src/data/roads.js";\n'
 + 'export { 説明書 } from "../src/data/manual.js";\n'
 + 'export { 足もとを作る } from "../src/battle/jitsu/ashimoto.js";\n'
-+ 'export { makeCorps, placeSquads } from "../src/battle/corps.js";\n'
++ 'export { makeCorps, placeSquads, 陸に置く } from "../src/battle/corps.js";\n'
 + 'export { battleAI } from "../src/battle/ai.js";\n'
 + 'export { createBattle, stepBattle } from "../src/battle/engine.js";\n'
 + 'export { setBattleMap } from "../src/battle/castleMap.js";\n');
@@ -286,6 +290,62 @@ console.log('■ 十、海や湖に沿う盤の陣立て');
     const 並 = 並べ手(null, null, 'S'), ls = [0, 1, 2].map((i) => A.makeCorps('P', 将(i, 300), 300, 700, 72, 72, 500, 500, -Math.PI / 2, '#888'));
     確('賽の野では、重なった隊をそのままにする（これまでどおり）', 並.重なりを解く(ls) === 0 && ls.every((c) => c.x === 500 && c.y === 500));
   }
+}
+
+console.log('■ 十一、平野の起伏と物');
+{
+  const 平野 = 元を読む('shobata--nagashima'), 悪 = [], 盤ら = [];
+  for (const [兵, 隊] of [[3000, 4], [5188, 6], [12000, 10]]) {
+    const t = Date.now(), { 場 } = 組む(平野, 兵, 隊), ms = Date.now() - t, 実 = 場.実, W = A.FIELD.w, H = A.FIELD.h, { 窓 } = A.場の窓(平野, 兵, 隊), km2 = W * H * 1.137 * 1.137 / 1e6;
+    let 低 = 1e9, 高 = -1e9, 計 = {}, 点 = 0;
+    for (let y = 15; y < H; y += 30) for (let x = 15; x < W; x += 30) { const h = 場.丈(x, y); 低 = Math.min(低, h); 高 = Math.max(高, h); const k = A.terrainAt(x, y); 計[k] = (計[k] || 0) + 1; 点++; }
+    const 割 = (...名) => 名.reduce((a, n) => a + (計[n] || 0), 0) / 点, 家 = 実.家.length;
+    /* 街道の帯（足の速い所）は三十歩だが、絵の道は七歩。家は、絵の道と家の壁が離れていればよい */
+    const 道まで = (h) => { let d = 1e9; for (const r of 実.道) for (let n = 0; n + 1 < r.節.length; n++) { const [ax, ay] = r.節[n], [bx, by] = r.節[n + 1], dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((h.x - ax) * dx + (h.y - ay) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(h.x - ax - dx * t, h.y - ay - dy * t) - r.幅 / 2); } return d; };
+    const 掛かる = 実.家.filter((h) => ['deep', 'river', 'ogawa', 'ford'].includes(A.terrainAt(h.x, h.y)) || 道まで(h) < Math.max(h.hw, h.hh)).length;
+    const 添 = `${兵}人：起伏${(高 - 低).toFixed(1)}m・家${家}・林${(割('forest', 'wood') * 100).toFixed(1)}%・田${(割('ta') * 100).toFixed(0)}%・小道${(実.野道 || []).length}・${ms}ms`;
+    console.log('    ' + 添);
+    /* 三千人の盤は五km² ほどで、村の少ない窓もある。広さに合わせて見る（値は仮） */
+    if (!(高 - 低 >= 12 && 高 - 低 <= 60 && 家 >= 5 * km2 && 割('forest', 'wood') >= 0.03 && 割('ta') >= 0.1 && (実.野道 || []).length >= 3 && ms < 15000)) 悪.push(添);
+    if (掛かる) 悪.push(`${兵}人：水や街道の上の家 ${掛かる}`);
+    盤ら.push({ 窓, W, H, 家: 実.家.map((h) => [h.x + 窓.x0, h.y + 窓.y0]), 丈: (X, Y) => 場.丈(X - 窓.x0, Y - 窓.y0), 点ら: null });
+    /* 盤を組み直すと 場 の読み手も替わるので、比べる高さはここで控える */
+    盤ら[盤ら.length - 1].高ら = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => { const X = 平野.FW / 2 + (k % 3 - 1) * 700, Y = 平野.FH / 2 + (Math.floor(k / 3) - 1) * 500; return 場.丈(X - 窓.x0, Y - 窓.y0); });
+  }
+  確('平野の盤にも、起伏と村・林・田・小道があり、家は水や街道に掛からない', !悪.length, 悪.slice(0, 2).join('、'));
+  const [小, , 大] = 盤ら, 差 = 小.高ら.map((h, k) => Math.abs(h - 大.高ら[k]));
+  確('盤の広さが違っても、同じ所の高さは合う（二歩半まで。九つの所）', 差.every((d) => d < 2.5), 差.map((d) => d.toFixed(1)).join(' '));
+  /* 小さい盤の家は、縁から離れていれば、大きい盤でもすぐそばに家がある（村の所は同じ。村の内の家の並びは、少しずれてよい） */
+  const 内の家 = 小.家.filter(([X, Y]) => X > 小.窓.x0 + 150 && X < 小.窓.x0 + 小.W - 150 && Y > 小.窓.y0 + 150 && Y < 小.窓.y0 + 小.H - 150), 合 = 内の家.filter(([X, Y]) => 大.家.some(([U, V]) => Math.hypot(U - X, V - Y) < 40)).length;
+  確('盤の広さが違っても、同じ村が同じ所に立つ（九割より多くの家が合う）', 内の家.length > 0 && 合 >= 内の家.length * 0.9, `${合}/${内の家.length}`);
+}
+
+console.log('■ 十二、水の上に隊を置けない');
+{
+  組む(海, 9000, 8); const W = A.FIELD.w, H = A.FIELD.h, 淵 = (x, y) => A.terrainAt(x, y) === 'deep', 輪 = (x, y, r) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => 淵(x + Math.cos(k * Math.PI / 4) * r, y + Math.sin(k * Math.PI / 4) * r));
+  const 将 = { id: 'k', name: '将', lead: 62, valor: 60, wit: 55, gov: 55, retinue: 500, retTrain: 70, unity: 60 };
+  let 沖 = null, 岸 = [];
+  for (let y = 300; y < H - 300; y += 60) for (let x = 300; x < W - 300; x += 60) {
+    if (淵(x, y)) { if (!沖 && 輪(x, y, 120).every(Boolean)) 沖 = [x, y]; }
+    else if (岸.length < 40 && 輪(x, y, 60).some(Boolean)) 岸.push([x, y]);
+  }
+  let 陸 = null; for (let y = 600; y < H - 600 && !陸; y += 60) for (let x = 600; x < W - 600; x += 60) if (!淵(x, y) && [100, 200, 300, 450].every((r) => !輪(x, y, r).some(Boolean))) { 陸 = [x, y]; break; }
+  確('見本の盤に、沖・岸・水から離れた陸がある', !!沖 && 岸.length > 5 && !!陸, `沖${沖} 岸${岸.length} 陸${陸}`);
+  const 組水 = (c) => c.squads.filter((q) => q.men > 0 && 淵(q.x, q.y)).length;
+  const 作る = (形) => { const c = A.makeCorps('P', 将, 500, 1300, 75, 75, 陸[0], 陸[1], 0, '#888'); c.formation = 形; A.placeSquads(c, true); return c; };
+  if (沖 && 陸) {
+    const c = 作る('横陣'), 前 = [c.x, c.y, c.squads[0].x, c.squads[0].y];
+    確('水の上（沖）を押しても置かれず、もとの所に残る', A.陸に置く(c, ...沖) === '水' && c.x === 前[0] && c.y === 前[1] && c.squads[0].x === 前[2] && c.squads[0].y === 前[3]);
+    確('水から離れた陸には、押した所にそのまま置かれる', A.陸に置く(c, 陸[0] + 40, 陸[1] + 20) === null && c.x === 陸[0] + 40 && c.y === 陸[1] + 20 && c.tx === c.x && c.ty === c.y);
+    const 果 = {}; let 濡 = 0, 遠 = 0;
+    for (const [x, y] of 岸) for (const 形 of ['横陣', '鋒矢', '魚鱗']) { const k = 作る(形), r = A.陸に置く(k, x, y); 果[r || '置いた'] = (果[r || '置いた'] || 0) + 1; if (組水(k)) 濡++; if (r === '寄せた' || r === null) 遠 = Math.max(遠, Math.hypot(k.x - x, k.y - y)); }
+    確('岸に置けば、どの組も水に掛からない（はみ出すなら陸へ寄せる。寄せるのは四百歩まで）', 濡 === 0 && (果['寄せた'] || 0) > 0 && 遠 <= 401, `${JSON.stringify(果)} いちばん寄せた ${Math.round(遠)}歩`);
+    const d = 作る('横陣'), 元の所 = [d.x, d.y], 岸点 = 岸.find(([x, y]) => { const k = 作る('横陣'); return A.陸に置く(k, x, y) === '寄せた'; });
+    確('寄せてよい所（自陣の帯の内など）が無ければ置かず、もとの所に残る', !!岸点 && A.陸に置く(d, ...岸点, () => false) === '狭い' && d.x === 元の所[0] && d.y === 元の所[1] && 組水(d) === 0);
+  }
+  const 合戦画面 = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'BattleScreen.jsx'), 'utf8');
+  確('合戦の画面の布陣（隊を置く・陣形を変える）は、陸に置く を通る', /if \(布陣の内か\(f\.x, f\.y\)\) 陸へ置く\(c, f\.x, f\.y\);/.test(合戦画面) && /b\.phase === "deploy" && !b\.筋書き\) 陸へ置く\(c, c\.x, c\.y\)/.test(合戦画面));
+  A.筋書きを解く();
 }
 
 console.log(`\n════ 街道ごとの実際の戦場：咎 ${咎.length} 件`);

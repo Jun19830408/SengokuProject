@@ -3,17 +3,18 @@ import { clamp, mix, nrm, cross } from "./gl.js";
 import { 乱 } from "./sozai.js";
 
 /* 値の揺らぎ（端のつながらない、盤の所で引くもの） */
-export const 揺らぎ = (種, n = 64) => { const R = 乱(種), G = new Float32Array(n * n).map(() => R()); return (x, y) => { const i = Math.floor(x), j = Math.floor(y), s = (t) => t * t * (3 - 2 * t), u = s(x - i), v = s(y - j), q = (a, b) => G[((b % n + n) % n) * n + ((a % n + n) % n)]; return mix(mix(q(i, j), q(i + 1, j), u), mix(q(i, j + 1), q(i + 1, j + 1), u), v) - 0.5; }; };
+export const 揺らぎ = (種, n = 64) => { const R = 乱(種), G = new Float32Array(n * n).map(() => R()), 輪 = (a) => (a % n + n) % n; return (x, y) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b), i0 = 輪(i), i1 = i0 + 1 === n ? 0 : i0 + 1, j0 = 輪(j), 上 = j0 * n, 下 = j0 + 1 === n ? 0 : 上 + n; return mix(mix(G[上 + i0], G[上 + i1], u), mix(G[下 + i0], G[下 + i1], u), v) - 0.5; }; };
 
 /* 線（道・川）の縁からの隔たりの図を引く。赤か緑の値 v から、隔たり ＝ 67 − v/255×96（歩。線の内は負） */
 export const 隔てを読む = (v) => 67 - v / 255 * 96;
 export function 隔ての図(g, k, ら, 色) { g.globalCompositeOperation = "lighten"; g.lineCap = "round"; g.lineJoin = "round"; for (let s = 0; s < 32; s++) { const 余 = 64 - s * 3, v = Math.round((s + 1) / 32 * 255); g.strokeStyle = 色(v); for (const r of ら) { const w = r.幅 + 余 * 2; if (w <= 0) continue; g.lineWidth = Math.max(0.4, w * k); g.beginPath(); r.節.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k))); g.stroke(); } } }
 
-/* 面の向きと、周りより高いか低いか（谷は暗く、尾根は明るく）。幅 … 近い均しと遠い均しの半幅（歩）、割 … 近い均しとの差を割る数 */
-export function 面の向きを量る(高, gw, gh, 刻み, 幅, 割) {
+/* 面の向きと、周りより高いか低いか（谷は暗く、尾根は明るく）。幅 … 近い均しと遠い均しの半幅（歩）、割 … 近い均しとの差を割る数
+   平 … 平らさの印（〇〜二五五。hirano.js）。平野の低い段や窪みは差が数mしかなく、山と同じ量り方では陰影に出ないので、平らな所ほど強めて写す */
+export function 面の向きを量る(高, gw, gh, 刻み, 幅, 割, 平 = null) {
   const 均す = (元, r) => { const a = new Float32Array(元.length), b = new Float32Array(元.length); for (let j = 0; j < gh; j++) { let s = 0; for (let i = -r; i <= r; i++) s += 元[j * gw + clamp(i, 0, gw - 1)]; for (let i = 0; i < gw; i++) { a[j * gw + i] = s / (2 * r + 1); s += 元[j * gw + Math.min(gw - 1, i + r + 1)] - 元[j * gw + Math.max(0, i - r)]; } } for (let i = 0; i < gw; i++) { let s = 0; for (let j = -r; j <= r; j++) s += a[clamp(j, 0, gh - 1) * gw + i]; for (let j = 0; j < gh; j++) { b[j * gw + i] = s / (2 * r + 1); s += a[Math.min(gh - 1, j + r + 1) * gw + i] - a[Math.max(0, j - r) * gw + i]; } } return b; };
   const 近均 = 均す(高, Math.max(2, Math.round(幅[0] / 刻み))), 遠均 = 均す(近均, Math.max(4, Math.round(幅[1] / 刻み))), 法画 = new Uint8Array(gw * gh * 4);
-  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const o = j * gw + i, l = 高[o - (i ? 1 : 0)], r = 高[o + (i < gw - 1 ? 1 : 0)], u = 高[o - (j ? gw : 0)], d = 高[o + (j < gh - 1 ? gw : 0)], nx = -(r - l) / (2 * 刻み), nz = -(d - u) / (2 * 刻み), q = 1 / Math.sqrt(nx * nx + nz * nz + 1); 法画[o * 4] = (nx * q * 0.5 + 0.5) * 255 + 0.5; 法画[o * 4 + 1] = (q * 0.5 + 0.5) * 255 + 0.5; 法画[o * 4 + 2] = (nz * q * 0.5 + 0.5) * 255 + 0.5; 法画[o * 4 + 3] = clamp(0.5 + (高[o] - 近均[o]) / 割 + (近均[o] - 遠均[o]) / 150, 0, 1) * 255; }
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const o = j * gw + i, l = 高[o - (i ? 1 : 0)], r = 高[o + (i < gw - 1 ? 1 : 0)], u = 高[o - (j ? gw : 0)], d = 高[o + (j < gh - 1 ? gw : 0)], 強 = 平 ? 平[o] / 255 : 0, mx = -(r - l) / (2 * 刻み), mz = -(d - u) / (2 * 刻み), m = Math.sqrt(mx * mx + mz * mz), 増 = 強 && m > 1e-5 ? 1 + 0.11 * 強 * (1 - Math.exp(-m / 0.05)) / m : 1, nx = mx * 増, nz = mz * 増, q = 1 / Math.sqrt(nx * nx + nz * nz + 1); 法画[o * 4] = (nx * q * 0.5 + 0.5) * 255 + 0.5; 法画[o * 4 + 1] = (q * 0.5 + 0.5) * 255 + 0.5; 法画[o * 4 + 2] = (nz * q * 0.5 + 0.5) * 255 + 0.5; 法画[o * 4 + 3] = clamp(0.5 + (高[o] - 近均[o]) / (割 * (1 - 0.3 * 強)) + (近均[o] - 遠均[o]) / (150 * (1 - 0.84 * 強)), 0, 1) * 255; }
   return 法画; }
 
 /* 木を升ごとに分ける（升 二百五十六歩）。升の中は、遠くで間引くための番（八つめの値）の小さい順。重 … 番に掛ける重み（小さいほど、遠くでも残す） */

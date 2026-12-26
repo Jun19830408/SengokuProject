@@ -64,7 +64,7 @@ export { 参陣の顔ぶれ, 号令を発せるか, 号令を発する, 済ん�
 export { 惣無事令を発する, 応諾を決める, 応じる目, 問われる家, 問わぬ家ら, 触れの届く家, 触れに従う気があるか, 外の国, 有力の目安, 朝敵か, 朝敵を解く, 朝敵を検め直す, 問い直しの間 } from "../src/core/sobuji.js";
 export { 気風, 浸透, 家の当主, 攻めの腰, 要る兵力, 出せる軍の数, 調略の腰, 治めの腰, 好機か } from "../src/core/kiryou.js";
 export { 主を探す } from "../src/core/state.js";
-export { houseAlive, 主家, isVassal, 膝を屈している, canAskAid, underMyBanner, 同じ旗の下 } from "../src/core/state.js";
+export { houseAlive, 主家, isVassal, 膝を屈している, canAskAid, underMyBanner, 同じ旗の下, canSee } from "../src/core/state.js";
 export { doDiplo, doPlot, doSpecial, appoint, doTrade } from "../src/govern/commands.js";
 export { DIPLO, PLOTS } from "../src/data/diplo.js";
 // 合戦の中身を直に動かすための取り出し口。

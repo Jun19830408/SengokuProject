@@ -1,7 +1,7 @@
 import { 木立を焼く } from "../battle/mori.js";
 import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { MAP, axisOf, fromUV, gatePos, gateReachable, inLayer, 本丸への道, 門の輪, 出城が保つ, 出城の内か, 押した門, 攻め口を割り振る } from "../battle/castleMap.js";
-import { corpsMen, detachOptions, issueOrder, makeDetachment, 転回させる, moveToGate, notify, outOfCommand, placeSquads, recallDetachment, reformTime, returnToGate, sallyOut, 手綱を取り戻す, 狙いの組, 狙う所, 門へ向かわせる, 城の中を動かす } from "../battle/corps.js";
+import { corpsMen, detachOptions, issueOrder, makeDetachment, 転回させる, moveToGate, notify, outOfCommand, placeSquads, recallDetachment, reformTime, returnToGate, sallyOut, 手綱を取り戻す, 狙いの組, 狙う所, 門へ向かわせる, 城の中を動かす, 陸に置く } from "../battle/corps.js";
 import { drawBattle, drawCastleBuildings, drawCastleTerrain, drawFieldTerrain, inOwnZone, 跡を焼き足す } from "../battle/draw.js";
 import { 結えるか, 結える長さ, 結った長さ, 結える地か, 柵を足す, 柵の線を外す, 柵を整える, 柵の費え, 柵を締める, 一歩の費え, 隊の前に結う } from "../battle/saku.js";
 import { 野の川筋, 新絵か, 野を焼く, 城の地を焼く, 新絵の寄り限り, 新絵の画布上限, 城の画布上限, 城の地の画布上限, 城山の形 } from "../battle/shinga.js";
@@ -1105,6 +1105,13 @@ export function BattleScreen({ ctx, land, onEnd }) {
     b.柵結い始点 = null;
     force((n) => (n + 1) % 1000);
   };
+  /* 布陣で隊を置く。渡れない水の上には置かず、水際で隊がはみ出すなら陸へ寄せる（battle/corps.js 陸に置く） */
+  const 布陣の内か = (x, y) => inOwnZone(b, x, y) && (!b.朝の布陣 || passable(x, y));
+  const 陸へ置く = (c, x, y) => {
+    const 咎 = 陸に置く(c, x, y, 布陣の内か);
+    if (咎 === "水") set咎め("渡れない水の上には、隊を置けない。");
+    else if (咎 === "狭い") set咎め("水際に近く、隊が陸に並びきらない。");
+  };
   const orderTo = (c, f, foe, 門を見る = true) => {
     c.task = null;                       // 手動命令は分遣任務より優先する
     if (faceRef.current) {
@@ -1137,8 +1144,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
           : "この戦の布陣は史実のままである。陣形と向きだけ決められる。");
         return;
       }
-      /* 朝の布陣（数日がかりの城攻め）では、城方は城の内にも外にも置ける。塀や堀や淵には置かない */
-      if (inOwnZone(b, f.x, f.y) && (!b.朝の布陣 || passable(f.x, f.y))) { c.x = f.x; c.y = f.y; c.tx = f.x; c.ty = f.y; placeSquads(c, true); }
+      /* 朝の布陣（数日がかりの城攻め）では、城方は城の内にも外にも置ける。塀や門の上には置かない */
+      if (布陣の内か(f.x, f.y)) 陸へ置く(c, f.x, f.y);
       return;
     }
     if (foe) {
@@ -1383,6 +1390,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     c.陣を選んだ = true;
     c.reformT = reformTime(c.gen);   // 統率が高いほど速く組み直せる
     placeSquads(c, b.phase === "deploy");
+    if (b.phase === "deploy" && !b.筋書き) 陸へ置く(c, c.x, c.y);      // 陣形を変えて、端の組が水の上へ出ないように
     force((n) => (n + 1) % 1000);
   };
   const ORDERS = ["前進", "接戦", "突撃", "射撃", "守備", "後退", "待機"];
@@ -2398,8 +2406,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
             </span>
           )}
           {/* 盤の名にすでに「城下」「の囲み」が付いていれば、重ねて添えない（城下下と出ていた） */}
-          <span className="kv">{ctx.place}{/城下$|の囲み$/.test(ctx.place || "") ? ""
-            : ctx.mode === "castle" ? (/城$/.test(ctx.place || "") ? "攻め" : "城攻め") : ctx.mode === "clash" ? "の野戦" : "下"}・{b.weather}</span>
+          <span className="kv">{ctx.古戦場 ? `${ctx.古戦場.replace(/（.*$/, "")}の野戦` : <>{ctx.place}{/城下$|の囲み$/.test(ctx.place || "") ? ""
+            : ctx.mode === "castle" ? (/城$/.test(ctx.place || "") ? "攻め" : "城攻め") : ctx.mode === "clash" ? "の野戦" : "下"}</>}・{b.weather}</span>
           {/* 数日がかりの城攻め（engine.js 夜を明かす）。何日目・刻と、両軍の兵糧の残り。
               門の傷みの並びより前に置く（並びが長く、狭い画面では後ろが押し出される） */}
           {b.日数 ? (

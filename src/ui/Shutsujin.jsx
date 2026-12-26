@@ -118,7 +118,8 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null }) {
   return (
     <div className="modal">
       <div className="card" style={{ maxWidth: 440 }}>
-        <div className="mn" style={{ fontSize: 20 }}>{ctx.place || "合戦"}</div>
+        <div className="mn" style={{ fontSize: 20 }}>{ctx.古戦場 || ctx.place || "合戦"}</div>
+        {ctx.古戦場 && <div style={{ fontSize: 11.5, color: U.dim }}>{ctx.街道の両端.join("と")}を結ぶ街道</div>}
         <div style={{ margin: "10px 0 12px" }}>
           {行(`${ctx.pName}（自軍）`, `${我兵.toLocaleString()}人・${隊("P")}隊`, ctx.pColor)}
           {行(`${ctx.eName}`, `${敵兵.toLocaleString()}人・${隊("E")}隊`, ctx.eColor)}

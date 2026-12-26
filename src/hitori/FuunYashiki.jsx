@@ -754,18 +754,23 @@ export function FuunYashiki({ g, land, onTitle, on月送り, 月を送ってい�
 
 /* 風雲の政務の画面の上の帯（家・年月・主人公の城・記録・題へ）。
    記録は、キャンペーンの帯の「記録」と同じ記録所（一〜五の枠と自動。ui/MapScreen.jsx 記録所の窓）を開く（遊ぶ人の申し出：
-   「あと、記録するボタンがないです」）。記録の文 … 収めた枠・収まらなかった訳（キャンペーンの帯と同じく釦の名に添える） */
-export function 風雲の帯({ g, onTitle, on記録, 記録の文 }) {
+   「あと、記録するボタンがないです」）。記録の文 … 収めた枠・収まらなかった訳（キャンペーンの帯と同じく釦の名に添える）。
+   狭い画面では、主人公の名と身分が右の端で切れていた。キャンペーンの帯と同じ仕組み（ui/MapScreen.jsx 帯を収める）で、丈を変えずに二行に
+   詰める。帯ref … その仕組みが測る帯 */
+export function 風雲の帯({ g, onTitle, on記録, 記録の文, 帯ref }) {
   const f = g.風雲, 家 = g.factions[g.player] || {};
   const 城 = g.castles.find((c) => c.id === f.城);
   return (
-    <div className="bar">
+    <div className="bar seimu" ref={帯ref}>
       <div className="barin">
-        <span className="mn" style={{ fontSize: 16 }}>風雲</span>
-        <span className="num" style={{ fontSize: 13 }}>{g.year}年{g.month}月</span>
-        <span className="dot" style={{ background: 家.color || "#888" }} />
-        <span style={{ fontSize: 13 }}>{家.name}{城 ? `・${城.name}` : ""}</span>
-        <span style={{ fontSize: 12, color: U.dim }}>{f.名}（{f.身分}）</span>
+        <span className="bar1">
+          <span className="mn" style={{ fontSize: 16 }}>風雲</span>
+          <span className="num" style={{ fontSize: 13 }}>{g.year}年{g.month}月</span>
+        </span>
+        <span className="bar2">
+          <span style={{ display: "flex", alignItems: "center", gap: 6 }}><span className="dot" style={{ background: 家.color || "#888" }} />{家.name}{城 ? `・${城.name}` : ""}</span>
+          <span style={{ color: U.dim }}>{f.名}（{f.身分}）</span>
+        </span>
       </div>
       {on記録 && <button className="btn sm tsugi" onClick={on記録}>記録{記録の文 ? `：${記録の文}` : ""}</button>}
       <button className="btn sm" onClick={() => {

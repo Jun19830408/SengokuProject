@@ -12,21 +12,25 @@ const 色ら = {
 };
 const 日 = [-0.52, -0.50, 0.69];                                    // 地図の日は左上から（地図の読み方の習わし。ほかの盤の地の画も同じ向き）
 
+/* 畑（街道ごとの戦場にだけある。hirano.js）。遠近のある眺め（toji.js 畑の色）と同じ向きの小さな区画に、土・菜・枯れ草の色 */
+const 畑色ら = [[172, 148, 104], [184, 160, 116], [138, 152, 88], [150, 160, 98], [188, 176, 120]];
+const 畑の色 = (x, y) => { const qx = x * 0.891 - y * 0.454, qy = x * 0.454 + y * 0.891, 行 = Math.floor(qy / 29), 幅 = 26 + ((行 * 7919) & 31), 列 = Math.floor(qx / 幅 + ((行 * 53) & 7) * 0.4), c = 畑色ら[(((行 * 31 + 列 * 17) % 5) + 5) % 5], 畝 = ((qx * 0.3) & 1) ? 0.95 : 1.02; return [c[0] * 畝, c[1] * 畝, c[2] * 畝]; };
+
 /* g … 描く先、k … 盤の一歩が何画素か。帯ごとに区切って進める。
    窓 … { x0, y0, w, h }（盤の歩）。背中越しの足もと（ashimoto.js）が、まわりだけを細かく描くときに渡す。地に立って見るので、草と土の細かな
    むらを足し、川は水ではなく川床の砂利の色にする（水面は背中越しの側が張る）。橋と家も、背中越しの側が立てるので描かない */
 export function* 実の地図を描く(g, k, 場, 窓 = null) {
-  const { 実, 橋ら, 設 } = 場, { FW, FH, s, gw, gh, 内, 森, 柴, 田, 水 } = 実, 水色 = 窓 ? [112, 116, 102] : [84, 118, 146], C = 色ら[設.季] || 色ら.秋, X0 = 窓 ? 窓.x0 : 0, Y0 = 窓 ? 窓.y0 : 0, W = Math.max(1, Math.round((窓 ? 窓.w : FW) * k)), H = Math.max(1, Math.round((窓 ? 窓.h : FH) * k)), n1 = 揺らぎ(11), n2 = 揺らぎ(12);
+  const { 実, 橋ら, 設 } = 場, { FW, FH, s, gw, gh, 内, 森, 柴, 田, 畑, 水 } = 実, 水色 = 窓 ? [112, 116, 102] : [84, 118, 146], C = 色ら[設.季] || 色ら.秋, X0 = 窓 ? 窓.x0 : 0, Y0 = 窓 ? 窓.y0 : 0, W = Math.max(1, Math.round((窓 ? 窓.w : FW) * k)), H = Math.max(1, Math.round((窓 ? 窓.h : FH) * k)), n1 = 揺らぎ(11), n2 = 揺らぎ(12);
   if (!窓) 面を据える(null);
   const 帯 = 窓 ? 4 : 24, 番 = new Int32Array(W), 比 = new Float32Array(W); for (let i = 0; i < W; i++) { const a = clamp((X0 + (i + 0.5) / k) / s, 1, gw - 2.001); 番[i] = a | 0; 比[i] = a - (a | 0); }
   g.setTransform(1, 0, 0, 1, 0, 0);
   for (let y0 = 0; y0 < H; y0 += 帯) { const h = Math.min(帯, H - y0), im = g.createImageData(W, h), d = im.data; for (let j = 0; j < h; j++) { const wy = Y0 + (y0 + j + 0.5) / k, b = clamp(wy / s, 1, gh - 2.001), q = b | 0, v = b - q; let p = j * W * 4; for (let i = 0; i < W; i++, p += 4) { const o = q * gw + 番[i], u = 比[i], 補 = (V) => (V[o] * (1 - u) + V[o + 1] * u) * (1 - v) + (V[o + gw] * (1 - u) + V[o + gw + 1] * u) * v, wx = X0 + (i + 0.5) / k;
         const dx = ((内[o + 1] - 内[o - 1]) * (1 - u) + (内[o + 2] - 内[o]) * u) / (2 * s), dy = ((内[o + gw] - 内[o - gw]) * (1 - v) + (内[o + 2 * gw < 内.length ? o + 2 * gw : o + gw] - 内[o]) * v) / (2 * s), l = Math.hypot(dx, dy, 1), 照 = (-dx * 日[0] - dy * 日[1] + 日[2]) / l / 日[2];
-        const f = 補(森) / 255, c = 柴 ? 補(柴) / 255 : 0, t = 補(田) / 255, a = n1(wx / 210, wy / 210), e = n2(wx / 27, wy / 27), 林 = sm(0.30, 0.62, f + e * 0.18), 草山 = c * 0.75 * (1 - 林), 水田 = sm(0.35, 0.65, t) * (1 - 林);
+        const f = 補(森) / 255, c = 柴 ? 補(柴) / 255 : 0, t = 補(田) / 255, a = n1(wx / 210, wy / 210), e = n2(wx / 27, wy / 27), 林 = sm(0.30, 0.62, f + e * 0.18), 草山 = c * 0.75 * (1 - 林), 水田 = sm(0.35, 0.65, t) * (1 - 林), 畑度 = 畑 ? sm(0.35, 0.65, 補(畑) / 255) * (1 - 林) : 0, 畑色 = 畑度 > 0.02 ? 畑の色(wx, wy) : null;
         /* 田は升目に区切る */
         const qx = wx * 0.978 + wy * 0.208, qy = wy * 0.978 - wx * 0.208, 行 = Math.floor(qy / 15), 幅 = 24 + ((行 * 7919) & 15), 列 = Math.floor(qx / 幅), 縁まで = Math.min(qx - 列 * 幅, 幅 - (qx - 列 * 幅), qy - 行 * 15, 15 - (qy - 行 * 15)), 縁 = 窓 ? 1 - sm(1.4 - 0.62 / k, 1.4 + 0.62 / k, 縁まで) : 縁まで < 1.4 ? 1 : 0, 刈 = ((行 * 31 + 列 * 17) & 7) < 3 ? 1 : 0;
         const 細 = 窓 ? 1 + n2(wx / 5.3, wy / 5.3) * 0.07 + n1(wx / 1.7, wy / 1.7) * 0.05 : 1;
-        for (let m = 0; m < 3; m++) { let r = mix(C.草[m], C.枯[m], clamp(0.35 + a * 0.6, 0, 1)); r = mix(r, C.山[m], 草山); if (水田 > 0.02) r = mix(r, mix(刈 ? C.跡[m] : C.田[m], C.畦[m], 縁), 水田); r = mix(r, mix(C.森[m], C.暗[m], clamp(0.5 + e * 0.8, 0, 1)), 林); d[p + m] = r * clamp(0.46 + 照 * 0.54, 0.35, 1.28) * (1 + e * 0.035) * 細; } d[p + 3] = 255;
+        for (let m = 0; m < 3; m++) { let r = mix(C.草[m], C.枯[m], clamp(0.35 + a * 0.6, 0, 1)); r = mix(r, C.山[m], 草山); if (水田 > 0.02) r = mix(r, mix(刈 ? C.跡[m] : C.田[m], C.畦[m], 縁), 水田); if (畑色) r = mix(r, 畑色[m], 畑度); r = mix(r, mix(C.森[m], C.暗[m], clamp(0.5 + e * 0.8, 0, 1)), 林); d[p + m] = r * clamp(0.46 + 照 * 0.54, 0.35, 1.28) * (1 + e * 0.035) * 細; } d[p + 3] = 255;
         /* 海と湖（街道ごとの戦場）。地図では水の色、足もとの画では水の底の色（水面は背中越しの側が張る） */
         if (水 && (水[o] | 水[o + 1] | 水[o + gw] | 水[o + gw + 1])) { const k = sm(0.40, 0.60, 補(水) / 255); if (k > 0) for (let m = 0; m < 3; m++) d[p + m] = mix(d[p + m], 水色[m] * (1 + e * 0.03), k); } } } g.putImageData(im, 0, y0); yield; }
 
@@ -34,6 +38,7 @@ export function* 実の地図を描く(g, k, 場, 窓 = null) {
   g.setTransform(k, 0, 0, k, -X0 * k, -Y0 * k); g.lineCap = g.lineJoin = "round"; const 引く = (節, 幅, 色) => { g.strokeStyle = 色; g.lineWidth = Math.max(幅, 0.9 / k); g.beginPath(); 節.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
   if (窓) { yield* 足もとの筋(引く, 場, 窓); g.setTransform(1, 0, 0, 1, 0, 0); return; }
   for (const r of 実.川) 引く(r.節, r.幅 + 9, "rgba(120,132,84,0.75)"); for (const r of 実.川) 引く(r.節, r.見幅 || r.幅, "#5F7F96"); for (const r of 実.川) if (r.幅 > 9) 引く(r.節, r.幅 * 0.5, "#547389"); yield;
+  for (const r of 実.野道 || []) 引く(r.節, r.幅 * 0.8, "rgba(200,184,138,0.8)");
   for (const r of 実.道) 引く(r.節, r.幅 + 3, "rgba(120,104,66,0.55)"); for (const r of 実.道) 引く(r.節, r.幅, "#CDBE94"); yield;
   for (const b of 橋ら) { g.strokeStyle = "#8E6F48"; g.lineCap = "butt"; g.lineWidth = b.長 * 2 + 2; g.beginPath(); g.moveTo(b.cx - b.nx * b.半, b.cy - b.ny * b.半); g.lineTo(b.cx + b.nx * b.半, b.cy + b.ny * b.半); g.stroke(); }
   for (const h of 実.家) { g.save(); g.translate(h.x, h.y); g.rotate(h.向 || 0); const w = h.hw * 2, l = h.hh * 2; g.fillStyle = "rgba(30,34,20,0.35)"; g.fillRect(-w / 2 + 2, -l / 2 + 2, w, l); g.fillStyle = "#A68F63"; g.fillRect(-w / 2, -l / 2, w, l); g.fillStyle = "#8A7450"; g.fillRect(-w / 2, 0, w, l / 2); g.restore(); }
@@ -48,7 +53,7 @@ function* 足もとの筋(引く, 場, 窓) {
   for (const h of 実.家) { if (h.x < 窓.x0 - 40 || h.y < 窓.y0 - 40 || h.x > 窓.x0 + 窓.w + 40 || h.y > 窓.y0 + 窓.h + 40) continue; for (const [r, a] of [[16, 0.16], [10, 0.2], [5, 0.26]]) 引く([[h.x - 0.1, h.y], [h.x + 0.1, h.y]], (h.hw + h.hh) + r * 2, `rgba(186,166,122,${a})`); }
   yield;
   for (const r of 実.川) { if (!内か(r)) continue; const w = r.見幅 || r.幅; for (const [余り, 色] of [[14, "rgba(128,136,86,0.35)"], [9, "rgba(140,138,96,0.45)"], [4, "rgba(150,142,108,0.6)"], [0, "rgba(146,138,112,0.85)"], [-w * 0.45, "rgba(118,116,98,0.8)"]]) 引く(r.節, w + 余り, 色); yield; }
-  for (const r of 実.道) { if (!内か(r)) continue; for (const [余り, 色] of [[4.5, "rgba(150,146,92,0.28)"], [2.4, "rgba(168,152,104,0.45)"], [0.6, "rgba(192,172,126,0.75)"], [-1.2, "rgba(205,188,146,0.9)"]]) 引く(r.節, Math.max(1.2, r.幅 + 余り), 色); if (r.幅 >= 6) 引く(r.節, 0.9, "rgba(158,152,98,0.4)"); yield; }
+  for (const r of 実.野道 ? [...実.道, ...実.野道] : 実.道) { if (!内か(r)) continue; for (const [余り, 色] of [[4.5, "rgba(150,146,92,0.28)"], [2.4, "rgba(168,152,104,0.45)"], [0.6, "rgba(192,172,126,0.75)"], [-1.2, "rgba(205,188,146,0.9)"]]) 引く(r.節, Math.max(1.2, r.幅 + 余り), 色); if (r.幅 >= 6) 引く(r.節, 0.9, "rgba(158,152,98,0.4)"); yield; }
 }
 
 /* 峰と村の名を控える（字は描くたびに立てる。naname.js 地の札） */

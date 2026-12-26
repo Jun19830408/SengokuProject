@@ -18,6 +18,7 @@
      四　行が幅に収まらなければ、見出しを一字にし、なお足りなければ行を縮める（七割二分まで）
      五　幅が変われば測り直す（広げれば一行に戻る）。月が替わって中身が変われば測り直す
      六　絵の決まり（css）：二行のときの帯の余白と行の丈が、もとの帯の丈を越えない
+     七　風雲モード（大名になる前）の帯も、同じ仕組みで畳む（狭い画面では、主人公の名と身分が右の端で切れていた）
    ========================================================================== */
 const path = require('path');
 const { JSDOM } = require('jsdom');
@@ -156,6 +157,25 @@ const 確 = (名, 可, 添 = '') => { 書く(`  ${可 ? '○' : '★'} ${名}${�
   const 低余 = (低.match(/\.bar\.seimu\.ni\{padding-top:(\d+)px;padding-bottom:(\d+)px\}/) || []).slice(1).map(Number);
   const 低上 = Number((低.match(/\.bar\.seimu\.ni \.bar1\{[^}]*height:(\d+)px/) || [])[1]), 低下 = Number((低.match(/\.bar\.seimu\.ni \.bar2\{[^}]*height:(\d+)px/) || [])[1]);
   確('横長の携帯の二行も、もとの帯の丈（四＋二十五＋四＝三十三）を越えない', 低余.length === 2 && 低余[0] + 低上 + 低下 + 低余[1] <= 4 + 釦の丈 + 4, `${低余[0]}＋${低上}＋${低下}＋${低余[1]}＝${低余[0] + 低上 + 低下 + 低余[1]}`);
+
+  書く('── 七　風雲モードの帯');
+  {
+    幅.帯 = 1000; 盤 = initState('oda'); H.風雲を始める(盤); 盤.風雲.知らせ = [];
+    const 根 = createRoot(document.getElementById('r'));
+    await act(async () => { 根.render(React.createElement(MapScreen, { g: 盤, setG, terrain: null, land: false, onSave: () => {}, saves: [], onTitle: () => {} })); }); await flush();
+    確('風雲の帯がある（政務の帯と同じ .bar.seimu。二組）', !!帯() && !!行('上') && !!行('下') && 帯().textContent.includes('風雲'), 帯() ? 帯().textContent.slice(0, 40) : 'なし');
+    if (帯()) {
+      const 上 = 行('上').textContent, 下 = 行('下').textContent, 主 = 盤.風雲;
+      確('上の組に年月、下の組に家・城・主人公の名と身分', 上.includes(`${盤.year}年${盤.month}月`) && 下.includes(盤.factions[盤.player].name) && 下.includes(`${主.名}（${主.身分}）`), `${上}／${下}`);
+      確('広い画面では一行のまま', !帯().classList.contains('ni'));
+      await 幅を替える(300);
+      確('狭い画面では二行にする（丈は css の決まりのまま）', 帯().classList.contains('ni'), 様());
+      const 釦2 = [...帯().querySelectorAll('button')].map((b) => b.textContent.trim());
+      確('「記録」と「題へ」は、帯の中身の外（右端に留める。もとのまま）', 釦2.some((t) => /^記録/.test(t)) && 釦2.includes('題へ') && !帯().querySelector('.barin button'), 釦2.join('・'));
+    }
+    確('通して例外が無い（風雲）', errs.length === 0, errs[0] || '');
+    await act(async () => { 根.unmount(); });
+  }
 
   書く(`\nエラー: ${咎.length ? 咎.join(' / ') : 'なし'}`);
   process.exit(咎.length ? 1 : 0);
