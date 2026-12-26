@@ -64,7 +64,7 @@ import { 移封する, 直参に招く } from "../core/ihou.js";
 import { 挑める家ら, 天下分け目を起こす, 分け目の沙汰, 取る城を見立てる } from "../core/wakeme.js";
 import { 分け目の盤を組む, 分け目の戦果 } from "../battle/wakemeikusa.js";
 import { 筋書きを解く } from "../battle/field.js";
-import { 街道の場の名, 持つ場, 場を取り寄せるべきか, 場を取り寄せる, 街道の野を組む, 街道の陣を決める, 街道の場の出典 } from "../battle/jitsu/michiba.js";
+import { 街道の場の名, 持つ場, 場を取り寄せるべきか, 場を取り寄せる, 街道の野を組む, 街道の陣を決める, 陸続きか, 陸へ寄せる, 街道の場の出典 } from "../battle/jitsu/michiba.js";
 import { Manual } from "./Manual.jsx";
 import { Ending } from "./Ending.jsx";
 import { ReinforceDialog, GateDeployDialog, HimeList, MarriageOffer, DiploOffer } from "./panels.jsx";
@@ -1717,9 +1717,9 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     const 総兵 = army.men + aidMen + 城方援兵 + defLocal + defGens.reduce((t, x) => t + x.retinue, 0);
     /* 街道の実際の戦場があれば、その土地に盤を据える。攻め口の方角は、街道が盤を横切る向きから決め直し、布陣は街道の
        通る開けた地に寄せる（街道の陣。下の lineup）。戦場の型は使わない */
-    let 街道の陣 = null;
+    let 街道の陣 = null, 街道の場 = null;
     if (場の元) {
-      const 場 = 街道の野を組む(場の元, 総兵, 隊数);
+      const 場 = 街道の場 = 街道の野を組む(場の元, 総兵, 隊数);
       const 数える = (軍ら) => 軍ら.reduce((t, a) => t + (a.gens || []).length, 0);
       街道の陣 = 街道の陣を決める(場, 場の元.始 === 来る側, Math.round(175 * fieldScale()), Math.round(78 * fieldScale()), {
         寄: Math.min(MAX_CORPS, Math.max(1, atkGens.length) + 数える(援軍ら) + (sally ? (sally.gens || []).length : 0)),
@@ -1748,10 +1748,11 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       const 段数 = Math.ceil(n / 列);
       /* 前の列の、盤の縁からの割合。帯のある野は一段に並べる隊が少なく、段が深くなる。
          段の深さが盤の縁までに収まらなければ、前の列を前へ出す（三割六分まで）。さもないと
-         後ろの段が盤の縁に押しつけられて、隊が重なった。帯の無い野はこれまでどおり */
+         後ろの段が盤の縁に押しつけられて、隊が重なった。帯の無い野はこれまでどおり。街道の実際の戦場で、縁から一割四分の列に
+         街道のそばの広い陸が無いとき（海や湖が掛かる盤）は、帯が前の列の所（帯.前）を渡すので、そこまで内へ寄せる */
       const 段厚 = Math.round(78 * fieldScale());
       const 軸長 = face === "E" || face === "W" ? FIELD.w : FIELD.h;
-      const near = 帯 ? Math.min(0.36, Math.max(0.14, (段数 * 段厚 + 80) / 軸長)) : 0.14, far = 1 - near;
+      const near = 帯 ? Math.min(0.36, Math.max(0.14, 帯.前 || 0, (段数 * 段厚 + 80) / 軸長)) : 0.14, far = 1 - near;
       /* 並びの先頭は総大将である。後ろの段の真ん中に置き、
          残りを前の段から順に、中央から外へ埋める。 */
       /* 総大将には段を一つ与える。最後の段が半端に埋まると、そこへ大将が重なり、
@@ -1784,12 +1785,13 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
        村を踏めば民が逃げ、川は言うまでもない。
        丘と山は、頂ではなく麓に構える。頂から降りるには時が要る。
        置けぬ地に当たったら、そのまわりを少しずつ探して、初めに見つかった
-       置ける所へ寄せる。どこも駄目なら、元の所にそのまま置く。 */
+       置ける所へ寄せる。どこも駄目なら、元の所にそのまま置く（街道の実際の戦場の、水の上だけは別。下）。 */
     /* 後ろの三つは、街道の実際の戦場だけにある地（山の森・急な斜面・小川） */
     const 避ける地 = new Set(["forest", "wood", "village", "river", "deep", "ford", "marsh", "hill", "sakamichi", "yamamori", "kyushamen", "ogawa"]);
+    /* 街道の実際の戦場では、街道の通る陸と地続きの所だけに置く（離れ小島や、盤の外でしかつながらない岬に置かない） */
+    const 良 = (x, y) => x > 30 && y > 30 && x < FIELD.w - 30 && y < FIELD.h - 30
+      && !避ける地.has(terrainAt(x, y)) && (!街道の場 || 陸続きか(街道の場, x, y));
     const 置ける所へ = (p0) => {
-      const 良 = (x, y) => x > 30 && y > 30 && x < FIELD.w - 30 && y < FIELD.h - 30
-        && !避ける地.has(terrainAt(x, y));
       if (良(p0.x, p0.y)) return p0;
       const 刻 = Math.round(46 * fieldScale());
       for (let r = 1; r <= 5; r++) {
@@ -1798,7 +1800,46 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
           if (良(x, y)) return { ...p0, x, y };
         }
       }
+      /* 街道の実際の戦場で、水の上（渡れない淵。海・湖・大河）に残った隊は、いちばん近い陸へ移す（海や湖に沿う盤で、列の後ろの
+         段が水に掛かったとき。michiba.js 陸へ寄せる）。移した先のまわりでも、同じように置ける所を探す */
+      if (街道の場 && terrainAt(p0.x, p0.y) === "deep") {
+        const 陸 = 陸へ寄せる(街道の場, p0, Math.round(88 * fieldScale()));
+        if (陸 && terrainAt(陸.x, 陸.y) !== "deep") return 置ける所へ({ ...p0, x: 陸.x, y: 陸.y });
+      }
       return p0;
+    };
+    /* 街道の実際の戦場で、隊の重なりを解く。置けぬ地に当たった隊は、まわりの置ける所へ寄せるが（上）、森や急な斜面の多い盤では、
+       寄せた先がほかの隊の席のすぐそばになり、二つの隊が同じ所に重なって始まった（旗が一つに見える）。隊を並べ終えてから、
+       ほかの隊に段の厚みの九分より近い隊を、いちばん近い、置けて、ほかの隊から離れた所へ移す。前の列を動かさないよう、
+       総大将（並びの先頭）は後に回す。移す先は、敵から遠い側を先に探す。隊には広がりがあるので、まわりに淵（海・湖・大河）の
+       ある所へは移さない（組が水に掛かる）。見つからなければ、そのまま。賽の野（これまでの戦場）は変えない */
+    const 重なりを解く = (ls) => {
+      if (!街道の場 || !ls || ls.length < 2) return 0;
+      const 隔 = Math.round(78 * fieldScale()) * 0.9, 刻 = Math.round(46 * fieldScale()) / 2, 済 = [];
+      const 幅 = Math.round(88 * fieldScale()), 八方 = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
+      const 水際 = (x, y) => 八方.some(([dx, dy]) => terrainAt(x + dx * 幅, y + dy * 幅) === "deep" || terrainAt(x + dx * 幅 / 2, y + dy * 幅 / 2) === "deep");
+      let 移した = 0;
+      for (const c of [...ls.slice(1), ls[0]]) {
+        const 近い = (x, y) => 済.some((o) => Math.hypot(o.x - x, o.y - y) < 隔);
+        if (近い(c.x, c.y)) {
+          const 向 = c.facing || 0, 候 = [];
+          for (let r = 1; r <= 14 && !候.length; r++) {
+            for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+              if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+              const x = c.x + i * 刻, y = c.y + j * 刻;
+              if (良(x, y) && !近い(x, y) && !水際(x, y)) 候.push({ x, y, 点: Math.hypot(i, j) + 0.3 * (i * Math.cos(向) + j * Math.sin(向)) / r });
+            }
+          }
+          if (候.length) {
+            const 先 = 候.reduce((m, q) => (q.点 < m.点 ? q : m));
+            c.x = Math.round(先.x); c.y = Math.round(先.y); c.tx = c.x; c.ty = c.y;
+            if (c.squads) placeSquads(c, true);
+            移した++;
+          }
+        }
+        済.push(c);
+      }
+      return 移した;
     };
     const build = (gens0, local, train, side, yBase, facing, color, srcRost, isAtk) => {
       const gens = (gens0.length ? gens0 : [{ id: `gar-${dest.id}-${side}`, name: `${dest.name}守備隊`, lead: 52, valor: 50, wit: 45, gov: 45, retinue: 0, retTrain: train }])
@@ -1898,6 +1939,8 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
         defList.push(...list);
       }
     }
+    /* 街道の実際の戦場では、並べ終えた隊の重なりを解く（上の 重なりを解く）。援軍や後詰も並べ終えてから、側ごとに見る */
+    重なりを解く(atkCorpsList); 重なりを解く(defList);
     /* 念のための留め（GDD 8.1）。
 
        布陣の席は盤の内に取ってあるが、隊には広がりがある――中心が縁の内でも、
