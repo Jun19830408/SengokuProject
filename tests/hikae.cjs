@@ -88,7 +88,9 @@ const btn = (t) => [...document.querySelectorAll('button,.mbtn')].find((b) => b.
 const rc = async (t) => { const el = btn(t); if (!el) return false; await click(el); return true; };
 const txt = () => [...document.querySelectorAll('body *:not(style)')]
   .map((e) => (e.children.length ? '' : e.textContent)).join(' ').replace(/\s+/g, ' ');
-const 家の兵 = () => { const m = txt().match(/万石\s+([\d,]+)/); return m ? Number(m[1].replace(/,/g, '')) : null; };
+/* 家の兵数は、地図の上の帯（ui/MapScreen.jsx の .bar.seimu）の「兵数」の欄から直に読む。もとは葉の字を並べた txt() の
+   「万石」の次の数を拾っていたが、帯の見出しを一字に畳めるよう字を入れ子にしたので（石高・兵数の欄）、その並びでは拾えなくなった */
+const 家の兵 = () => { const 欄 = [...document.querySelectorAll('.bar .kv')].find((e) => /^兵数/.test(e.textContent.trim())), b = 欄 && 欄.querySelector('b.num'), 字 = b ? b.textContent.replace(/[^\d]/g, '') : ''; return 字 ? Number(字) : null; };
 
 (async () => {
   await act(async () => { root.render(React.createElement(App)); }); await flush(); await flush();

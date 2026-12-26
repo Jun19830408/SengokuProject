@@ -3481,7 +3481,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
               );
             })()}
           </span>
-          <span className="kv"><span className="naga">拠点</span><b className="num">{mine.length}<span className="naga"> </span>城</b></span>
+          <span className="kv"><span className="naga">拠点 </span><b className="num">{mine.length}<span className="naga"> </span>城</b></span>
           {(() => {
             const cr = courtRank(g, g.player);
             if (!cr) return null;
