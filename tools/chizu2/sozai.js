@@ -70,7 +70,8 @@ export function 茂みの形(seed) { const R = 乱(seed), M = new 組み(); cons
 
 /* 草むらの画（真上から見た草の絨毯。端がつながる）。赤緑青＝色、明暗は筆の重なり */
 export function 草の絨毯(n = 1024) { const c = document.createElement("canvas"); c.width = c.height = n; const g = c.getContext("2d"), R = 乱(31); g.fillStyle = "rgb(58,66,34)"; g.fillRect(0, 0, n, n); g.lineCap = "round";
-  const 筆 = (x, y, a, L, w, st) => { g.strokeStyle = st; g.lineWidth = w; const dx = Math.cos(a) * L, dy = Math.sin(a) * L, k = (R() - 0.5) * 0.5; for (const ox of [0, x < 40 ? n : x > n - 40 ? -n : 0]) for (const oy of [0, y < 40 ? n : y > n - 40 ? -n : 0]) { if ((ox && !oy && ox === 0) || (oy === 0 && ox === 0 && false)) continue; g.beginPath(); g.moveTo(x + ox, y + oy); g.quadraticCurveTo(x + ox + dx * 0.5 - dy * k, y + oy + dy * 0.5 + dx * k, x + ox + dx, y + oy + dy); g.stroke(); if (!ox && !oy) continue; } };
+  const 筆 = (x, y, a, L, w, st) => { g.strokeStyle = st; g.lineWidth = w; const dx = Math.cos(a) * L, dy = Math.sin(a) * L, k = (R() - 0.5) * 0.5; const 横 = x < 40 ? n : x > n - 40 ? -n : 0, 縦 = y < 40 ? n : y > n - 40 ? -n : 0;
+    for (const ox of 横 ? [0, 0, 横, 横] : [0, 0]) for (const oy of 縦 ? [0, 0, 縦, 縦] : [0, 0]) { g.beginPath(); g.moveTo(x + ox, y + oy); g.quadraticCurveTo(x + ox + dx * 0.5 - dy * k, y + oy + dy * 0.5 + dx * k, x + ox + dx, y + oy + dy); g.stroke(); } };   // 端の筆も、中の筆と同じ四度ずつ重ねる（重ねる度が違うと、端だけ暗くなり、継ぎ目の線が見える）
   const N = 52000; for (let i = 0; i < N; i++) { const t = i / N, v = mix(50, 142, Math.pow(t, 0.8)) * (0.74 + R() * 0.52), 枯 = R() < 0.14 ? R() * 0.8 : 0, r = v * mix(0.80, 1.18, 枯), gg = v * mix(1.0, 1.02, 枯), b = v * mix(0.44, 0.58, 枯); 筆(R() * n, R() * n, R() * TAU, 5 + R() * 9, 1.0 + R() * 1.4, `rgba(${r | 0},${gg | 0},${b | 0},${0.65 + R() * 0.35})`); }
   return c; }
 export function 土の画(n = 512) { const c = document.createElement("canvas"); c.width = c.height = n; const g = c.getContext("2d"), R = 乱(12); g.fillStyle = "rgb(150,128,98)"; g.fillRect(0, 0, n, n);
