@@ -2,6 +2,7 @@
    標高・森・川筋・街道は実際の土地のもの。木の一本ずつの所と種類、家の形は見映えのための仮のもの */
 import { clamp, mix, sm, TAU, 画布 } from "./gl.js";
 import { 乱 } from "./sozai.js";
+import { 田を描く } from "./toji.js";
 import { 揺らぎ, 隔てを読む, 隔ての図, 面の向きを量る, 木を升に分ける, 水の帯, 家と橋を組む, 外の網 } from "./buhin.js";
 
 const 屋根 = { 瓦: [0.16, 0.172, 0.188], 板: [0.27, 0.225, 0.175], 茅: (r) => [0.30 + r * 0.08, 0.245 + r * 0.065, 0.155 + r * 0.03] };
@@ -24,10 +25,11 @@ export function 実の盤を量る(実, 設 = {}) {
   /* 森。設.開け … 木を伐り開いた所 [x, y, 半径] の並び（陣の所。兵が木に隠れないように、まばらな木だけを残す） */
   const n4 = 揺らぎ(41), 林升 = 実.s, 林w = 実.gw, 林h = 実.gh, 山林 = new Float32Array(林w * 林h), 疎林 = new Float32Array(林w * 林h);
   { const 隔 = new Float32Array(林w * 林h).fill(1e9), 及 = 60; for (const [x, y, r] of 設.開け || []) for (let j = Math.max(0, Math.ceil((y - r - 及) / 林升)); j <= Math.min(林h - 1, (y + r + 及) / 林升); j++) for (let i = Math.max(0, Math.ceil((x - r - 及) / 林升)); i <= Math.min(林w - 1, (x + r + 及) / 林升); i++) { const q = j * 林w + i, d = Math.hypot(i * 林升 - x, j * 林升 - y) - r; if (d < 隔[q]) 隔[q] = d; }
-    for (let q = 0; q < 山林.length; q++) { const f = 実.森[q] / 255; if (f <= 0) continue; const x = (q % 林w) * 林升, y = Math.floor(q / 林w) * 林升, m = 図番(x, y), v = f * sm(1, 9, 隔てを読む(甲素[m])) * sm(3, 14, 隔てを読む(乙素[m])) * (1 - 乙素[m + 2] / 255), d = 隔[q], 開 = d >= 及 ? 1 : d <= 0 ? 0 : sm(0, 16, d - clamp(2 + n4(x / 60 + 3, y / 60) * 40 + n4(x / 26, y / 26 + 8) * 20, -10, 26)); 山林[q] = v * 開; 疎林[q] = v * (1 - 開); } }
+    for (let q = 0; q < 山林.length; q++) { const f = 実.森[q] / 255; if (f <= 0) continue; const x = (q % 林w) * 林升, y = Math.floor(q / 林w) * 林升, m = 図番(x, y), v = f * sm(1, 9, 隔てを読む(甲素[m])) * sm(3, 14, 隔てを読む(乙素[m])) * (1 - 乙素[m + 2] / 255), d = 隔[q], 開 = d >= 及 ? 1 : d <= 0 ? 0 : sm(0, 16, d - clamp(2 + n4(x / 60 + 3, y / 60) * 40 + n4(x / 26, y / 26 + 8) * 20, -10, 26)); 山林[q] = v * 開; 疎林[q] = v * (1 - 開); }
+    if (実.柴) for (let q = 0; q < 山林.length; q++) { const f = 実.柴[q] / 255; if (f <= 0) continue; const x = (q % 林w) * 林升, y = Math.floor(q / 林w) * 林升, m = 図番(x, y); 疎林[q] = Math.max(疎林[q], f * sm(1, 9, 隔てを読む(甲素[m])) * sm(3, 14, 隔てを読む(乙素[m])) * (1 - 乙素[m + 2] / 255) * sm(-6, 26, 隔[q])); } }
   const 引く = (図, x, y) => { const a = clamp(x / 林升, 0, 林w - 1.001), b = clamp(y / 林升, 0, 林h - 1.001), i = a | 0, j = b | 0, u = a - i, v = b - j, o = j * 林w + i; return (図[o] * (1 - u) + 図[o + 1] * u) * (1 - v) + (図[o + 林w] * (1 - u) + 図[o + 林w + 1] * u) * v; }, 山森 = (x, y) => 引く(山林, x, y);
   for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) { const o = (j * mw + i) * 4, v = 山森(i / mk, j / mk), w = 引く(疎林, i / mk, j / mk); if (v > 0.004) 甲素[o + 1] = Math.min(255, v * 255); if (w > 0.004) 甲素[o + 2] = Math.min(255, w * 255); } ga.putImageData(甲絵, 0, 0);
-  刻む("道・川・森の図");
+  if (実.田) 田を描く(乙, 実, mk); 刻む("道・川・森の図");
 
   /* 高さ。盤の内は実際の標高（川は岸から掘ってある）、外も実際の標高。境では、外を盤の縁の高さに寄せて段を作らない */
   const 刻み = 実.s, gw = 実.gw, gh = 実.gh, 高 = 実.内, { 外余, g: og, ow, oh } = 実;
@@ -46,8 +48,8 @@ export function 実の盤を量る(実, 設 = {}) {
   { const Ry = 乱(83), 間 = 設.山木の間 || 9.8, 残 = 設.残す木 == null ? 0.16 : 設.残す木; for (let j = 0; j * 間 < FH; j++) for (let i = 0; i * 間 < FW; i++) { const x = (i + 0.5) * 間, y = (j + 0.5) * 間, g = Math.min(林h - 1, Math.round(y / 林升)) * 林w + Math.min(林w - 1, Math.round(x / 林升)); if (山林[g] <= 0 && 疎林[g] <= 0) continue;
     const a = Ry(), b = Ry(), c = Ry(), d = Ry(), e = Ry(), X = x + (a - 0.5) * 間 * 0.95, Y = y + (b - 0.5) * 間 * 0.95, v = 山森(X, Y), 疎 = 引く(疎林, X, Y); if (X < 0 || Y < 0 || X > FW || Y > FH || 道隔(X, Y) < 4) continue;
     const 立つ = c <= v * 1.08, 独り = !立つ && c > 1 - 疎 * 残; if (!立つ && !独り) { if (d < v * (1 - v) * 3.4 + 疎 * 0.18) { 植える(X, Y, 2.2 + e * e * 5.6, 6, Math.floor(e * 2.99), a < 0.5 ? -1 : 1, b); 木数.山++; } continue; }
-    const 群 = n4(X / 165 + 11, Y / 165) + n4(X / 60, Y / 60 + 4) * 0.5 + (d - 0.5) * 0.34, 尾 = 尾根か(X, Y) / 255, 型 = 尾 > 0.66 && c < 0.42 || (独り && c < 0.93) ? (e < 0.5 ? 3 : 7) : 群 < 0.17 ? (e < 0.56 ? 4 : 5) : Math.floor(e * 2.99);
-    植える(X, Y, (5.7 + a * 3.4 + d * d * 4.4) * 木倍 * (型 < 3 ? 1.02 : 型 === 3 || 型 === 7 ? 0.84 : 0.80) * (独り ? 0.62 + b * 0.36 : mix(0.60, 1, sm(0.25, 0.95, v))), 型, Math.floor(b * 2.99), a < 0.5 ? -1 : 1, d); 木数.山++;
+    const 群 = n4(X / 165 + 11, Y / 165) + n4(X / 60, Y / 60 + 4) * 0.5 + (d - 0.5) * 0.34, 尾 = 尾根か(X, Y) / 255, 型 = 尾 > 0.66 && c < 0.42 || (独り && (実.柴 ? b < 0.84 : c < 0.93)) ? (e < 0.5 ? 3 : 7) : 群 < 0.17 ? (e < 0.56 ? 4 : 5) : Math.floor(e * 2.99);
+    植える(X, Y, (5.7 + a * 3.4 + d * d * 4.4) * 木倍 * (型 < 3 ? 1.02 : 型 === 3 || 型 === 7 ? 0.84 : 0.80) * (独り ? (実.柴 ? 0.40 + a * a * 0.52 : 0.62 + b * 0.36) : mix(0.60, 1, sm(0.25, 0.95, v))), 型, Math.floor(b * 2.99), a < 0.5 ? -1 : 1, d); 木数.山++;
     if (立つ && v < 0.93 && e < 0.62) { 植える(X + (c - 0.5) * 11, Y + (e / 0.62 - 0.5) * 11, 2.4 + b * b * 5.2, 6, Math.floor(a * 2.99), d < 0.5 ? -1 : 1, b); 木数.山++; } } }
   /* 盤の外の縁の林。ここから先の森は、地の絵だけで表す */
   { const Ro = 乱(61), n = Math.round((FW + FH) * 1.4), 外林 = (x, y) => 実.森外[clamp(Math.round((y + 外余) / og), 0, oh - 1) * ow + clamp(Math.round((x + 外余) / og), 0, ow - 1)] / 255; for (let i = 0; i < n; i++) { const s = Ro() * 2 * (FW + FH), o = 8 + Ro() * 560, [x, y] = s < FW ? [s, -o] : s < 2 * FW ? [s - FW, FH + o] : s < 2 * FW + FH ? [-o, s - 2 * FW] : [FW + o, s - 2 * FW - FH], r = Ro(), q = Ro(); if (外林(x, y) < 0.35 + r * 0.4) continue; 植える(x, y, (18 + q * 12) * 木倍 / 2.3, r < 0.6 ? Math.floor(r * 5) : 3 + Math.floor((r - 0.6) * 7.4), Math.floor(q * 2.99), q < 0.5 ? -1 : 1, r); 木数.外++; } }

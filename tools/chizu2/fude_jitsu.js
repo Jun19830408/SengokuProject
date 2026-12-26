@@ -33,6 +33,8 @@ uniform sampler2D u_nrm;uniform float u_st;uniform vec2 u_f;flat out vec2 坂;
   /* 木の色。今の衛星の画に寄せて、青みを抑え、木ごとの違いを広げる */
   [`mix(vec3(.72,.84,.84),vec3(1.30,1.18,.92),u.y)`, `mix(vec3(.74,.82,.86),vec3(1.12,1.08,.94),u.y)`],
   [`pow(u_ma.x/max(D,1.),1.35)`, `pow(u_ma.x/max(D,1.),2.0)`],
+  /* 道。幅が狭いので、縁の揺らぎを小さくする（大きいままだと、道が点線のように途切れて見える） */
+  [`float e=d+(a.r-.5)*15.+(b.g-.5)*13.;float 土=1.-smoothstep(-15.,9.,e);`, `float e=d+(a.r-.5)*6.+(b.g-.5)*5.;float 土=1.-smoothstep(-8.,6.,e);`],
   /* 盤の縁で道と村の土を消す */
   [`return vec4(原,1.-smoothstep(-5.,2.,d),`, `float 内=1.-smoothstep(0.,30.,length(max(vec2(0.),max(-p,p-u_f))));原*=内;return vec4(原,(1.-smoothstep(-2.4,1.6,d))*内,`],
   /* 川底は水の色にする（遠くでは地の網が粗くなり、細い川の水面が地の下に隠れて途切れるため） */

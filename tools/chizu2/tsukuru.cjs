@@ -1,9 +1,9 @@
 /* 新しい地図の試しページを一枚にする。node tools/chizu2/tsukuru.cjs <出す先> [印]
 
-   見本二（いまの地形のまま描き方だけを新しくした盤）・見本三（地形の置き方も変えた盤）・関ヶ原（実際の標高と森から起こした盤）を、指で動かして眺め、速さを測るためのもの。
+   見本二（いまの地形のまま描き方だけを新しくした盤）・見本三（地形の置き方も変えた盤）・関ヶ原（実際の標高から起こし、草木を合戦の頃に寄せた盤）を、指で動かして眺め、速さを測るためのもの。
    ゲームとは別のページ（dist/chizu2/index.html → /chizu2/）で、ゲーム本体（src）には入れていない。組み立ては kumi.cjs を見よ。
      gl.js 描く道具　chikei.js 盤を量る　buhin.js 盤を量る部品　sozai.js 草・土・木の素材　fude.js 筆（GLSL）　egaku.js 描き手　hei.js 兵の棚　bamen.js 場面　iri.js 画面
-     実際の土地 … moto/ 詰めた地形の元（moto.cjs・moto.py で作る）　fugou.js 詰める・解く　jitsu.js 地形を起こす　chikei_jitsu.js 盤を量る　fude_jitsu.js 筆
+     実際の土地 … moto/ 詰めた地形の元（moto.cjs・moto.py で作る）　fugou.js 詰める・解く　jitsu.js 地形を起こす　chikei_jitsu.js 盤を量る　fude_jitsu.js 筆　toji.js 合戦の頃の草木
    ブラウザの記憶は読みも書きもしない */
 const fs = require('fs'), path = require('path'), esbuild = require('esbuild'), { 組む } = require('./kumi.cjs');
 const 先 = process.argv[2], 印 = process.argv[3] || ''; if (!先) { console.error('出す先を渡してください'); process.exit(1); }
