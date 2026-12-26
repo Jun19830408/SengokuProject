@@ -2,7 +2,8 @@
    陸の街道（data/roads.js の 街道・山道・難所）の一本ずつに、michi.py で戦場の所を選んで書き付けを作り、moto.cjs で標高と林と水を起こして
    詰める。出すものは <出す先>/<城id>--<城id>.json（城の並びは roads.js のとおり）と、一覧 <出す先>/ichiran.json。
    名を渡せばその街道だけ、渡さなければ、まだ無いものをすべて作る（途中で止めても、同じ命令で続きから）。
-   名のある古戦場は koko.json に場所を書く（"城id--城id": { 経: 経度, 緯: 緯度, 名: "…", 出典: "…" }）。そこを戦場にする。
+   名のある古戦場は koko.json に場所を書く（"城id--城id": { 経: 経度, 緯: 緯度, 名: "…", 出典: "…" }）。そのあたりを戦場にする
+   （道筋が古戦場のそばを通れば、古戦場にいちばん近い道の上。離れていれば、古戦場を通る道筋に引き直す。michi.py）。
    環境 PY … numpy・scipy・Pillow・rasterio の入った python、HIKAE … 取り寄せたタイルの控えの置き場、DOUJI … 同時に走らせる数（既定 2） */
 const fs = require('fs'), os = require('os'), path = require('path'), { execFile } = require('child_process'), esbuild = require('esbuild');
 const 根 = path.join(__dirname, '../..'), 出 = path.resolve(process.argv[2] || ''), 名ら = process.argv.slice(3);

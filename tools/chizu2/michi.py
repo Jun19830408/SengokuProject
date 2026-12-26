@@ -2,7 +2,9 @@
 #   python michi.py <城と街道.json> <控えの置き場> <出す先の置き場> <城の id> <城の id> <名> [経度 緯度]
 #   城と街道.json … { 城: { id: [名, 経度, 緯度, 国] }, 道: [[id, id, 里, 質]] }（data/castles.js と data/roads.js から michi.cjs が写す）
 #   二つの城の間を、坂と水を避けて歩きやすい道筋で結び、その道の上で「ほどよい野と山がそろい、水の少ない所」を戦場に選ぶ。
-#   経度と緯度を渡せば、そこを戦場にする（名のある古戦場。場所は出典で確かめて koko.json に書く）。道筋もそこを通す。
+#   経度と緯度を渡せば、そのあたりを戦場にする（名のある古戦場。場所は出典で確かめて koko.json に書く）。道筋が古戦場から千五百米の
+#   内を通るなら、道筋はそのままに、古戦場にいちばん近い道の上を戦場のまん中にする（道を古戦場へ曲げると、盤のまん中で街道が折れる）。
+#   それより離れていれば、古戦場を通る道筋に引き直して、古戦場そのものをまん中にする。
 #   川筋は標高から水の集まりを量って拾い、村は平らで乾いた道の脇か山裾に置く（どちらも実際の川や村を写したものではない。おおよそ）。
 #   標高 … AWS Terrain Tiles　今の水と森 … ESA WorldCover 2021 v200（CC BY 4.0）　いるもの：numpy・scipy・Pillow・rasterio
 import json, math, os, sys, heapq, urllib.error, urllib.request, time
@@ -128,10 +130,15 @@ def 川筋(T, 窓, 数=6):
     return 出, 水
 if __name__ == '__main__':
     t0 = time.time(); a, b, 名 = sys.argv[4:7]; 指 = [float(v) for v in sys.argv[7:9]]; A, B = D['城'][a], D['城'][b]; 種 = next((r[3] for r in D['道'] if {r[0], r[1]} == {a, b}), '街道'); FWm, FHm = float(os.environ.get('HABA', 9000)), float(os.environ.get('TAKE', 6000))
-    余 = .085; T = 地(min(A[1], B[1]) - 余, min(A[2], B[2]) - 余, max(A[1], B[1]) + 余, max(A[2], B[2]) + 余, 60, 11); P = 道筋(T, T.升(A[1], A[2]), T.升(B[1], B[2])); (点, k, 野, 起, 水, t), 着, L = 所を選ぶ(T, P); lo, la = 指 if 指 else T.経(*P[k])
-    if 指:      # 指した所を通る道筋に引き直す（城から指した所まで、指した所からもう一つの城まで）
-        P1, P2 = 道筋(T, T.升(A[1], A[2]), T.升(lo, la)), 道筋(T, T.升(lo, la), T.升(B[1], B[2])); P = np.vstack([P1, P2[1:]]); 着 = float(np.hypot(*np.diff(P1, axis=0).T).sum() * T.刻); L = float(np.hypot(*np.diff(P, axis=0).T).sum() * T.刻)
-    print(f'{A[0]}〜{B[0]}（{種}）　道のり {L/1000:.1f}km　戦場 {lo:.4f},{la:.4f}（{A[0]}から {着/1000:.1f}km）　野 {野:.2f}　起伏 {起:.0f}m　水 {水:.2f}　評 {点:.2f}')
+    余 = .085; T = 地(min(A[1], B[1]) - 余, min(A[2], B[2]) - 余, max(A[1], B[1]) + 余, max(A[2], B[2]) + 余, 60, 11); P = 道筋(T, T.升(A[1], A[2]), T.升(B[1], B[2])); (点, k, 野, 起, 水, t), 着, L = 所を選ぶ(T, P); lo, la = T.経(*P[k]); 指の書き = ''
+    if 指:
+        px, py = T.升(*指); 離 = np.hypot(P[:, 0] - px, P[:, 1] - py) * T.刻; i = int(離.argmin())
+        if 離[i] <= 1500:      # 道筋が古戦場のそばを通る。道筋はそのままに、古戦場にいちばん近い道の上を戦場にする
+            lo, la = T.経(*P[i]); 着 = float(np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))][i] * T.刻); 指の書き = f'　古戦場 {指[0]:.4f},{指[1]:.4f} まで {離[i]:.0f}m（道筋はそのまま）'
+        else:                  # 道筋が古戦場から離れている。指した所を通る道筋に引き直す（城から指した所まで、指した所からもう一つの城まで）
+            lo, la = 指; P1, P2 = 道筋(T, T.升(A[1], A[2]), T.升(lo, la)), 道筋(T, T.升(lo, la), T.升(B[1], B[2])); P = np.vstack([P1, P2[1:]]); 着 = float(np.hypot(*np.diff(P1, axis=0).T).sum() * T.刻); L = float(np.hypot(*np.diff(P, axis=0).T).sum() * T.刻)
+            指の書き = f'　古戦場をまん中に（もとの道筋から {離[i]:.0f}m。道筋を引き直した）'
+    print(f'{A[0]}〜{B[0]}（{種}）　道のり {L/1000:.1f}km　戦場 {lo:.4f},{la:.4f}（{A[0]}から {着/1000:.1f}km）　野 {野:.2f}　起伏 {起:.0f}m　水 {水:.2f}　評 {点:.2f}' + 指の書き)
     KX, KY = T.KX, T.KY; w, e, n, s = lo - FWm / 2 / KX, lo + FWm / 2 / KX, la + FHm / 2 / KY, la - FHm / 2 / KY; 外 = 7000; U = 地(w - 外 / KX, s - 外 / KY, e + 外 / KX, n + 外 / KY, 40, 12)
     # 道：広い図の道筋が窓に入る所と出る所を結んで、細かい升で引き直す
     G = np.array([T.経(*p) for p in P]); 内 = (G[:, 0] > w - .004) & (G[:, 0] < e + .004) & (G[:, 1] > s - .004) & (G[:, 1] < n + .004); ix = np.where(内)[0]; 道 = []
