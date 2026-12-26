@@ -528,10 +528,12 @@ export function BattleScreen({ ctx, land, onEnd }) {
       // 鳴らしたい音の列も、委ねているあいだは鳴らさずに捨てる（決着の締めだけを鳴らす）
       if (委ねRef.current) { if (b.音) b.音.length = 0; 兵の音を掛ける(null); handle = requestAnimationFrame(loop); return; }
       const 遠 = 遠Ref.current;                 // 遠近のある眺め（実際の土地の合戦だけ）。支度が済むまでは戦を進めない
+      let 算ms = 0;                              // このコマで戦の計算に掛かった時
       if (b.phase === "fight" && sp > 0 && !(遠 && 遠.段 === "支度")) {
         /* 早送り（上の 早送りの速さ）は、一コマを幾つかの刻みに割って踏む */
-        const 回 = Math.max(1, Math.ceil(sp / 一歩の上限 - 1e-9));
+        const 回 = Math.max(1, Math.ceil(sp / 一歩の上限 - 1e-9)), 算始 = performance.now();
         for (let i = 0; i < 回 && b.phase === "fight"; i++) stepBattle(b, (dt * sp) / 回);
+        算ms = performance.now() - 算始;
         /* 選んでいた組下の組が預かる隊へ戻ったなら（hitori/kumishita.js 組を戻す）、預かる隊を選び直す */
         if (身分 === "物頭" && b.組下 && selRef.current && 一人Ref.current && selRef.current !== 一人Ref.current.隊id
           && !b.corps.some((c) => c.id === selRef.current)) pickCorps(一人Ref.current.隊id);
@@ -539,6 +541,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
       /* 一人働き（足軽・物頭）の城攻めの夜：翌日も強攻するか兵糧攻めに移るかは総大将の判断なので、
          委ねたときと同じ采配の思案で夜を越す（朝の布陣も経ない。遊ぶ人の申し出の C：城攻め・籠城に出る） */
       if (身分 && b.phase === "night") { if (寄せ手の夜の思案(b) === "退く") 兵糧攻めに移る(b); else 夜を明かして焼く(b); force((n) => (n + 1) % 1000); }
+      /* 遠近の眺めは、描く細かさを「絵を描く時」だけで決める（battle/jitsu/shitsu.js）。戦の計算の時は、そこから差し引くために渡す。
+         遊ぶ人のご指示（案の一）：早送りで戦の計算が重いだけのときに、絵の細かさを落とさない */
+      if (遠) 遠.算ms = 算ms;
       音の列を鳴らす(b);                       // 理が積んだ音（知らせの有利・不利、鼓舞の勝鬨など）
       /* 地の焼きを少しずつ進める（GDD 8.11）。一コマ十ミリ秒を上限に汲み、
          焼き上がったら数コマかけて溶暗で差し替える。 */

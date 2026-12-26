@@ -16,6 +16,7 @@
 import { clamp, sm, rad } from "./gl.js";
 import { 描き手を作る, 眺めを作る, 地へ as 地へ下ろす, 質ら, 兵を整える手 } from "./egaku.js";
 import { 兵の棚を作る } from "./hei.js";
+import { 質の段, 始めの質, 軽い質, 段の率, 段が同じか, 質の番を作る } from "./shitsu.js";
 import { 当時の筆を作る } from "./toji.js";
 import { 実の盤を量る段 } from "./chikei_jitsu.js";
 import { 印の筆を作る } from "./shirushi.js";
@@ -23,13 +24,6 @@ import { 遠近の兵, 遠近の本陣の所 } from "../shinga.js";
 import { sideColor, 標識を描く, 空模様を被せる } from "../draw.js";
 import { 地の札 } from "../naname.js";
 
-/* 描く細かさの段。一秒に二十枚に届かないことが続いたら、一つずつ軽くする（その合戦のあいだ、戻さない） */
-const 質の段 = [
-  { 倍率: 1.5, 株: true, 木遠: 1200, 木残: 0.03 },
-  { 倍率: 1, 株: true, 木遠: 1200, 木残: 0.03 },
-  { 倍率: 1, 株: false, 木遠: 800, 木残: 0.02 },
-  { 倍率: 0.75, 株: false, 木遠: 460, 木残: 0.012 },
-];
 const 兵の限 = 26000, 兵間 = [800, 1600, 3000, 5500], 近い兵の限 = 22000;
 const 低い俯 = 20, 高い俯 = 54, 真上の俯 = 84;                       // 見下ろす角（度）。寄りきった所・引ききった所・「真上」
 const 無い範 = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
@@ -38,8 +32,12 @@ const 今ms = () => performance.now();
 export function 遠近を作る(場, 宿) {
   const { 実, 設 } = 場, { FW, FH } = 実;
   let 盤 = 場.量った盤 || null, 手 = null, 棚 = null, 兵手 = null, 筆 = null, cv = null;
-  let 段 = "支度", 進み = "地形を量っています", 軽 = false, 捨てた = false, 質 = 0, 質を決めた = false, 支度の手 = null, 支度始 = 今ms();
+  let 段 = "支度", 進み = "地形を量っています", 軽 = false, 捨てた = false, 支度の手 = null, 支度始 = 今ms();
   let 目 = null;                                                    // いまの眺め（据える が決める）
+  /* 描く細かさ（段の表と決まりは shitsu.js）。点比 … 機器の画素の細かさ、面 … 画の広さ（点）、番 … 段を上げ下げする番 */
+  let 点比 = 1;
+  const 面 = () => (目 ? 目.W * 目.H : 0);
+  const 番 = 質の番を作る({ 数: 質の段.length, 始め: 始めの質, 同じか: (i, j) => 段が同じか(i, j, 点比, 面()) });
   const 札の所 = new Map(), 印の所 = new Map();                      // 隊 → 名札の四角、馬印の点（画面の点。描くたびに控える）
 
   const 丈 = (x, y) => (盤 ? 盤.丈(x, y) : 場.引く(実.内, clamp(x, 0, FW), clamp(y, 0, FH)));
@@ -94,7 +92,7 @@ export function 遠近を作る(場, 宿) {
     const 元質 = 質ら[軽 ? "軽" : "標準"], 我 = cv, h = 描き手を作る(cv, 盤, { ...元質, 日方: 28, 日高: 36, 霞: 9000, 筆: 当時の筆を作る(設.季 || "秋"), 間引き: 2, 木明: 0.92, 木遠: 1200, 木残: 0.03 });
     if (!h) { 失う(); return; }
     /* 描く装置が止まったとき（記憶が足りない・ほかの頁に取られた）は、軽い描き方で支度からやり直す。二度目なら諦める */
-    cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (捨てた || 我 !== cv) return; if (軽) { 失う(); return; } 軽 = true; 質 = Math.max(質, 2); 片付ける(); 段 = "支度"; 支度の手 = null; });
+    cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (捨てた || 我 !== cv) return; if (軽) { 失う(); return; } 軽 = true; 番.据える(Math.max(番.質, 軽い質)); 片付ける(); 段 = "支度"; 支度の手 = null; });
     for (const s of h.支度()) { 進み = `${s}を支度しています`; yield; }
     棚 = 兵の棚を作る(h.G, { 寸: 1024, 層: 元質.札層, 限: 兵の限, 焼ms: 6, 側色: { P: [122, 200, 255], E: [255, 190, 182], Y: [255, 236, 160] } }); 兵手 = 兵を整える手(h, 棚, 遠近の兵, 兵の限, 兵間); 筆 = 印の筆を作る(h.G, 盤, h.日); 手 = h; 境を引く(); yield;
     /* はじめの眺めに映る兵の絵を、先に焼いておく（長くても五秒で切り上げる。残りは動かしながら焼く） */
@@ -116,7 +114,7 @@ export function 遠近を作る(場, 宿) {
   const 近い範 = (b) => { const [ex, ey, ez] = 目.線.目, 高 = Math.max(0, ey - 丈(clamp(ex, 0, FW), clamp(ez, 0, FH))), a = 目.形.向 * rad, 幅 = Math.atan(目.線.tn[0] * 1.12); let R = Math.min(1400, 目.焦 * 5.4 / 3.2); const R0 = 高 + 60; if (R < R0) return 無い範;
     for (;;) { const q = Math.sqrt(R * R - 高 * 高), 点 = [[ex, ez], ...[-幅, 0, 幅].map((d) => [ex + Math.cos(a + d) * q, ez + Math.sin(a + d) * q])], 範 = { x0: Math.min(...点.map((p) => p[0])) - 40, x1: Math.max(...点.map((p) => p[0])) + 40, y0: Math.min(...点.map((p) => p[1])) - 40, y1: Math.max(...点.map((p) => p[1])) + 40 }; let n = 0; for (const c of b.corps) if (!c.dead && !c.destroyed) for (const s of c.squads) if (s.men > 0 && s.x > 範.x0 && s.x < 範.x1 && s.y > 範.y0 && s.y < 範.y1) n += s.men; if (n <= 近い兵の限) return 範; R *= 0.85; if (R < R0) return 無い範; } };
   let 前整 = 0, 整えms = 0; const 兵を整える = (b, 秒, 焼ms) => { 寸を合わせる(率を()); const t = 今ms(); 兵手.出.隠す = 隠すか(b); 兵手.整える(b, 秒, 今の線(), { 範: 近い範(b), 焼ms }); 前整 = t; 整えms = 整えms * 0.8 + (今ms() - t) * 0.2; };
-  let 点比 = 1; const 率を = () => Math.min(質の段[質].倍率, 点比);
+  const 率を = () => 段の率(番.質, 点比, 面());
 
   /* 盤の境の線（遊ぶ人の申し出：範囲線だけ描き、撤退した部隊がこの線を越えたら完全撤退となるように） */
   let 境線 = null; const 境を引く = () => { 境線 = []; const 角 = [[0, 0], [FW, 0], [FW, FH], [0, FH]]; for (let k = 0; k < 4; k++) 境線.push([...角[k], ...角[(k + 1) % 4]]); };
@@ -143,17 +141,17 @@ export function 遠近を作る(場, 宿) {
   };
 
   /* ---- 一コマ ---- */
-  let 前刻 = 0, 遅さ = 0, 数え = 0, 見始め = 0;
-  const 質を見る = (ts) => { const dt = 前刻 ? ts - 前刻 : 16; 前刻 = ts; if (質を決めた || dt > 1500) return; if (!見始め) { 見始め = ts; return; } if (ts - 見始め < 2500) return; 遅さ += dt; 数え++; if (遅さ < 3000) return; if (遅さ / 数え > 50 && 質 < 質の段.length - 1) { 質++; 見始め = 0; } 遅さ = 数え = 0; };
+  /* 描く細かさを見直す。戦の計算に掛かった時（口.算ms。画面の側が毎コマ入れる）は、描く時から差し引く */
+  const 質を見る = (ts) => 番.見る({ ts, 算: 口.算ms, 寄り: 目.s, 焼き中: !!棚 && (棚.計.欠 > 0 || 棚.計.焼いたms > 0), 上限: 軽 ? 軽い質 : 0 });
   /* ctx … 上の画布、選 … { sel, selAll }、ts … このコマの刻（ミリ秒） */
-  const 描く = (ctx, b, 選, dpr, ts) => { if (段 !== "済" || !手 || !目) return false; 点比 = window.devicePixelRatio || 1; 質を見る(ts); const Q = 質の段[質], S = 手.設; S.木遠 = Q.木遠; S.木残 = Q.木残; 寸を合わせる(率を());
+  const 描く = (ctx, b, 選, dpr, ts) => { if (段 !== "済" || !手 || !目) return false; 点比 = window.devicePixelRatio || 1; 質を見る(ts); const Q = 質の段[番.質], S = 手.設; S.木遠 = Q.木遠; S.木残 = Q.木残; 寸を合わせる(率を());
     if (今ms() - 前整 >= Math.min(120, 整えms * 1.6) - 4) 兵を整える(b, ts / 1000, 口.焼ms); 印を並べる(b, 選); const 線 = 今の線();
     手.描く(線, ts / 1000, 棚, { 霞: 9000 * Math.max(1, 目.D / 2600), 株: Q.株, 地に: (光) => 筆.描く(光, 線, 率を(), b, 1 - sm(0.45, 0.8, 目.s)) });
     b.__一人ずつ = 見える隊(b); b.__cam = 目.s; 上を描く(ctx, b, 選, dpr); 口.選 = 選.sel || null; return true; };
   const 捨てる = () => { 捨てた = true; 片付ける(); if (typeof window !== "undefined" && window.__遠近 === 口) delete window.__遠近; };
   const 窓に出す = () => { if (typeof window !== "undefined") { window.__遠近 = 口; window.__焼き済み = true; 口.支度秒 = (今ms() - 支度始) / 1000; } };
 
-  const 口 = { get 段() { return 段; }, get 進み() { return 進み; }, get 目() { return 目; }, get 手() { return 手; }, get 棚() { return 棚; }, get 筆() { return 筆; }, get 質() { return 質; }, set 質(v) { 質 = clamp(v | 0, 0, 質の段.length - 1); 質を決めた = true; }, get cv() { return cv; }, get 隠れ() { return 隠れ; }, set 隠れ(v) { 隠れ = Math.max(0, v || 0); }, 支度秒: 0, 焼ms: 6 /* 一コマで兵の絵を焼く間（ミリ秒） */, 選: null /* いま選んでいる隊（確かめの道具が見る） */, 整えms: () => 整えms,
+  const 口 = { get 段() { return 段; }, get 進み() { return 進み; }, get 目() { return 目; }, get 手() { return 手; }, get 棚() { return 棚; }, get 筆() { return 筆; }, get 質() { return 番.質; }, set 質(v) { 番.決める(v); } /* 段を決めると、番は止まる（確かめの道具が使う） */, 質の様子: () => ({ 質: 番.質, 率: 率を(), 試し中: 番.試し中, 決めた: 番.決めたか, ...(番.控え ? { 描: 番.控え.描, 間: 番.控え.間, 算: 番.控え.算 } : {}), 覚え: 番.覚え }), 算ms: 0 /* このコマで戦の計算に掛かった時（ミリ秒。画面の側が入れる） */, get cv() { return cv; }, get 隠れ() { return 隠れ; }, set 隠れ(v) { 隠れ = Math.max(0, v || 0); }, 支度秒: 0, 焼ms: 6 /* 一コマで兵の絵を焼く間（ミリ秒） */, 選: null /* いま選んでいる隊（確かめの道具が見る） */, 整えms: () => 整えms,
     進める, 据える, 写す, 地へ, 合わせる, ずらす, 収める, 縮みの限り, 見えるか, 隊を当てる, 芯で当てる, 描く, 捨てる };
   return 口;
 }
