@@ -18,7 +18,7 @@ function 引き伸ばす(V, w, h, s, 余, gw, gh, g, 外) {
   for (let j = 0; j < gh; j++) { const r = [0, 1, 2, 3].map((q) => clamp(cy[j] - 1 + q, 0, h - 1) * gw), [a, b, c, d] = vy.subarray(j * 4, j * 4 + 4); for (let i = 0; i < gw; i++) 出[j * gw + i] = 中[r[0] + i] * a + 中[r[1] + i] * b + 中[r[2] + i] * c + 中[r[3] + i] * d; }
   return 出; }
 /* 五つの升で均すことを n 度くり返す */
-function 均す(V, w, h, n) { let a = Float32Array.from(V), b = new Float32Array(V.length); for (let k = 0; k < n; k++) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; b[o] = (a[o] * 2 + a[i ? o - 1 : o] + a[i < w - 1 ? o + 1 : o]) / 4; } for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; a[o] = (b[o] * 2 + b[j ? o - w : o] + b[j < h - 1 ? o + w : o]) / 4; } } return a; }
+export function 均す(V, w, h, n) { let a = Float32Array.from(V), b = new Float32Array(V.length); for (let k = 0; k < n; k++) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; b[o] = (a[o] * 2 + a[i ? o - 1 : o] + a[i < w - 1 ? o + 1 : o]) / 4; } for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; a[o] = (b[o] * 2 + b[j ? o - w : o] + b[j < h - 1 ? o + w : o]) / 4; } } return a; }
 /* 折れ線を、点を通るなめらかな線に直す（刻みはおよそ 歩）。三つめの値（水の位）も一緒に運ぶ */
 function 曲げる(P, 歩) { const o = []; for (let i = 0; i + 1 < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[i], c = P[i + 1], d = P[Math.min(P.length - 1, i + 2)], m = Math.max(2, Math.floor(Math.hypot(c[0] - b[0], c[1] - b[1]) / 歩)); for (let k = 0; k < m; k++) { const t = k / m, q = (n) => 0.5 * (2 * b[n] + (c[n] - a[n]) * t + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * t * t + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * t * t * t); o.push(b.length > 2 ? [q(0), q(1), mix(b[2], c[2], t)] : [q(0), q(1)]); } } o.push(P[P.length - 1].slice()); return o; }
 
@@ -55,6 +55,9 @@ export function 実を起こす(元) {
   const 道 = 元.道.map((r) => ({ 名: r.名, 幅: r.幅, 節: 曲げる(r.点, 14) })), 実 = { 名: 元.名, FW, FH, s, gw, gh, 内: 盤内, g, ow, oh, 外余, 外, 森, 森外, 川, 道, 村: 元.村, 陣: 元.陣 || {} };
   実.家 = 家を並べる(実); return 実;
 }
+
+/* 橋。道が川を横切る所に架ける（河原の広い川は、歩いて渡る）。規則（ba.js）と絵（chikei_jitsu.js）が、同じ所を使う */
+export function 橋を拾う(実) { const 出 = []; for (const d of 実.道) for (const r of 実.川) { if (r.河原) continue; for (let i = 0; i + 1 < d.節.length; i++) for (let j = 0; j + 1 < r.節.length; j++) { const [ax, ay] = d.節[i], [bx, by] = d.節[i + 1], [cx, cy] = r.節[j], [ex, ey] = r.節[j + 1], q = (bx - ax) * (ey - cy) - (by - ay) * (ex - cx); if (!q) continue; const s = ((cx - ax) * (ey - cy) - (cy - ay) * (ex - cx)) / q, u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / q; if (s < 0 || s >= 1 || u < 0 || u >= 1) continue; const l = Math.hypot(bx - ax, by - ay), n = [(bx - ax) / l, (by - ay) / l], 斜 = Math.abs(q) / l / Math.hypot(ex - cx, ey - cy); 出.push({ cx: ax + (bx - ax) * s, cy: ay + (by - ay) * s, nx: n[0], ny: n[1], ux: -n[1], uy: n[0], 長: d.幅 / 2, 半: Math.min(40, r.幅 / 2 / Math.max(0.4, 斜) + 3), 床: r.位[j] + 2.6 }); } } return 出; }
 
 /* 家並み。村の内の街道に沿って三列に並べる（宿場は詰めて、村はまばらに）。街道から外れた村は、丸く散らす。数と所は見映えのための仮のもの */
 function 家を並べる(実) { const { FW, FH, s, gw, gh, 内 } = 実, R = 乱(5), 家 = [], 高 = (x, y) => 内[clamp(Math.floor(y / s), 0, gh - 1) * gw + clamp(Math.floor(x / s), 0, gw - 1)], 近い = (P, x, y, r) => { const q = r * r; for (const p of P) { const a = p[0] - x, b = p[1] - y; if (a * a + b * b < q) return true; } return false; };

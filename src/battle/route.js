@@ -1,4 +1,4 @@
-import { FIELD, RIVER, RIVERS, TERRAIN, hasRiver, 地形の代, terrainAt } from "./field.js";
+import { FIELD, RIVER, RIVERS, TERRAIN, hasRiver, 地形の代, terrainAt, 実の場 } from "./field.js";
 import { 柵の一覧 } from "./saku.js";
 import { MAP } from "./castleMap.js";
 
@@ -39,10 +39,12 @@ export const 通りにくさ = {
      破れた柵は杭の間を抜けるだけで、湿地の半分ほど */
   saku: 30,
   sakuyabure: 2.0,
+  /* 実際の土地の野だけの地（battle/jitsu/ba.js）。登り下りの費えは傾きから別に足す（下の 重さを引く） */
+  kusayama: 1.12, kyushamen: 1.5, yamamori: 2.4, ta: 1.35, fukada: 2.6, ogawa: 2.4,
 };
 
 // 押し渡ると決めた隊のための目。水を厭わず、地物だけを避ける。
-const 押し渡る目 = { ...通りにくさ, deep: 2.2, ford: 1.4 };
+const 押し渡る目 = { ...通りにくさ, deep: 2.2, ford: 1.4, ogawa: 1.3 };
 /* 城方が橋を落とした野の目（field.js 橋を落とす）。
 
    城攻めの盤では、橋は城山の脇に架けてある。橋があれば寄せ手は橋まで回り込み、
@@ -78,6 +80,20 @@ function 網を張る() {
   }
   網 = { w, h, 地 }; 網の印 = 印;
   return 網;
+}
+
+/* 実際の土地の野（field.js 実の場）の升の重さと高さ。升の芯の一点ではなく、升の内の地の割で重さを出す（十歩に足りない
+   小川も、升の芯に掛からずとも費えに入る）。淵と柵の升だけは、これまでどおり升の名で量る。ほかの野では null */
+function 重さを引く(g, 目) {
+  if (!実の場) return null;
+  if (!g.重ら) g.重ら = new Map();
+  let r = g.重ら.get(目);
+  if (!r) {
+    r = 実の場.網(升, (t) => 費(t, 目));
+    for (let k = 0; k < g.地.length; k++) if (g.地[k] === "deep" || g.地[k] === "saku" || g.地[k] === "sakuyabure") r.重[k] = 費(g.地[k], 目);
+    g.重ら.set(目, r);
+  }
+  return r;
 }
 
 /* 小さな二分ヒープ。升目が一万を超えるので、開いた表を舐めていては間に合わない。 */
@@ -121,6 +137,7 @@ export function 野の道(x0, y0, x1, y1, opt = {}) {
   const g = 網を張る();
   const { w, h, 地 } = g;
   const 目 = opt.押し渡る ? 押し渡る目 : RIVER.落ちた橋 ? 落橋の目 : 通りにくさ;
+  const 実 = 重さを引く(g, 目);                          // 実際の土地の野の、升の重さと高さ（ほかの野では null）
   const ix = (x) => Math.max(0, Math.min(w - 1, Math.floor(x / 升)));
   const iy = (y) => Math.max(0, Math.min(h - 1, Math.floor(y / 升)));
   const S = iy(y0) * w + ix(x0), T = iy(y1) * w + ix(x1);
@@ -153,7 +170,9 @@ export function 野の道(x0, y0, x1, y1, opt = {}) {
         if (済[nk]) continue;
         // 斜めは、縦横どちらかが同じくらい安いときだけ（角を舐めて淵へ落ちぬように）
         const 歩 = di && dj ? Math.SQRT2 : 1;
-        const c2 = gc[cur] + ((費(地[cur], 目) + 費(地[nk], 目)) / 2) * 歩;
+        const c2 = gc[cur] + (実
+          ? ((実.重[cur] + 実.重[nk]) / 2) * 歩 / 実の場.坂の割((実.高[nk] - 実.高[cur]) / (升 * 歩))   // 登りと急な下りは、足の割だけ費えが増す
+          : ((費(地[cur], 目) + 費(地[nk], 目)) / 2) * 歩);
         if (c2 < gc[nk]) { gc[nk] = c2; prev[nk] = cur; 開.push(nk, c2 + 見(nk)); }
       }
     }
@@ -170,13 +189,15 @@ export function 野の道(x0, y0, x1, y1, opt = {}) {
      集落にいる刻が増えた（tests/chikei。百分の十三を超えた） */
   const 渡り場の脇か = (k) => {
     const i = k % w, j = (k / w) | 0;
+    let 渡 = false, 淵 = !実;                             // 実際の土地の野の浅瀬は、どこからでも渡れる。淵の隣の渡り場だけを狭める
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const ni = i + di, nj = j + dj;
       if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
       const t = 地[nj * w + ni];
-      if (t === "bridge" || t === "ford") return true;
+      if (t === "bridge" || t === "ford") 渡 = true;
+      if (t === "deep") 淵 = true;
     }
-    return false;
+    return 渡 && 淵;
   };
   const 道 = [], 番ら = [];                             // 番ら … 道の地点が 列 の何番目の升か（下の 淵をかすめぬよう繕う）
   let 前の向き = null;
@@ -323,9 +344,9 @@ function 淵をかすめぬよう繕う(道, 番ら, 列, w, x0, y0, x1, y1) {
 /* 道のりの図。ある所（x0, y0）から野のどの升へも、道さがしと同じ勘定（通りにくさ）でどれだけ掛かるかを一度に出す。
    柵の場を選ぶ（saku.js 場を選ぶ）のに使う。返すのは { w, h, 升, 値, 重 }。値も重も「平地の歩」に直してある */
 export function 道のりの図(x0, y0) {
-  const { w, h, 地 } = 網を張る(), N = w * h;
-  const 重 = new Float32Array(N), 値 = new Float32Array(N).fill(Infinity), 済 = new Uint8Array(N);
-  for (let k = 0; k < N; k++) 重[k] = 費(地[k], 通りにくさ);
+  const g = 網を張る(), { w, h, 地 } = g, N = w * h, 実 = 重さを引く(g, 通りにくさ);
+  const 重 = 実 ? 実.重 : new Float32Array(N), 値 = new Float32Array(N).fill(Infinity), 済 = new Uint8Array(N);
+  if (!実) for (let k = 0; k < N; k++) 重[k] = 費(地[k], 通りにくさ);
   const S = Math.max(0, Math.min(h - 1, Math.floor(y0 / 升))) * w + Math.max(0, Math.min(w - 1, Math.floor(x0 / 升)));
   const 開 = ヒープ(); 値[S] = 0; 開.push(S, 0);
   while (開.len()) {
@@ -334,7 +355,8 @@ export function 道のりの図(x0, y0) {
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const ni = ci + di, nj = cj + dj; if ((!di && !dj) || ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
       const nk = nj * w + ni; if (済[nk]) continue;
-      const v = 値[cur] + (重[cur] + 重[nk]) / 2 * 升 * (di && dj ? Math.SQRT2 : 1);
+      const 歩 = di && dj ? Math.SQRT2 : 1;
+      const v = 値[cur] + (重[cur] + 重[nk]) / 2 * 升 * 歩 / (実 ? 実の場.坂の割((実.高[nk] - 実.高[cur]) / (升 * 歩)) : 1);
       if (v < 値[nk]) { 値[nk] = v; 開.push(nk, v); }
     }
   }

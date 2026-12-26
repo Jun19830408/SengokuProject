@@ -5,9 +5,9 @@ import { 地の丈, 水面の丈 } from "./src/battle/naname.js";
 import { 野を焼く, 野の川筋, 野の橋 } from "./src/battle/shinga.js";
 import { 木立を据える, 埋め木, 野の散木 } from "./src/battle/mori.js";
 import { 家々を据える } from "./src/battle/sato.js";
-import { TAU, clamp, mix, sm, 画布 } from "./gl.js";
-import { 乱 } from "./sozai.js";
-import { 揺らぎ, 隔てを読む, 隔ての図, 面の向きを量る, 木を升に分ける, 水の帯, 家と橋を組む, 外の網 } from "./buhin.js";
+import { TAU, clamp, mix, sm, 画布 } from "./src/battle/jitsu/gl.js";
+import { 乱 } from "./src/battle/jitsu/sozai.js";
+import { 揺らぎ, 隔てを読む, 隔ての図, 面の向きを量る, 木を升に分ける, 水の帯, 家と橋を組む, 外の網 } from "./src/battle/jitsu/buhin.js";
 
 const 節の = (r) => r.節.map((p) => (p.x != null ? [p.x, p.y] : [p[0], p[1]]));
 

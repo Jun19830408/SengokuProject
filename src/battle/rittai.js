@@ -16,10 +16,10 @@
    ここにあるのは描きだけで、理には一切関わらない。
    ========================================================================== */
 const TAU = Math.PI * 2;
-const EL = 35 * Math.PI / 180;
-const CE = Math.cos(EL), SE = Math.sin(EL);
-export const GZ = SE, GY = CE;
-const V = [0, SE, CE];                                   // 兵から写しへ
+let EL = 35 * Math.PI / 180;
+let CE = Math.cos(EL), SE = Math.sin(EL);
+export let GZ = SE, GY = CE;
+let V = [0, SE, CE];                                     // 兵から写しへ
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -31,11 +31,20 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const sm = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 const frac = (v) => v - Math.floor(v);
-export const SUN = norm([-0.5, 0.82, -0.28]);
+export let SUN = norm([-0.5, 0.82, -0.28]);
 const FILL = norm([0.45, 0.3, 0.84]);
-const HALF = norm(add(SUN, V));
+let HALF = norm(add(SUN, V));
 /* 影の落ちる向き（高さ一m あたりの地のずれ） */
-export const 影X = -SUN[0] / SUN[1], 影Z = -SUN[2] / SUN[1];
+export let 影X = -SUN[0] / SUN[1], 影Z = -SUN[2] / SUN[1];
+/* 焼く眺めを替える口。遠近のある眺め（battle/jitsu/hei.js）では、見下ろす角と日の向きがその時々で違う。
+   仰 … 見上げの角（度）、日 … 日の向き [右, 上, 手前]。焼き終えたら必ず 焼く眺めを戻す を呼び、盤の斜めの眺めの値へ戻す
+   （ほかの戦の兵の絵は、いつもの三十五度の眺めで焼く） */
+const 元の眺め = { EL, CE, SE, V, SUN, HALF, 影X, 影Z };
+export function 焼く眺めを据える(仰, 日) {
+  EL = 仰 * Math.PI / 180; CE = Math.cos(EL); SE = Math.sin(EL); GZ = SE; GY = CE; V = [0, SE, CE];
+  SUN = norm(日); HALF = norm(add(SUN, V)); 影X = -SUN[0] / Math.max(0.12, SUN[1]); 影Z = -SUN[2] / Math.max(0.12, SUN[1]);
+}
+export function 焼く眺めを戻す() { ({ EL, CE, SE, V, SUN, HALF, 影X, 影Z } = 元の眺め); GZ = SE; GY = CE; }
 
 /* 面の明るさ（n … 面の向き） */
 function lum(n) {
@@ -380,7 +389,8 @@ function 槍を置く(C, 槍, o, z) {
   const 色 = 色組[o.側] || 色組.P, { 世 } = C, S = o.焼 ? C.S0 : C.S, px = (m) => m * C.K;
   const Av = 世(槍.a), Bv = 世(槍.b), A = S(Av), B = S(Bv);
   if (z == null) z = C.奥(lerp3(Av, Bv, 0.3));
-  if (o.焼) C.槍 = { a: A, b: B, 地a: C.地(Av), 地b: C.地(Bv), z };
+  if (o.焼) C.槍 = { a: A, b: B, 地a: C.地(Av), 地b: C.地(Bv), z, 世a: Av, 世b: Bv };
+  if (o.柄無し) return;                                  // 遠近のある眺めでは、長柄は立体の所の二点を結ぶ別の札にする
   const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
   const 穂 = Math.min(L * 0.5, px(槍の寸.穂)), w = C.細(px(槍の寸.柄), o.柄細 || 0.9);
   const 口倍 = o.口金 == null ? 1 : o.口金;
@@ -607,7 +617,7 @@ function 人を着せる(C, 姿, o) {
       /* 焼く絵には指物を入れない（差す兵と差さぬ兵が同じ絵を使う）。竿の肩の高さの点と先を控えておき、貼る側が竿を線で引いて旗を重ねる。
          前 … 竿が頭より手前にあるか（背を向けた兵）。手前なら肩から引き、奥なら頭の上から引く */
       const 肩w = 世(途(1.44)), 上w = 世(上3);
-      C.指 = { 肩: C.S0(肩w), 上: C.S0(上w), 地肩: C.地(肩w), 地上: C.地(上w), 前: 奥(肩w) > 奥(世(姿.頭)), 回: 姿.肩回し };
+      C.指 = { 世肩: 肩w, 世上: 上w, 肩: C.S0(肩w), 上: C.S0(上w), 地肩: C.地(肩w), 地上: C.地(上w), 前: 奥(肩w) > 奥(世(姿.頭)), 回: 姿.肩回し };
     } else {
       const 竿色 = 指物の寸.竿色, 肩3 = 途(1.44), 頭上3 = 途(1.86);
       C.肢(下3, 肩3, 0.013, 0.013, 竿色, { 最小: 0.6, z: 奥(世(下3)) - 0.02 });          // 胴の陰（前から見れば胴に隠れ、後ろから見れば背の上）
@@ -639,8 +649,8 @@ function 人を着せる(C, 姿, o) {
   }
   if (得.竿) {                                                   // 馬印の竿と、その先の印
     const { a, b, 向 } = 得.竿;
-    C.肢(a, b, 0.02, 0.016, 馬印の寸.竿色, { 最小: 0.8, z: 奥(世(姿.手R)) + 0.03, 枠外: !!o.焼, 影: !o.焼 });
-    if (o.焼) { const aw = 世(a), bw = 世(b); C.竿 = { a: C.S0(aw), b: C.S0(bw), 地a: C.地(aw), 地b: C.地(bw) }; }
+    if (!o.柄無し) C.肢(a, b, 0.02, 0.016, 馬印の寸.竿色, { 最小: 0.8, z: 奥(世(姿.手R)) + 0.03, 枠外: !!o.焼, 影: !o.焼 });
+    if (o.焼) { const aw = 世(a), bw = 世(b); C.竿 = { 世a: aw, 世b: bw, a: C.S0(aw), b: C.S0(bw), 地a: C.地(aw), 地b: C.地(bw) }; }
     else 馬印を置く(C, b, 向, o.馬印 || "長旗", 色, null);
   }
   /* ---- 腰の刀 ---- */

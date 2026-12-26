@@ -2,7 +2,7 @@ import { battleAI } from "./ai.js";
 import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す } from "./castleMap.js";
 import { ROW, SP, corpsMax, corpsMen, notify, placeSquads, 前列を入れ替える, 支えの向き数, 支えの幅, 空 } from "./corps.js";
 import { 組の鍵 } from "../core/roster.js";
-import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 地の高さ, 仮橋を架ける, 率いの刻比 } from "./field.js";
+import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 足もとの高さ, 坂の足, 実の場, 仮橋を架ける, 率いの刻比 } from "./field.js";
 import { clamp, fmt } from "../core/util.js";
 import { 角を切るか, 細かく回る, 繕いの輪 } from "./route.js";
 import { 柵を踏めるか, 柵を挟む, 突撃を阻む, 柵越しの倍, 柵を斬る, 柵を整える, 柵を解く, 柵を置く } from "./saku.js";
@@ -1055,7 +1055,7 @@ export function stepBattle(b, dt) {
      一点で測るのではなく、踏み場の大半がその地であるときに限る（field.js を参照）。
      以降の足・疲れ・戦う力・視界は、すべてこの判じを使う。 */
   for (const c of alive) {
-    for (const q of c.squads) { q.地 = 踏み込んだ地(q.x, q.y); q.高 = 地の高さ(q.x, q.y); }
+    for (const q of c.squads) { q.地 = 踏み込んだ地(q.x, q.y); q.高 = 足もとの高さ(q.x, q.y); }
     c.地芯 = 踏み込んだ地(c.x, c.y);
     c.地 = 隊の地(c);
   }
@@ -1288,6 +1288,7 @@ export function stepBattle(b, dt) {
     const foes = alive.filter((o) => o.side !== c.side);
     let seen = false;
     for (const f of foes) {
+      if (b.筋書き) break;      // 筋書きの一戦は互いに見えている（すぐ下）。判じても結果は変わらないので、手間を省く
       // 山の陰に回った隊は見えない（GDD 8.6）。隊と隊の中どころで判ずる。
       if (山が遮るか(c.x, c.y, f.x, f.y)) continue;
       for (const q of f.squads) {
@@ -1864,9 +1865,10 @@ export function stepBattle(b, dt) {
          擦り抜けていたので、渡り場に何隊集まろうと誰も待たなかった。それでは
          「橋が混んでいるから瀬を押し渡る」という判断が生まれようがない。
 
-         自分より先に渡っている味方の数だけ足を落とす。押し合いへし合いである。 */
+         自分より先に渡っている味方の数だけ足を落とす。押し合いへし合いである。
+         実際の土地の野（field.js 実の場）の川は、どこからでも渡れるので、浅瀬では数えない（橋だけ） */
       let 混み = 1;
-      if (!城内(c.x, c.y) && (c.地 === "bridge" || c.地 === "ford") && dist > 6) {
+      if (!城内(c.x, c.y) && (c.地 === "bridge" || (c.地 === "ford" && !実の場)) && dist > 6) {
         let 前 = 0;
         for (const o of alive) {
           if (o === c || o.side !== c.side || o.地 !== c.地) continue;
@@ -1885,7 +1887,9 @@ export function stepBattle(b, dt) {
          足を落とす（上の 構えの足。噛み合ってからは、足はもう止まっている） */
       const 突き抜け中 = !!(c.噛む敵 && 割れている(b, c.噛む敵, c));
       const 槍が主 = (c.槍組数 || 0) >= (c.立つ組数 || 1) * 0.4;
-      const v0 = 隊の足 * fieldScale() * (b.足の手加減 || 1) * 水馴れの足(c, c.地, terr.speed, b) * W.speed * chg * (engaged ? (突き抜け中 ? 0.7 : 0.35) : 1)
+      /* 坂の足（field.js 坂の足。実際の土地の野だけで効く）。歩む向きの前後四十歩の傾きで測る */
+      const 坂 = 坂の足(c.x, c.y, dx / dist, dy / dist, 40);
+      const v0 = 隊の足 * 坂 * fieldScale() * (b.足の手加減 || 1) * 水馴れの足(c, c.地, terr.speed, b) * W.speed * chg * (engaged ? (突き抜け中 ? 0.7 : 0.35) : 1)
         * (c.構え && 槍が主 && !engaged && !率刻 ? 構えの足 : 1)
         * (0.6 + c.morale / 250) * (1 - c.fatigue / 240) * lag * 寄せ道 * 混み
         * (c.後退中 ? 0.62 : 1) * (向きを保つ ? 0.6 : 1)
@@ -2145,8 +2149,9 @@ export function stepBattle(b, dt) {
         for (const q of c.squads) {
           if (q.men <= 0) continue;
           const t2 = q.地;
-          if (t2 !== "ford" && t2 !== "deep" && t2 !== "moat") continue;
+          if (t2 !== "ford" && t2 !== "deep" && t2 !== "moat" && t2 !== "ogawa") continue;
           if (Math.random() > dt * (t2 === "deep" ? 2.4 : 1.8)) continue;
+          if (実の場 && 実の場.水際(q.x, q.y) > 6) continue;        // 実際の土地の野では、岸の帯では上げない（流れの上だけ）
           b.fx.push({ k: "splash", x: q.x + (Math.random() - 0.5) * 12, y: q.y + (Math.random() - 0.5) * 8,
             t: 0, life: 0.5 + Math.random() * 0.25, big: t2 === "deep" });
         }
@@ -2156,7 +2161,7 @@ export function stepBattle(b, dt) {
          一歩も歩いていない。歩いた扱いで積むと、当たった側だけ斬り結びの疲れに歩く疲れが重なり（一秒に一.一のところ
          一.六五）、千五百対千五百の正面でも当たった側が六十秒で疲れ切った（tests/sokumen 三）。噛み合っていない隊の
          積み方は変えない（川岸や行列で足が止まる隊の疲れは、これまでどおり） */
-      if (進めた || !噛み縛り) c.fatigue = Math.min(100, c.fatigue + (0.55 + (1 / Math.max(0.1, terr.speed) - 1) * 0.5) * W.fatigue * (c.chargeT > 0 || (率刻 && c.駆け足) ? 1.8 : 1) * dt);
+      if (進めた || !噛み縛り) c.fatigue = Math.min(100, c.fatigue + (0.55 + (1 / Math.max(0.1, terr.speed * 坂) - 1) * 0.5) * W.fatigue * (c.chargeT > 0 || (率刻 && c.駆け足) ? 1.8 : 1) * dt);
       /* 歩けば、歩く方へ向き直る。ただし槍を合わせている隊は向きを変えない。
 
          噛み合った隊は押し合いで持ち場から押し出され、持ち場へ戻ろうと歩く。
@@ -2585,7 +2590,7 @@ export function stepBattle(b, dt) {
            止めたあとも組が持ち場へ向けて数m 歩き続けた */
         const 追いつき = c.routed ? 1 : clamp(1 + 遅れ / (率刻 || (c.手勢 && c.従い) ? 6 : 34), 1, 列中 ? 1.4 : 2.4);   // 上司の隊について歩む手勢の組も、隊にぴたりと付く
         // 斬り結びながら寄り直すのだから、足は半ばである
-        const v = st0.speed * 追いつき * (噛みでも戻る ? 0.45 : 1) * fieldScale() * (b.足の手加減 || 1) * 水馴れの足(c, q.地, terr.speed, b) * (q.type === "kiba" ? terr.horse : 1) * WEATHER[b.weather].speed * (0.7 + q.cohesion / 300)
+        const v = st0.speed * 坂の足(q.x, q.y, (targetX - q.x) / qd, (targetY - q.y) / qd, 15) * 追いつき * (噛みでも戻る ? 0.45 : 1) * fieldScale() * (b.足の手加減 || 1) * 水馴れの足(c, q.地, terr.speed, b) * (q.type === "kiba" ? terr.horse : 1) * WEATHER[b.weather].speed * (0.7 + q.cohesion / 300)
           * (率刻 && c.駆け足 ? 2 : 1);           // 背中越しに率いている手勢の駆け足（組も隊と同じく倍の足）
         const sx = ((targetX - q.x) / qd) * Math.min(v * dt, qd);
         const sy = ((targetY - q.y) / qd) * Math.min(v * dt, qd);

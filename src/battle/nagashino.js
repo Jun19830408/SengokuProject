@@ -2,7 +2,8 @@ import { FIELD } from "./field.js";
 import { corpsMen, issueOrder, setAiIssuing } from "./corps.js";
 import { 柵の一覧 } from "./saku.js";
 import { clamp } from "../core/util.js";
-import { P as 図の点 } from "../data/nagashino.js";
+import { 南回りの先 } from "../data/nagashino.js";
+export { 南回りの先 };                 // 山県が回り込む先（資料が盤の座標で持つ）
 
 /* ==========================================================================
    長篠の戦い ── 筋書きの手配（battle/kassen.js 手配 から呼ばれる）
@@ -43,8 +44,7 @@ export const 波の残 = 0.65;           // 前の波がここまで削れたら
 export const 波の間_短 = 60;          // 前の波が崩れても、次の波までこれだけは置く
 export const 追い討ちの残 = 0.45;     // 武田の前線がここを切れば追い討ち
 export const 追い討ちの残_五番手後 = 0.60;
-export const 破れ口の間 = 700;        // 破れた柵からこの内の控えは手が離れる
-export const 南回りの先 = 図の点(150, 214);   // 山県が回り込む先（略図の画素 (150,214) を歩に直したもの）
+export const 破れ口の間 = 560;        // 破れた柵からこの内の控えは手が離れる（歩。もとの盤の七百歩と同じ五百六十m）
 
 const 崩れ = (c) => c.dead || c.destroyed || c.routed || c.withdraw;
 const 生 = (c) => !c.dead && !c.destroyed;
@@ -113,7 +113,7 @@ function 南を回す(b, 助) {
   for (const c of b.corps) {
     if (!c.筋 || !c.筋.南回り || !生(c) || c.routed || c.控え) continue;
     if (c.side === "P" && !c.auto) continue;        // 遊ぶ側の隊は問いで決める
-    if (c.squads.some((q) => q.engaged) || Math.hypot(c.x - 先.x, c.y - 先.y) < 220) { s.南回り = "着いた"; return; }
+    if (c.squads.some((q) => q.engaged) || Math.hypot(c.x - 先.x, c.y - 先.y) < 180) { s.南回り = "着いた"; return; }
     /* 即 で出す。伝わる間（issueOrder の pending）を置くと、刻ごとに出し直すたびに間が延びて、いつまでも届かない */
     if (c.order !== "前進" || Math.hypot(c.tx - 先.x, c.ty - 先.y) > 5) {
       setAiIssuing(true);

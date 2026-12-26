@@ -1,0 +1,115 @@
+/* 場。実際の土地の盤（jitsu.js・toji.js）を、合戦の規則が読む形に直す。
+
+   遊ぶ人の申し出：「関ヶ原と長篠の作り替え、試しページの草木もいずれもお願いします。」
+   これまでの関ヶ原と長篠は、山を円で、川を折れ線で写した盤であった。この場は、実際の標高・川筋・街道・
+   （合戦の頃に寄せた）森と田から起こす。規則が読むのは次の五つで、絵（chikei_jitsu.js）と同じ元から出す。
+
+     格 … 十歩おきの地の名（battle/field.js 地形格 と同じ形）
+     丈 … 均した標高（m）。見映えのために足した細かい襞は、規則では数えない
+     坂 … 歩む向きの傾きによる足の割。登るほど遅く、緩い下りは変わらず、急な下りはまた遅くなる
+          （トブラーの歩行の式 exp(−3.5·|傾き＋0.05|) を、平らを一として、下りの得を除いたもの）
+     段 … 采配（battle/ai.js）が登りの費えを見積もる高さ。九十mで一段
+     網 … 道さがし（battle/route.js）の升の重さと高さ
+
+   設 … { 田: "ta"|"fukada"（水を落とした田か、水の張った深田か）, 深い川: [名]（淵のある川。ほかはどこでも渡れる）,
+          峰: [{ 名, x, y, r, 山?, 札? }]（名札のための円）, 開け: [{ x, y, 向, 兵 }]（陣の所。木を伐り開く）, 名: { 川8: "連吾川" }（名の分かる川） }
+
+   値はすべて仮。割合や境の値は、その土地の記録によるものではない */
+import { 実を起こす, 均す, 橋を拾う } from "./jitsu.js";
+import { 当時にする } from "./toji.js";
+import { 格種, 塗り手, TERRAIN } from "../field.js";
+
+const 番 = Object.fromEntries(格種.map((n, i) => [n, i]));
+const 升 = 10;                       // 地の名の升（歩）
+const 緩 = 0.12, 急 = 0.30;           // 草山・急な斜面とみなす傾き
+const 道の帯 = 30, 岸の帯 = 16;       // 道とみなす帯の幅、川の幅に足す両岸の幅（歩）
+const 一段m = 90, 足もと一段m = 5.5;
+const 控え = new Map();              // 元 → 場（同じ合戦を何度始めても、起こすのは一度）
+
+export function 場を起こす(元, 設 = {}) {
+  const 前 = 控え.get(元); if (前) return 前;
+  const 実 = 陣を開く(当時にする(実を起こす(元)), 設.開け || []), { FW, FH, s, gw, gh } = 実, 丈図 = 均す(実.内, gw, gh, 6);
+  const 引く = (V, x, y) => { const a = x <= 0 ? 0 : x / s, b = y <= 0 ? 0 : y / s, i = a >= gw - 1.001 ? gw - 2 : a | 0, j = b >= gh - 1.001 ? gh - 2 : b | 0, u = Math.min(1, a - i), v = Math.min(1, b - j), o = j * gw + i; return (V[o] * (1 - u) + V[o + 1] * u) * (1 - v) + (V[o + gw] * (1 - u) + V[o + gw + 1] * u) * v; };
+  const 丈 = (x, y) => 引く(丈図, x, y), 傾き = (x, y) => Math.hypot(丈(x + 20, y) - 丈(x - 20, y), 丈(x, y + 20) - 丈(x, y - 20)) / 40;
+
+  /* ---- 地の名 ---- */
+  const 塗 = 塗り手(升, FW, FH), { gw: w, gh: h, d } = 塗, 田の名 = 番[設.田 || "ta"], 橋ら = 橋を拾う(実);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const x = (i + 0.5) * 升, y = (j + 0.5) * 升, f = 引く(実.森, x, y) / 255, g = 傾き(x, y);
+    d[j * w + i] = f >= 0.55 ? (g >= 急 ? 番.yamamori : 番.forest) : f >= 0.22 ? (g >= 急 ? 番.yamamori : 番.wood)
+      : 引く(実.田, x, y) > 128 ? 田の名 : g >= 急 ? 番.kyushamen : g >= 緩 ? 番.kusayama : 番.plain;
+  }
+  const 点ら = (P) => P.map(([x, y]) => ({ x, y }));
+  for (const k of 実.家) 塗.丸({ x: k.x, y: k.y, r: 20 }, 番.village);
+  for (const r of 実.道) 塗.帯(点ら(r.節), Math.max(r.幅, 道の帯), 番.road);
+  for (const r of 実.川) {
+    const 深 = 設.深い川 && 設.深い川.includes(r.名);
+    塗.帯(点ら(r.節), r.幅 + 岸の帯, r.幅 < 10 ? 番.ogawa : 番.ford);
+    if (深) 塗.帯(点ら(r.節), r.幅, 番.deep);
+  }
+  for (const b of 橋ら) 塗.丸({ x: b.cx, y: b.cy, r: b.半 + 14 }, 番.bridge);
+
+  /* 水際。いちばん近い流れの縁までの隔たり（歩）。水の上なら負。八十歩より遠ければ八十とする */
+  const 桶 = new Map(), B = 80;
+  for (const r of 実.川) for (let n = 0; n + 1 < r.節.length; n++) { const [ax, ay] = r.節[n], [bx, by] = r.節[n + 1], k = Math.floor((ax + bx) / 2 / B) + Math.floor((ay + by) / 2 / B) * 1000; if (!桶.has(k)) 桶.set(k, []); 桶.get(k).push([ax, ay, bx - ax, by - ay, r.幅 / 2]); }
+  const 水際 = (x, y) => { let 出 = B; const i = Math.floor(x / B), j = Math.floor(y / B); for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) for (const [ax, ay, dx, dy, h] of 桶.get(a + b * 1000) || []) { const L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)), d = Math.hypot(x - ax - dx * t, y - ay - dy * t) - h; if (d < 出) 出 = d; } return 出; };
+
+  /* ---- 足と高さ ---- */
+  const 坂の割 = (g) => (g > 0 ? Math.max(0.16, Math.exp(-3.5 * g)) : g > -0.1 ? 1 : Math.max(0.2, Math.exp(3.5 * (g + 0.1))));
+  const 坂 = (x, y, ux, uy, 半 = 30) => 坂の割((丈(x + ux * 半, y + uy * 半) - 丈(x - ux * 半, y - uy * 半)) / (2 * 半));
+  /* 見通し。目の高さ三mどうしを結ぶ線が、地に遮られるか */
+  const 遮るか = (x1, y1, x2, y2) => { const D = Math.hypot(x2 - x1, y2 - y1), n = Math.min(40, Math.ceil(D / 40)), a = 丈(x1, y1) + 3, b = 丈(x2, y2) + 3; for (let k = 1; k < n; k++) { const t = k / n; if (丈(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) > a + (b - a) * t) return true; } return false; };
+
+  const 場 = { 元, 実, 橋ら, 格: { ce: 升, w, h, d }, 丈, 傾き, 坂, 坂の割, 水際, 遮るか, 段: (x, y) => 丈(x, y) / 一段m, 足もと: (x, y) => 丈(x, y) / 足もと一段m,
+    引く, 網: (歩, 費) => 網を量る(場, 歩, 費), 並び: 並びを作る(実, 橋ら, 設) };
+  控え.set(元, 場); return 場;
+}
+
+/* 陣の所の木を伐り開く。開け … { x, y, 向, 兵 }（隊の前列の中ほど・向き・兵の数）の並び。隊の広がり（横陣で、半幅が兵の数の
+   平方根の一.三六倍、奥が一.九七倍）に十四歩の余りを足した四角の内を開き、縁の十六歩でもとの森へ戻す。伐り残しの木は絵の側で
+   まばらに立てる（chikei_jitsu.js） */
+function 陣を開く(実, 開け) {
+  const { gw, gh, s, 森, 柴 } = 実;
+  for (const { x, y, 向, 兵 } of 開け) {
+    const 根 = Math.sqrt(兵), 半 = 根 * 1.36 + 14, 奥 = 根 * 1.97 + 14, ux = Math.cos(向), uy = Math.sin(向), R = Math.hypot(半, 奥) + 16;
+    for (let j = Math.max(0, Math.floor((y - R) / s)); j <= Math.min(gh - 1, (y + R) / s); j++) for (let i = Math.max(0, Math.floor((x - R) / s)); i <= Math.min(gw - 1, (x + R) / s); i++) {
+      const dx = i * s - x, dy = j * s - y, f = dx * ux + dy * uy, w = Math.abs(dy * ux - dx * uy), 外 = Math.max(w - 半, f - 14, -f - 奥, 0); if (外 >= 16) continue;
+      const o = j * gw + i, k = 外 / 16; 森[o] = 森[o] * k; if (柴) 柴[o] = Math.min(柴[o], 60 + 195 * k);
+    }
+  }
+  return 実;
+}
+
+/* 道さがしの升。重 … 升の内の十六か所の「通りにくさ」の平均（道か橋が通る升は、道の重さ）、丈 … 升の芯の高さ */
+function 網を量る(場, 歩, 費) {
+  const { 格, 実: { FW, FH } } = 場, w = Math.ceil(FW / 歩), h = Math.ceil(FH / 歩), 重 = new Float32Array(w * h), 高 = new Float32Array(w * h), 重さ = 格種.map((n) => 費(n));
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    let 和 = 0, 道 = 0, 深 = false;
+    for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) { const k = 格.d[Math.min(格.h - 1, ((j + (b + 0.5) / 4) * 歩 / 格.ce) | 0) * 格.w + Math.min(格.w - 1, ((i + (a + 0.5) / 4) * 歩 / 格.ce) | 0)]; 和 += 重さ[k]; if (k === 番.road || k === 番.bridge) 道++; if (k === 番.deep) 深 = true; }
+    重[j * w + i] = 道 >= 4 && !深 ? 重さ[番.road] : 和 / 16; 高[j * w + i] = 場.丈((i + 0.5) * 歩, (j + 0.5) * 歩);
+  }
+  return { w, h, 重, 高 };
+}
+
+/* 並び。円や折れ線でしか地物を見ない所（名札、伏せる所を探す目、背中越しの眺め）へ渡す、代わりの形 */
+function 並びを作る(実, 橋ら, 設) {
+  const 峰 = 設.峰 || [], 川の名 = (n) => (設.名 && 設.名[n]) || (/^川[0-9]/.test(n) ? "" : n);     // 番号だけの川と村には、名を付けない
+  return {
+    村: 実.村.map((v) => ({ 名: v.名 && !/^村[0-9]/.test(v.名) ? v.名 : "", x: v.x, y: v.y, r: v.r, 札: !!v.名 && !/^村[0-9]/.test(v.名) })),
+    丘: 峰.filter((o) => !o.山), 山: 峰.filter((o) => o.山),
+    森: 円で覆う(実, 0.55, 1.01), 林: 円で覆う(実, 0.22, 0.55),
+    道: 実.道.map((r) => ({ 名: r.名, 幅: r.幅, 節: r.節.map(([x, y]) => ({ x, y })) })),
+    川: 実.川.map((r) => ({ 名: 川の名(r.名), 幅: r.幅, 浅: true, 節: r.節.map(([x, y]) => ({ x, y })), 渡し: 橋ら.filter((b) => r.節.some(([x, y]) => Math.hypot(x - b.cx, y - b.cy) < 24)).map((b) => ({ x: b.cx, y: b.cy, r: b.半 + 14, 種: "橋" })) })),
+  };
+}
+/* 森の濃さが 下〜上 の所を、重なりの少ない円で覆う（円の半径は三十〜百六十歩） */
+function 円で覆う(実, 下, 上) {
+  const { gw, gh, s, 森 } = 実, 間 = 3, w = Math.floor(gw / 間), h = Math.floor(gh / 間), g = s * 間, 距 = new Float32Array(w * h), 斜 = g * Math.SQRT2;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const f = 森[j * 間 * gw + i * 間] / 255; 距[j * w + i] = f >= 下 && f < 上 ? 1e9 : 0; }
+  const 見 = (o, p, k) => { if (距[p] + k < 距[o]) 距[o] = 距[p] + k; };
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; if (!距[o]) continue; if (!i || !j) { 距[o] = g; continue; } 見(o, o - 1, g); 見(o, o - w, g); 見(o, o - w - 1, 斜); if (i < w - 1) 見(o, o - w + 1, 斜); }
+  for (let j = h - 1; j >= 0; j--) for (let i = w - 1; i >= 0; i--) { const o = j * w + i; if (!距[o]) continue; if (i === w - 1 || j === h - 1) { 距[o] = Math.min(距[o], g); continue; } 見(o, o + 1, g); 見(o, o + w, g); 見(o, o + w + 1, 斜); if (i) 見(o, o + w - 1, 斜); }
+  const 候 = []; for (let o = 0; o < 距.length; o++) if (距[o] >= 30) 候.push(o); 候.sort((a, b) => Math.min(160, 距[b]) - Math.min(160, 距[a]) || a - b);
+  const 出 = [], 桶 = new Map(), B = 180; for (const o of 候) { const x = (o % w + 0.5) * g, y = (((o / w) | 0) + 0.5) * g, r = Math.min(160, 距[o]), bi = (x / B) | 0, bj = (y / B) | 0; let 良 = true; for (let j = bj - 1; j <= bj + 1 && 良; j++) for (let i = bi - 1; i <= bi + 1 && 良; i++) for (const c of 桶.get(i + j * 1000) || []) if (Math.hypot(c.x - x, c.y - y) < Math.max(c.r, r) * 0.95) { 良 = false; break; } if (!良) continue; const c = { x: Math.round(x), y: Math.round(y), r: Math.round(r) }; 出.push(c); const k = bi + bj * 1000; if (!桶.has(k)) 桶.set(k, []); 桶.get(k).push(c); }
+  return 出;
+}

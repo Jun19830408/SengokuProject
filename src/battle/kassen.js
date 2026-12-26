@@ -7,6 +7,7 @@ import { clamp } from "../core/util.js";
 import { 筋書き as 関ヶ原 } from "../data/sekigahara.js";
 import { 筋書き as 長篠 } from "../data/nagashino.js";
 import * as 長篠の手 from "./nagashino.js";
+import { 場を起こす } from "./jitsu/ba.js";
 
 /* ==========================================================================
    合戦（筋書きのある一戦）── GDD 8.9
@@ -36,7 +37,9 @@ const 手を引く = (id) => 手配[id] || 関ヶ原の手;
 export function 合戦を仕立てる(id, 味方旗) {
   const k = 合戦を探す(id);
   if (!k) return null;
-  筋書きの野を組む(k.地形);
+  /* 関ヶ原と長篠の盤は、実際の標高・川筋・街道から起こした土地である（資料の 元 と 実の設。battle/jitsu/ba.js 場を起こす）。
+     起こすのは初めの一度だけで、同じ一戦を始め直すときは控えを使う */
+  筋書きの野を組む(k.元 ? { ...k.地形, 実: () => 場を起こす(k.元, k.実の設) } : k.地形);
   const 旗ら = k.旗ら || ["西", "東"];
   const 敵旗 = 旗ら.find((f) => f !== 味方旗) || 旗ら[0];
   const 旗色 = 旗色を引く(k);
@@ -238,12 +241,9 @@ function 筋書きで命じる(b, c, 令) {
   else issueOrder(b, c, { order: "守備", tx: c.x, ty: c.y, faceTo: Math.atan2(令.y - c.y, 令.x - c.x) });
 }
 
-/* 陣場野。笹尾山（石田三成の陣）の東南およそ一キロと紹介されている（観光案内の Web ページの検索結果の抜粋で見たもので、
-   ページの本体は開けていない）。この盤の両軍の陣と、地図の上の陣跡のおおよその所との対応から、盤の座標へ移した。
-   もとの行き先（桃配山から西へ二千六百歩・南へ三百歩）は、そこから南西へ九百歩ほど外れ、大谷勢に当たる藤堂・京極の
-   すぐうしろであった。 */
-const 陣場野 = { x: 3160, y: 2330 };
-const 松尾山の頂 = { x: 1812, y: 4045 };
+/* 陣場野・松尾山の頂・その麓とみなす半径は、資料（data/sekigahara.js 所ら）が盤の座標で持つ */
+const { 陣場野, 松尾山: 松尾山の頂, 麓: 麓の半径 } = 関ヶ原.所ら;
+const 麓か = (c) => Math.hypot(c.x - 松尾山の頂.x, c.y - 松尾山の頂.y) < 麓の半径;
 function 家康を進める(b) {
   const s = b.筋書き;
   s.家康前進 = true; s.前進の刻 = b.t;
@@ -308,7 +308,7 @@ function 小早川を決める(b, 問われた) {
   const 大谷の残 = 大谷.length
     ? 兵数(大谷.filter((c) => !c.dead && !c.destroyed)) / 大谷.reduce((a, c) => a + c.squads.reduce((t, q) => t + q.max, 0), 0) : 0;
   const 山の麓 = b.corps.filter((c) => c.筋 && c.筋.旗 === "西" && !c.dead && !c.destroyed
-    && Math.hypot(c.x - 1812, c.y - 4045) < 2400).length;          // 松尾山の頂まわり
+    && 麓か(c)).length;          // 松尾山の頂まわり
   const 東の残 = 残り(b, "東"), 西の残 = 残り(b, "西");
   const 三成 = b.corps.find((c) => /石田三成/.test(c.name));
   const 旗頭健在 = !!(三成 && !三成.dead && !三成.destroyed && corpsMen(三成) > 0 && 三成.morale >= 50);
@@ -576,12 +576,15 @@ function 関ヶ原を進める(b, dt) {
    書き出せば控えだけで一MBを超える）。
    ========================================================================== */
 export const 控えの鍵 = "sengoku:kassen";
+/* 控えの版。二から、盤が実際の土地になった。それより前の控えは、隊の所がもとの盤の座標なので続けられない */
+export const 控えの版 = 2;
+export const 続けられる控えか = (控) => !!控 && !!控.id && 控.版 === 控えの版;
 
 export function 合戦を控える(b) {
   if (!b || !b.筋書き) return null;
   const s = b.筋書き;
   return {
-    版: 1, id: s.id, 味方旗: s.味方旗, t: Math.round(b.t), 天気: b.weather,
+    版: 控えの版, id: s.id, 味方旗: s.味方旗, t: Math.round(b.t), 天気: b.weather,
     相: b.phase, 果: b.result || null,
     /* 筋の中身は一戦ごとに違う（関ヶ原は小早川・南宮山…、長篠は鳶ヶ巣山・波…）ので丸ごと。
        出ている問いは控えない（戻したときに条件が揃っていれば問い直される） */
@@ -609,7 +612,7 @@ export function 合戦を控える(b) {
 }
 
 export function 合戦を戻す(控) {
-  if (!控 || !控.id) return null;
+  if (!続けられる控えか(控)) return null;
   const r = 合戦を仕立てる(控.id, 控.味方旗);
   if (!r) return null;
   const b = r.b;
@@ -668,7 +671,7 @@ function 関ヶ原の覚え(b) {
     ? 兵数(大谷.filter((c) => !c.dead && !c.destroyed))
       / 大谷.reduce((a, c) => a + c.squads.reduce((t, q) => t + q.max, 0), 0) : 0;
   const 山の麓 = b.corps.filter((c) => c.筋 && c.筋.旗 === "西" && !c.dead && !c.destroyed
-    && Math.hypot(c.x - 1812, c.y - 4045) < 2400).length;
+    && 麓か(c)).length;
   const 三成 = b.corps.find((c) => /石田三成/.test(c.name));
   const 旗頭健在 = !!(三成 && !三成.dead && !三成.destroyed && corpsMen(三成) > 0 && 三成.morale >= 50);
   const 割 = (v) => `${Math.round(v * 100)}％`;

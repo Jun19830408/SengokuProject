@@ -196,7 +196,7 @@ export function genTerrain(seed, opt = {}) {
   代++;
   /* 前の野が型の野や筋書きの野なら、升目と型を捨てる（升目が残ると、この野の地物で
      なく前の野の升目を引いてしまう） */
-  地形格 = null; 型を解く();
+  地形格 = null; 実の場 = null; 型を解く();
   const rnd = makeRng(seed);
   const W = FIELD.w, H = FIELD.h;
   /* 城攻めの広い盤（GDD 9.3）。城 … 城山の円 { x, y, r, 大手: { x, y } }。
@@ -677,11 +677,19 @@ function 丘と村を川から退ける() {
    一つ入れ、問い合わせは升を引くだけにする。焼くのは戦の初めに一度きりで、
    地物の側から升を塗るので、野の広さなりの手間で済む。
    ========================================================================== */
-const 格種 = ["plain", "road", "forest", "wood", "marsh", "mountain", "hill", "village", "deep", "ford", "bridge"];
+/* 後ろの六つは、実際の土地の場（battle/jitsu/ba.js）だけが使う：草山・急な斜面・山の森・田・深田・小川 */
+export const 格種 = ["plain", "road", "forest", "wood", "marsh", "mountain", "hill", "village", "deep", "ford", "bridge",
+  "kusayama", "kyushamen", "yamamori", "ta", "fukada", "ogawa"];
 export let 地形格 = null;
 
-function 野を焼く(ce = 10) {
-  const gw = Math.ceil(FIELD.w / ce), gh = Math.ceil(FIELD.h / ce);
+/* 実際の土地の場（battle/jitsu/ba.js 場を起こす）。関ヶ原と長篠の筋書きの野だけが持つ（地形.実）。
+   持っていれば、地の名（地形格）も、地の高さも、足に効く傾きも、道さがしの重さも、この場から引く。
+   ほかの野では null で、これまでと寸分違わない */
+export let 実の場 = null;
+
+/* 升目へ塗る手（円・長方形・折れ線の帯）。野を焼く と 実際の土地の場 が使う */
+export function 塗り手(ce, W = FIELD.w, H = FIELD.h) {
+  const gw = Math.ceil(W / ce), gh = Math.ceil(H / ce);
   const d = new Uint8Array(gw * gh);
   const 丸 = (o, v) => {
     const x0 = Math.max(0, Math.floor((o.x - o.r) / ce)), x1 = Math.min(gw - 1, Math.ceil((o.x + o.r) / ce));
@@ -713,6 +721,10 @@ function 野を焼く(ce = 10) {
       }
     }
   };
+  return { gw, gh, d, 丸, 矩, 帯 };
+}
+function 野を焼く(ce = 10) {
+  const { gw, gh, d, 丸, 矩, 帯 } = 塗り手(ce);
   /* 塗る順は「弱い地物から」。後から塗ったものが上に来る。
      山は森より上に置く――木の生えた山は、やはり山である。
      川はすべての上を流れ、渡し場（橋・浅瀬）はその川の上に架かる。 */
@@ -734,7 +746,7 @@ export function 筋書きの野を組む(地) {
   代++;
   型を解く();
   FIELD.w = 地.w; FIELD.h = 地.h;
-  尺を据える(0);                                    // 筋書きの野は、盤の幅をそのまま尺とする
+  尺を据える(地.尺 || 0);                           // 筋書きの野は、盤の幅をそのまま尺とする（実際の土地の野は、写しの盤で決めた尺を引き継ぐ）
   setFieldKind("街道");
   RIVER.top = 0; RIVER.bot = 0; RIVER.bridge = [0, 0]; RIVER.ford = [0, 0]; RIVER.wave = 0;
   RIVER.落ちた橋 = null; RIVER.仮橋 = false;
@@ -751,13 +763,22 @@ export function 筋書きの野を組む(地) {
   (地.山 || []).forEach((o, i) => MOUNTAINS.push({ ...種付(o, i), rise: o.rise || Math.round(o.r * 0.34) }));
   (地.道 || []).forEach((r) => ROADS.push({ 名: r.名, 節: r.節, 幅: r.幅 || 60 }));
   (地.川 || []).forEach((r) => RIVERS.push({ 名: r.名, 節: r.節, 幅: r.幅 || 40, 渡し: r.渡し || [] }));
+  実の場 = null;
+  if (地.実) {
+    /* 実際の土地の野。並び（山・丘・森・林・村・道・川）は、名札・伏せる所を探す目・背中越しの眺めのために、
+       場から写した代わりの形を入れる。地の名の升目は場のものをそのまま使う */
+    実の場 = 地.実();
+    const L = 実の場.並び;
+    for (const [並, 元] of [[VILLAGES, L.村], [HILLS, L.丘], [MOUNTAINS, L.山], [WOODS, L.林], [FORESTS, L.森]]) 元.forEach((o, i) => 並.push(種付(o, i)));
+    L.道.forEach((r) => ROADS.push(r)); L.川.forEach((r) => RIVERS.push(r));
+  }
   高みを数え直す();
   ROAD.節.length = 0; ROAD.幅 = 0;
-  地形格 = 野を焼く(地.升 || 10);
+  地形格 = 実の場 ? 実の場.格 : 野を焼く(地.升 || 10);
 }
 
 /* 筋書きを畳む。街道ごとの野に戻す（升目を捨てる）。 */
-export function 筋書きを解く() { 地形格 = null; RIVERS.length = 0; }
+export function 筋書きを解く() { 地形格 = null; 実の場 = null; RIVERS.length = 0; }
 
 /* 型の野を組む（GDD 8.1 / battle/kata.js）。
 
@@ -768,7 +789,7 @@ export function 筋書きを解く() { 地形格 = null; RIVERS.length = 0; }
    村の 横（家並みの向き）、森と林の 密（木の間引き）、沼の 葦（葦の間引き）、川の 湖
    （流れの筋を引かぬ広い水）と 浅（どこでも瀬の小川）は、そのまま持たせる。 */
 function 型の野を組む(地) {
-  代++;
+  代++; 実の場 = null;
   RIVER.top = 0; RIVER.bot = 0; RIVER.bridge = [0, 0]; RIVER.ford = [0, 0]; RIVER.wave = 0;
   RIVER.落ちた橋 = null; RIVER.仮橋 = false;
   FORESTS.length = 0; WOODS.length = 0; HILLS.length = 0; MARSH.length = 0;
@@ -802,6 +823,7 @@ function 型の野を組む(地) {
    高みの利は「相手より高いか」で決まる。同じ丘の頂で睨み合う二隊のあいだに
    高低は無く、麓から見上げる隊には一段ぶんの不利がある。 */
 export function 地の高さ(x, y) {
+  if (実の場) return 実の場.段(x, y);
   let 高 = 0;
   for (const m of MOUNTAINS) {
     const d = Math.hypot(x - m.x, y - m.y);
@@ -813,6 +835,12 @@ export function 地の高さ(x, y) {
   }
   return 高;
 }
+
+/* 組の足もとの高さ（斬り合いの高みの利に使う。battle/engine.js）。写しの野・街道の野では 地の高さ と同じ。
+   実際の土地の野では、標高の差をそのまま使う（五.五mの差で一段） */
+export const 足もとの高さ = (x, y) => (実の場 ? 実の場.足もと(x, y) : 地の高さ(x, y));
+/* 坂の足。向き（ux, uy。長さ一）へ歩むときの、傾きによる足の割（一 … 平ら）。実際の土地の野だけで効く */
+export const 坂の足 = (x, y, ux, uy, 半) => (実の場 ? 実の場.坂(x, y, ux, uy, 半) : 1);
 
 export const hasRiver = () => RIVER.bot > RIVER.top + 4;
 
@@ -914,6 +942,7 @@ export const hasMountain = () => MOUNTAINS.length > 0;
    ただし、どちらかが山の上にいるなら遮られない。上から見下ろしているのに
    「山があるから見えない」では話が逆である。 */
 export function 山が遮るか(x1, y1, x2, y2) {
+  if (実の場) return 実の場.遮るか(x1, y1, x2, y2);
   if (!MOUNTAINS.length) return false;
   /* どちらかが山に立っているなら、何も遮らない。
      山は幾つかの円を重ねて一つの尾根を作ることがあるので、「この円の中か」では
@@ -1153,6 +1182,20 @@ export const TERRAIN = {
   /* 破れた柵（battle/saku.js）。斬り壊された杭の間を抜ける。足は鈍り、列も乱れるが、誰でも通れる */
   sakuyabure: { speed: 0.6, fight: 0.9, cohesion: -12, sight: 300, horse: 0.6, charge: false, label: "破れた柵" },
   jinsho: { speed: 0.96, fight: 1.05, cohesion: 1, sight: 330, horse: 0.95, charge: true, label: "付城" },
+  /* 実際の土地の野（battle/jitsu/ba.js）だけの地。登り下りの遅さは傾きから別に出す（上の 坂の足）ので、ここの足は
+     「足場の悪さ」だけを表す。値はすべて仮
+       草山 … 傾き一割二分から三割の、草と低い柴の斜面。まばらな松だけで、見通しはよい
+       急な斜面 … 傾き三割より急な、木の少ない斜面。列は乱れ、騎馬は駆けられない
+       山の森 … 傾き三割より急な、木の茂る斜面
+       田 … 刈り入れの頃の、水を落とした田（関ヶ原。旧暦九月）
+       深田 … 苗を植えて間もない、水の張った田（長篠。旧暦五月）。人も馬も足を取られる
+       小川 … 幅十歩に満たない流れと、その両岸。どこでも渡れるが、岸を降りて登り、列が乱れる */
+  kusayama: { speed: 0.94, fight: 1.0, cohesion: -1, sight: 340, horse: 0.88, charge: true, label: "草山" },
+  kyushamen: { speed: 0.82, fight: 1.0, cohesion: -5, sight: 380, horse: 0.45, charge: false, label: "急な斜面" },
+  yamamori: { speed: 0.62, fight: 0.88, cohesion: -6.5, sight: 110, horse: 0.4, charge: false, label: "山の森" },
+  ta: { speed: 0.86, fight: 0.96, cohesion: -2, sight: 260, horse: 0.8, charge: true, label: "田" },
+  fukada: { speed: 0.55, fight: 0.86, cohesion: -7, sight: 260, horse: 0.45, charge: true, label: "深田" },
+  ogawa: { speed: 0.5, fight: 0.82, cohesion: -8, sight: 260, horse: 0.55, charge: false, label: "小川" },
 };
 
 // 天候（GDD 8.8：悪天候は疲労を増やす）

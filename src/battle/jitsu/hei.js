@@ -1,10 +1,10 @@
 /* 兵の棚。いまのゲームの立体の兵（battle/rittai.js）を、眺めの高さ（仰角）と日の向きに合わせて焼き、
    札の束（一度に描ける四角の並び）にする。長柄・指物の竿・矢は、立体の所の二点を結ぶ細い札にする。
    砲煙・土煙・火も同じ束に入れ、奥から手前へ並べて一度に描く */
-import { 兵の部品, 指物の部品, 馬印の部品, 部品を描く, 焼く眺めを据える, 指物の寸, 槍の寸, 馬印の寸, 色組 } from "./src/battle/rittai.js";
-import { 鍵の仕様, 鍵を組む, 種番, 馬印の姿, 動時 } from "./src/battle/rittai_fuda.js";
-import { 組の見た目 } from "./src/battle/shinga.js";
-import { 射の端 } from "./src/battle/draw.js";
+import { 兵の部品, 指物の部品, 馬印の部品, 部品を描く, 焼く眺めを据える, 焼く眺めを戻す, 指物の寸, 槍の寸, 馬印の寸, 色組 } from "../rittai.js";
+import { 鍵の仕様, 鍵を組む, 種番, 馬印の姿, 動時 } from "../rittai_fuda.js";
+import { 組の見た目 } from "../shinga.js";
+import { 射の端 } from "../draw.js";
 import { TAU, rad, clamp, 画布 } from "./gl.js";
 
 const M = 3.2;                                    // 一m の盤の歩（いまのゲームと同じ）
@@ -110,7 +110,7 @@ export function 兵の棚を作る(G, 設 = {}) {
       if (遠 || 倒) { 体を積む(); continue; }
       if (s.槍 && !s.槍.前) 槍を積む(); if (s.指 && 旗位 >= 0 && !s.指.前) 指物を積む(); 体を積む(); if (s.指 && 旗位 >= 0 && s.指.前) 指物を積む(); if (s.槍 && s.槍.前) 槍を積む();
       if (s.竿 && 印) { const a = 点(s.竿.a), b2 = 点(s.竿.b); 積む(...a, ...b2, 馬印の寸.竿 * M * 0.6, 0.6, 常.竿, 255, 255, 255, 255, 3); const 波 = 印 === 1 ? ((旗波 * 0.7 % 1 + 1) % 1 * 12) | 0 : 0; 旗札(((鍵 >>> 20) & 3) << 20 | 種番.馬印 << 16 | (鍵 & (15 << 8)) | (馬印の姿[印名[印]] + 波) | (1 << 22), b2); } }
-    送る(); 計.札 = n札; 計.影 = n影; 計.兵 = N; 計.棚の札 = 札ら.size + 影札ら.size; 計.組むms = performance.now() - t0; 計.焼いたms = 焼いた;
+    焼く眺めを戻す(); 送る(); 計.札 = n札; 計.影 = n影; 計.兵 = N; 計.棚の札 = 札ら.size + 影札ら.size; 計.組むms = performance.now() - t0; 計.焼いたms = 焼いた;
     gl.bindBuffer(gl.ARRAY_BUFFER, B札); gl.bufferData(gl.ARRAY_BUFFER, 札buf.byteLength, gl.DYNAMIC_DRAW); if (n札) gl.bufferSubData(gl.ARRAY_BUFFER, 0, 札b, 0, n札 * 48); gl.bindBuffer(gl.ARRAY_BUFFER, B影); gl.bufferData(gl.ARRAY_BUFFER, 影buf.byteLength, gl.DYNAMIC_DRAW); if (n影) gl.bufferSubData(gl.ARRAY_BUFFER, 0, 影b, 0, n影 * 44); };
   return { tex, 組む, 計, get 札数() { return n札; }, get 影数() { return n影; }, B札, B影, 札ら, 日を替えた: () => { 影札ら.forEach((v, k) => 影札ら.delete(k)); } };
 }

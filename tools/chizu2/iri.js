@@ -3,10 +3,10 @@
 import { FIELD } from "./src/battle/field.js";
 import { stepBattle } from "./src/battle/engine.js";
 import { 遠近の兵 } from "./src/battle/shinga.js";
-import { 描き手を作る, 眺めを作る, 地へ, 質ら, 兵を整える手 } from "./egaku.js";
-import { 兵の棚を作る } from "./hei.js";
+import { 描き手を作る, 眺めを作る, 地へ, 質ら, 兵を整える手 } from "./src/battle/jitsu/egaku.js";
+import { 兵の棚を作る } from "./src/battle/jitsu/hei.js";
 import { 場面ら, 軍勢を据える, 場を開く } from "./bamen.js";
-import { rad, clamp } from "./gl.js";
+import { rad, clamp } from "./src/battle/jitsu/gl.js";
 
 const $ = (id) => document.getElementById(id), コマ = () => new Promise((r) => requestAnimationFrame(r)), 速 = 0.12;
 /* 上下の画角。横長の画面は四十二度。縦長の画面では左右が狭くなりすぎないように広げる */

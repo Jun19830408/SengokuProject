@@ -3,6 +3,7 @@
 import { clamp, mix, sm, TAU, 画布 } from "./gl.js";
 import { 乱 } from "./sozai.js";
 import { 田を描く } from "./toji.js";
+import { 橋を拾う } from "./jitsu.js";
 import { 揺らぎ, 隔てを読む, 隔ての図, 面の向きを量る, 木を升に分ける, 水の帯, 家と橋を組む, 外の網 } from "./buhin.js";
 
 const 屋根 = { 瓦: [0.16, 0.172, 0.188], 板: [0.27, 0.225, 0.175], 茅: (r) => [0.30 + r * 0.08, 0.245 + r * 0.065, 0.155 + r * 0.03] };
@@ -10,8 +11,7 @@ const 屋根 = { 瓦: [0.16, 0.172, 0.188], 板: [0.27, 0.225, 0.175], 茅: (r) 
 export function 実の盤を量る(実, 設 = {}) {
   const { FW, FH } = 実, 木倍 = 設.木倍 || 2.3, 刻ら = {}; let t0 = performance.now(); const 刻む = (名) => { const t = performance.now(); 刻ら[名] = Math.round(t - t0); t0 = t; };
   const 道ら = 実.道, 川ら = 実.川;
-  /* 橋。道が川を横切る所に架ける（河原の広い川は、歩いて渡る） */
-  const 橋ら = []; for (const d of 道ら) for (const r of 川ら) { if (r.河原) continue; for (let i = 0; i + 1 < d.節.length; i++) for (let j = 0; j + 1 < r.節.length; j++) { const [ax, ay] = d.節[i], [bx, by] = d.節[i + 1], [cx, cy] = r.節[j], [ex, ey] = r.節[j + 1], q = (bx - ax) * (ey - cy) - (by - ay) * (ex - cx); if (!q) continue; const s = ((cx - ax) * (ey - cy) - (cy - ay) * (ex - cx)) / q, u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / q; if (s < 0 || s >= 1 || u < 0 || u >= 1) continue; const l = Math.hypot(bx - ax, by - ay), n = [(bx - ax) / l, (by - ay) / l], 斜 = Math.abs(q) / l / Math.hypot(ex - cx, ey - cy); 橋ら.push({ cx: ax + (bx - ax) * s, cy: ay + (by - ay) * s, nx: n[0], ny: n[1], ux: -n[1], uy: n[0], 長: d.幅 / 2, 半: Math.min(40, r.幅 / 2 / Math.max(0.4, 斜) + 3), 床: r.位[j] + 2.6 }); } }
+  const 橋ら = 橋を拾う(実);
 
   /* 図。甲 … 赤 道の縁、緑 森、青 踏まれた下草。乙 … 赤 川の縁、緑 河原、青 村の土 */
   const mw = 設.図 || 3072, mh = Math.round(mw * FH / FW), mk = mw / FW, 甲 = 画布(mw, mh), 乙 = 画布(mw, mh), ga = 甲.getContext("2d", { willReadFrequently: true }), gb = 乙.getContext("2d", { willReadFrequently: true });

@@ -6,9 +6,9 @@ import { makeCorps, placeSquads } from "./src/battle/corps.js";
 import { createBattle } from "./src/battle/engine.js";
 import { 合戦を仕立てる } from "./src/battle/kassen.js";
 import { 盤を量る, 形を据える } from "./chikei.js";
-import { 実の盤を量る } from "./chikei_jitsu.js";
-import { 実を起こす } from "./jitsu.js";
-import { 当時にする, 当時の筆を作る } from "./toji.js";
+import { 実の盤を量る } from "./src/battle/jitsu/chikei_jitsu.js";
+import { 実を起こす } from "./src/battle/jitsu/jitsu.js";
+import { 当時にする, 当時の筆を作る } from "./src/battle/jitsu/toji.js";
 import 形 from "./katachi.json";
 import 関ヶ原の元 from "./sekigahara.json";
 

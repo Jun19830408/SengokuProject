@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { 場面を選ぶ } from "../audio/oto.js";
 import { BattleScreen } from "./BattleScreen.jsx";
-import { 合戦一覧, 合戦を仕立てる, 合戦を控える, 合戦を戻す, 合戦を畳む, 合戦の結び, 控えの鍵 } from "../battle/kassen.js";
+import { 合戦一覧, 合戦を仕立てる, 合戦を控える, 合戦を戻す, 合戦を畳む, 合戦の結び, 控えの鍵, 続けられる控えか } from "../battle/kassen.js";
 import { 置き場 } from "../save/store.js";
 import { U, fmt } from "../core/util.js";
 import { corpsMen } from "../battle/corps.js";
@@ -34,7 +34,8 @@ export function KassenScreen({ land, onTitle }) {
     (async () => {
       try {
         const 文 = await 置き場().読む(控えの鍵);
-        if (生きている) set控え(文 ? JSON.parse(文) : null);
+        const 読 = 文 ? JSON.parse(文) : null;
+        if (生きている) set控え(続けられる控えか(読) ? 読 : null);      // 盤が替わる前の控えは続けられない（battle/kassen.js 控えの版）
       } catch (e) { if (生きている) set控え(null); }
     })();
     return () => { 生きている = false; };
