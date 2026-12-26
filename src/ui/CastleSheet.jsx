@@ -29,7 +29,7 @@ import { 特殊勢力の可否 } from "../core/town.js";
 import { 郡の石高ら, 城の郡ら, 郡の治め, 郡代の候補, 郡代の郡, 郡代の者, 郡代の割, 城の年貢の割 } from "../core/gun.js";
 
 /* ------------------------------------------------------------ 城詳細シート */
-export function CastleSheet({ g, castle: c, land, tab, setTab, onClose, onCommand, onTrade, onAppoint, onShirogae, onSortie, onMarchOn, onDisband, onJoinCastle, onHatagashira, onHatagashiraCorps, onHatagashiraRelease, onHatagashiraMato, onYoriki, onCallAid, onDiplo, onPlot, onSpecial, onReward, onCaptive, onFief, onRetire, onSettle, onKenchi, onHime, onIhou, onChokusan, onGundai }) {
+export function CastleSheet({ g, castle: c, land, tab, setTab, onClose, onCommand, onTrade, onAppoint, onShirogae, onSortie, onMarchOn, onDisband, onJoinCastle, onHatagashira, onHatagashiraCorps, onHatagashiraRelease, onHatagashiraMato, onYoriki, onCallAid, onDiplo, onPlot, onSpecial, onReward, onCaptive, onFief, onRetire, onSettle, onKenchi, onHime, onIhou, onChokusan, onGundai, 見るだけ }) {
   const f = g.factions[c.faction];
   const gens = g.generals.filter((x) => x.at === c.id && x.faction === c.faction && !x.captive);
   /* この城から出征している者。城には立っていないが、この城の家臣である。
@@ -42,7 +42,9 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, onClose, onComman
   /* 臣従した家の城は、自家の城と同じように差配できる（GDD 12.2）。
      内政も軍事も調略もこちらの下知で動く。ただし所領は安堵されているので、
      その家の者を自家の城へ移すことはできない（出陣の行き先で縛ってある）。 */
-  const 差配 = mine || isVassal(g, g.player, c.faction);
+  /* 見るだけ（風雲モードで、大名になる前の主人公が自家の城を押したとき。ui/MapScreen.jsx）。城の様子（上の段）は自家の城として
+     みな見せるが、下知の欄（命令）は出さない。主人公は城の主ではないので、差配はできない */
+  const 差配 = !見るだけ && (mine || isVassal(g, g.player, c.faction));
   // その城の政務を預けている相手（寄親）。いれば大名は下知しない（GDD 6.4）
   const 預け先 = mine ? 城の寄親(g, c) : null;
   const lord = castellanOf(g, c);
@@ -157,7 +159,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, onClose, onComman
           </span>
         )}
         <span style={{ flex: 1 }} />
-        {mine && <span style={{ fontSize: 11, color: U.dim }}>
+        {mine && !見るだけ && <span style={{ fontSize: 11, color: U.dim }}>
           {done ? "本月の務めは済んだ" : `働ける者 ${freeGens.length}名`}
         </span>}
       </div>
@@ -266,7 +268,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, onClose, onComman
                   {q.旗頭 && <>{"　"}<span style={{ fontSize: 10.5 }}>{q.旗頭.name}の方面軍</span></>}
                 </div>
               ))}
-              {在.some((q) => q.味方 && q.軍.faction === g.player) && (
+              {!見るだけ && 在.some((q) => q.味方 && q.軍.faction === g.player) && (
                 <div style={{ ...行, fontSize: 10.5 }}>
                   進ませる・解く・城へ入れるは「軍事」の欄から。
                 </div>

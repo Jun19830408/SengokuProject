@@ -50,7 +50,10 @@ F.deleteDatabase=function(x){return d.call(this,n(x));};}
    隠れた。遊ぶ人の申し出：「あと、記録するボタンがないです」）。帯の下の右端へずらすと、横長の画面では地図の右の釦の列に
    掛かったので、どの画面でも釦の無い左上の隅（帯の上の余白）にした。押しても下へ通る（pointer-events:none）のはもとのまま。
    札の字は版の名だけにした（もとの「（記録は本編・…と別）」は幅を取り、帯の字に掛かるため） */
-const 札 = `<div style="position:fixed;top:env(safe-area-inset-top, 0px);left:env(safe-area-inset-left, 0px);z-index:2147483647;background:${版の形.色};color:#fff;font:600 8.5px/11px sans-serif;padding:0 4px;border-bottom-right-radius:3px;pointer-events:none">${版の形.名}</div>`;
+/* 政務の地図の帯は、狭い画面では二行に詰まり、上の余白が薄くなる（src/ui/css.js の .bar.seimu.ni）。上の行の頭が札の下に
+   入らないよう、札の幅（字八.五×字数＋左右の余白八）と間三を --han-no-fuda で頁に知らせる（帯の側が行の頭を右へ送る） */
+const 札の幅 = Math.ceil(版の形.名.length * 8.5 + 8) + 3;
+const 札 = `<style>:root{--han-no-fuda:${札の幅}px}</style><div style="position:fixed;top:env(safe-area-inset-top, 0px);left:env(safe-area-inset-left, 0px);z-index:2147483647;background:${版の形.色};color:#fff;font:600 8.5px/11px sans-serif;padding:0 4px;border-bottom-right-radius:3px;pointer-events:none">${版の形.名}</div>`;
 let html = fs.readFileSync(元, 'utf8');
 if (!/<head[^>]*>/.test(html) || !/<body[^>]*>/.test(html)) { console.error('頁の形が想定と違う'); process.exit(1); }
 html = html.replace(/<head[^>]*>/, (m) => m + 分ける).replace(/<body[^>]*>/, (m) => m + 札);

@@ -2,7 +2,7 @@ import { 天守を見る } from "../data/tenshu.js";
 import * as 政務 from "../govern/commands.js";
 import * as 月送り from "../govern/month.js";
 import * as 合戦裁定 from "../govern/war.js";
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { flushSync } from "react-dom";
 import { SIEGE_CORPS_CAP, SIEGE_KIT, axisOf, buildCastleMap, fromUV, gateOpenU, layoutCastleField, setBattleMap, 寄せ口, 寄せ手の陣, 付城を据える, 後詰の口, 前構えの所 } from "../battle/castleMap.js";
 import { corpsMax, corpsMen, makeCorps, notify, placeSquads, 寄せ手の隊数, 盤に収める } from "../battle/corps.js";
@@ -258,6 +258,38 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   const [kirokuDame, setKirokuDame] = useState("");
   const 告げた訳 = useRef("");
   const [wide, setWide] = useState(false);
+  /* 上の帯（下の .bar.seimu）。もとは一行で、収まらないぶんは横に繰らせていた（遊ぶ人の申し出：「上の石高や兵数を見るところが
+     横にスライドしないといけなくて見づらいです。画面を広くするためのものなので、帯を広くしたくはないですが、ぱっと見れるように
+     してください」）。描くたびに測って、次の順に詰める。帯の丈は変えない（css。tests/obi.cjs が測る）。
+       一　一行に収まれば、もとのまま。
+       二　収まらなければ二行にする（ni）。上の行に家と年月、下の行に石高・兵数・金銭・拠点。
+       三　行が帯の幅に余れば、見出しを一字に縮める（tsume。石・兵・金。月の出入りは半角の括弧）。
+       四　それでも余る行は、その行だけ字を縮める（七割二分まで。それより縮めると読めないので、余りは帯の端で切れる）。
+     中身と帯の幅が変わらないあいだは測り直さない（地図を引きずるたびに描き直すので） */
+  const 帯Ref = useRef(null), 帯の印 = useRef(null);
+  const 帯を収める = () => {
+    const bar = 帯Ref.current; if (!bar || typeof bar.querySelector !== "function") return;
+    const el = bar.querySelector(".barin"); if (!el) return;
+    const 印 = `${bar.textContent}|${bar.clientWidth}|${typeof window !== "undefined" ? window.innerHeight : 0}`;
+    if (帯の印.current && 帯の印.current.el === bar && 帯の印.current.印 === 印) return;
+    帯の印.current = { el: bar, 印 };
+    const 行ら = [...el.children].filter((x) => x.classList && (x.classList.contains("bar1") || x.classList.contains("bar2")));
+    for (const 行 of 行ら) 行.style.transform = "";
+    bar.classList.remove("ni", "tsume");
+    if (el.scrollWidth <= el.clientWidth + 0.5) return;
+    bar.classList.add("ni");
+    /* 行の使える幅。上の行は、試作版の札を避けて頭を右へ送ってあるぶん狭い（css の --han-no-fuda） */
+    const 幅 = (行) => el.clientWidth - (parseFloat(getComputedStyle(行).marginLeft) || 0);
+    if (行ら.some((行) => 行.scrollWidth > 幅(行) + 0.5)) bar.classList.add("tsume");
+    for (const 行 of 行ら) { const 要 = 行.scrollWidth, 入 = 幅(行); if (要 > 入 + 0.5) 行.style.transform = `scale(${Math.max(0.72, 入 / 要).toFixed(3)})`; }
+  };
+  (typeof window !== "undefined" ? useLayoutEffect : useEffect)(帯を収める);
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const 測り直す = () => { 帯の印.current = null; 帯を収める(); };
+    window.addEventListener("resize", 測り直す);
+    return () => window.removeEventListener("resize", 測り直す);
+  }, []); // eslint-disable-line
   const drag = useRef(null);
   // 月が変わるたびに自動で記録する
   const lastSave = useRef("");
@@ -675,6 +707,21 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     }
     if (ha) { set軍sel(ha); setSel(null); setTownSel(null); return; }
     setSel(null); setTownSel(null); set軍sel(null);
+  };
+  /* 風雲モード（大名になる前）の地図の押し。地図は見るだけだが、自家の城だけは、押せばその城の様子を開く（遊ぶ人の申し出：
+     「風雲モードですが、少なくとも自家の情報(城を押して情報が見れる)はわかるようにしたいです」）。開くのは城の帳の上の段
+     （城主・石高・兵数・兵糧・城防・所属武将など）だけで、下知の欄は出さない（ui/CastleSheet.jsx 見るだけ）。
+     よその家の城・町・軍は、これまでどおり押しても開かない。当たりは上の onUp と同じ（指の幅ぶん。引きずったあとは開かない） */
+  const 風雲の押し = (e) => {
+    const d = drag.current; drag.current = null;
+    if (!d || d.moved > 6 || e.target !== cvRef.current) return;
+    const wrap = wrapRef.current, r = wrap.getBoundingClientRect();
+    const p = e.changedTouches ? e.changedTouches[0] : e;
+    const wx = (p.clientX - r.left - r.width / 2) / view.s + view.x;
+    const wy = (p.clientY - r.top - r.height / 2) / view.s + view.y;
+    let hit = null, best = 26 / view.s;
+    for (const c of g.castles) { if (c.faction !== g.player) continue; const dd = Math.hypot(c.x - wx, c.y - wy); if (dd < best) { best = dd; hit = c.id; } }
+    setSel(hit);
   };
   /* 拡げられる限り（GDD 13.1）。
 
@@ -3337,15 +3384,17 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   /* 風雲モードの政務の画面も、キャンペーンと同じ全国地図を真ん中に出す（遊ぶ人の申し出：「政務フェーズですが、
      キャンペーンモードと同じで全国地図をメインにしてください。家の図は小さくでも構いません」）。屋敷の欄
      （家の絵・身分・月の行い・月を送る・記）は、横長の画面では地図の右に、縦長の画面では地図の下に置く。
-     主人公は大名ではないので、地図は見るだけ（城や軍を押しても帳は開かない。拡げ縮め・居所・全体図・全土図は使える） */
+     主人公は大名ではないので、地図は見るだけ（拡げ縮め・居所・全体図・全土図は使える）。城や軍を押しても帳は開かないが、
+     自家の城だけは、押せば城の様子を見るだけの帳が開く（上の 風雲の押し）。帳は地図と屋敷の欄の上に重ねる
+     （縦長の画面では下から、横長の画面では右の端に。キャンペーンの城の帳と同じ置き方） */
   /* 大名になれば（hitori/daimyo.js）、屋敷でなくキャンペーンと同じ画面で家を差配する */
   if (g.風雲 && !風雲の大名か(g)) return (
     <div className="sp" style={{ height: "100dvh" }}>
       <風雲の帯 g={g} onTitle={onTitle} on記録={() => setModal("save")} 記録の文={savedMsg} />
-      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: land ? "row" : "column" }}>
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: land ? "row" : "column", position: "relative" }}>
         <div className="mapwrap" ref={wrapRef}
-          onMouseDown={onDown} onMouseMove={onMove} onMouseUp={() => (drag.current = null)} onMouseLeave={() => (drag.current = null)}
-          onTouchStart={onDown} onTouchMove={onMove} onTouchEnd={() => (drag.current = null)} onTouchCancel={onCancel}
+          onMouseDown={onDown} onMouseMove={onMove} onMouseUp={風雲の押し} onMouseLeave={() => (drag.current = null)}
+          onTouchStart={onDown} onTouchMove={onMove} onTouchEnd={風雲の押し} onTouchCancel={onCancel}
           onWheel={(e) => { if (e.target === cvRef.current) zoom(e.deltaY < 0 ? 1.12 : 0.89); }}>
           <canvas ref={cvRef} style={{ width: "100%", height: "100%", display: "block", touchAction: "none" }} />
           {/* 釦の列は、全土図を畳んでいるあいだは下の端まで使う（css の .mapctl.l は全土図の分を空けて詰める） */}
@@ -3379,6 +3428,10 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
           on出陣={() => setModal("sortie")} on攻め寄せる={(id) => { set在陣(id); setModal("marchon"); }} on陣を解く={陣を解く}
           on下剋上={(id) => setG((p) => { const s = structuredClone(p); const r = 下剋上を起こす(s, id); return r.ok ? s : { ...p, 風雲: { ...p.風雲, 下準備の文: r.訳 } }; })}
           on独立={() => setG((p) => { const s = structuredClone(p); const r = 独立する(s); return r.ok ? s : { ...p, 風雲: { ...p.風雲, 下準備の文: r.訳 } }; })} />
+        {/* 自家の城の様子（見るだけ。上の 風雲の押し）。城が人手に渡れば閉じる */}
+        {selCastle && selCastle.faction === g.player && !battle && (
+          <CastleSheet g={g} castle={selCastle} land={land} tab={tab} setTab={setTab} onClose={() => setSel(null)} 見るだけ />
+        )}
       </div>
       {風雲の窓 === "組織" && <組織の図 g={g} on閉じる={() => set風雲の窓(null)} />}
       {風雲の窓 === "身の上" && <身の上の図 g={g} on閉じる={() => set風雲の窓(null)} />}
@@ -3399,51 +3452,58 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   return (
     <div className="sp" style={{ height: "100dvh" }}>
       {!wide && (
-      <div className="bar">
+      <div className="bar seimu" ref={帯Ref}>
+        {/* 帯の中身は二組に分ける（上の 帯を収める）。一行に収まるうちは、二組とも一行に並ぶ（もとの並びと同じ）。
+            .naga は見出しを一字に縮めるときに畳む字、.mijika はそのときだけ出す字 */}
         <div className="barin">
-        <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
-          <span className="dot" style={{ background: pf.color }} />
-          <b className="mn" style={{ fontSize: 16 }}>{pf.name}</b>
+        <span className="bar1">
+          <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <span className="dot" style={{ background: pf.color }} />
+            <b className="mn" style={{ fontSize: 16 }}>{pf.name}</b>
+          </span>
+          <span className="kv num"><b>{g.year}年 {g.month}月</b>
+            <span style={{ background: "#EFEDE4", borderRadius: 3, padding: "1px 6px", fontSize: 11 }}>{SEASON(g.month)}</span></span>
         </span>
-        <span className="kv num"><b>{g.year}年 {g.month}月</b>
-          <span style={{ background: "#EFEDE4", borderRadius: 3, padding: "1px 6px", fontSize: 11 }}>{SEASON(g.month)}</span></span>
-        <span className="kv">石高 <b className="num">{man(mine.reduce((a, c) => a + c.koku, 0))} 万石</b></span>
-        <span className="kv">兵数 <b className="num">{fmt(totalMen)}</b></span>
-        {/* 金銭は、蔵の高だけでなく月の出入りも並べる（GDD 6.2）。
-            兵を雇えば扶持が増え、田を開き商いを興せば入りが増える。
-            いま懐がどちらへ向いているかは、常に見えていなければならない。 */}
-        <span className="kv">金銭 <b className="num">{fmt(pf.gold)} 貫</b>
+        <span className="bar2">
+          <span className="kv"><span>石<span className="naga">高</span></span> <b className="num">{man(mine.reduce((a, c) => a + c.koku, 0))}<span className="naga"> </span>万<span className="naga">石</span></b></span>
+          <span className="kv"><span>兵<span className="naga">数</span></span> <b className="num">{fmt(totalMen)}</b></span>
+          {/* 金銭は、蔵の高だけでなく月の出入りも並べる（GDD 6.2）。
+              兵を雇えば扶持が増え、田を開き商いを興せば入りが増える。
+              いま懐がどちらへ向いているかは、常に見えていなければならない。 */}
+          <span className="kv"><span>金<span className="naga">銭</span></span> <b className="num">{fmt(pf.gold)}<span className="naga"> 貫</span></b>
+            {(() => {
+              const 月 = Math.round(forecast(g, g.player).netGold);
+              return (
+                <span className="num tsuki" style={{ color: 月 >= 0 ? "#3E7A3A" : "#B0483C", fontSize: 11.5 }}>
+                  <span className="naga">（月{月 >= 0 ? "＋" : "−"}{fmt(Math.abs(月))}）</span>
+                  <span className="mijika">({月 >= 0 ? "+" : "−"}{fmt(Math.abs(月))})</span>
+                </span>
+              );
+            })()}
+          </span>
+          <span className="kv"><span className="naga">拠点</span><b className="num">{mine.length}<span className="naga"> </span>城</b></span>
           {(() => {
-            const 月 = Math.round(forecast(g, g.player).netGold);
+            const cr = courtRank(g, g.player);
+            if (!cr) return null;
             return (
-              <span className="num" style={{ color: 月 >= 0 ? "#3E7A3A" : "#B0483C", fontSize: 11.5 }}>
-                （月{月 >= 0 ? "＋" : "−"}{fmt(Math.abs(月))}）
+              <span className="kv" style={{ color: "#8A6A2A" }}>
+                <b>{cr.key}</b><span className="naga">（兵×{cr.troop}）</span>
+              </span>
+            );
+          })()}
+          {(() => {
+            const lord = g.generals.find((x) => x.faction === g.player && x.lord && !x.captive);
+            if (!lord || !needsGuardian(lord)) return null;
+            const gd = actingHead(g, g.player);
+            return (
+              <span className="kv" style={{ color: "#8A5A3A" }}>
+                当主 <b>{lord.name}</b>（{lord.age}歳）は幼年。
+                {gd && gd.id !== lord.id ? <> <b>{gd.name}</b>が後見</> : " 後見なし"}
               </span>
             );
           })()}
         </span>
-        <span className="kv">拠点 <b className="num">{mine.length} 城</b></span>
-        {(() => {
-          const cr = courtRank(g, g.player);
-          if (!cr) return null;
-          return (
-            <span className="kv" style={{ color: "#8A6A2A" }}>
-              <b>{cr.key}</b>（兵×{cr.troop}）
-            </span>
-          );
-        })()}
-        {(() => {
-          const lord = g.generals.find((x) => x.faction === g.player && x.lord && !x.captive);
-          if (!lord || !needsGuardian(lord)) return null;
-          const gd = actingHead(g, g.player);
-          return (
-            <span className="kv" style={{ color: "#8A5A3A" }}>
-              当主 <b>{lord.name}</b>（{lord.age}歳）は幼年。
-              {gd && gd.id !== lord.id ? <> <b>{gd.name}</b>が後見</> : " 後見なし"}
-            </span>
-          );
-        })()}
-        <span style={{ flex: 1 }} />
+        <span className="hiro" style={{ flex: 1 }} />
         </div>
         {/* 記録と次月へは、帯の右端に留めて繰らせない（GDD 15.1）。
 

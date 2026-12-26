@@ -23,6 +23,32 @@ export const css = `
  mask-image:linear-gradient(to right,#000 calc(100% - 16px),rgba(0,0,0,.15))}
 .barin::-webkit-scrollbar{display:none}
 .barin>*{flex:0 0 auto}
+/* 政務の地図の帯の二組（ui/MapScreen.jsx の .bar.seimu）。一行に収まるうちは、二組とも一行に並ぶ（もとの並びと同じ間） */
+.barin .bar1,.barin .bar2{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.bar .mijika{display:none}
+/* 一行に収まらないときは、帯の丈を変えずに二行へ詰める（遊ぶ人の申し出：「横にスライドしないといけなくて見づらい」
+   「帯を広くしたくはないですが、ぱっと見れるように」。MapScreen.jsx 帯を収める が ni・tsume を付ける）。
+   上の行に家と年月、下の行に石高・兵数・金銭・拠点。帯の上下の余白を詰めて二行ぶんの丈を作る。
+   丈の勘定（釦は二十五。下の罫が一）：もと＝上の余白（九か切り欠きの余白）＋二十五＋下六。二行＝上（三か切り欠きの余白−六）＋
+   十八＋十七＋下二。どちらも同じ（tests/obi.cjs）。切り欠きの余白へは六だけ入る（全画面で開いたときだけ） */
+.bar.seimu.ni{padding-top:max(3px,calc(env(safe-area-inset-top) - 6px));padding-bottom:2px}
+.bar.seimu.ni .barin{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;overflow:hidden;
+  -webkit-mask-image:none;mask-image:none}
+.bar.seimu.ni .hiro{display:none}
+.bar.seimu.ni .bar1,.bar.seimu.ni .bar2{transform-origin:left center;flex:0 0 auto}
+.bar.seimu.ni .bar1{gap:8px;font-size:13px;line-height:18px;height:18px;
+  /* 試作版の頁は、左上の隅に版の名の札を重ねる（tools/shisaku.cjs。札の幅と少しの間を --han-no-fuda で知らせる）。
+     二行の帯は上の余白が薄く、上の行の頭が札の下に入るので、札のぶんだけ行の頭を右へ送る（札の無い頁では〇） */
+  margin-left:max(0px,calc(env(safe-area-inset-left, 0px) + var(--han-no-fuda, -999px) - max(14px, env(safe-area-inset-left, 0px))))}
+.bar.seimu.ni .bar1 .mn{font-size:14.5px !important}
+.bar.seimu.ni .bar2{gap:9px;font-size:12.5px;line-height:17px;height:17px}
+.bar.seimu.ni .bar2 .kv{gap:4px}
+.bar.seimu.ni .bar2 .tsuki{font-size:11.5px !important}
+/* 見出しを一字に縮める（石・兵・金。拠点は「三城」とだけ。官位は名だけ。月の出入りは半角の括弧） */
+.bar.seimu.ni.tsume .naga{display:none}
+.bar.seimu.ni.tsume .mijika{display:inline}
+.bar.seimu.ni.tsume .bar2{gap:8px}
+.bar.seimu.ni.tsume .bar2 .kv{gap:3px}
 /* 記録と次月へは帯の右端に貼り付ける。帯を横に繰れるようにしたので、
    留めておかないと、狭い画面では最も要る釦が画面の外へ出てしまう。
    とりわけ記録は、失えば取り返しがつかない。 */
@@ -181,6 +207,12 @@ export const css = `
   .bar .btn.sm{padding:4px 8px;font-size:11.5px}
   .bar .sel{padding:4px 6px;font-size:11.5px}
   .bar .mn{font-size:12.5px !important}
+  .bar.seimu.ni{padding-top:2px;padding-bottom:1px}
+  .bar.seimu.ni .bar1{font-size:12px;line-height:15px;height:15px;
+    margin-left:max(0px,calc(env(safe-area-inset-left, 0px) + var(--han-no-fuda, -999px) - 8px))}
+  .bar.seimu.ni .bar1 .mn{font-size:13px !important}
+  .bar.seimu.ni .bar2{font-size:11.5px;line-height:15px;height:15px}
+  .bar.seimu.ni .bar2 .tsuki{font-size:11px !important}
   .mapctl{flex-direction:row;flex-wrap:wrap;gap:4px}
   .mapctl.l{left:8px;top:8px;max-width:calc(52% - 12px)}
   .mapctl.r{right:8px;top:8px;max-width:calc(48% - 12px);justify-content:flex-end}
