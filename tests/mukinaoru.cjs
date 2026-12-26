@@ -146,8 +146,8 @@ console.log('\n── 三　兵は跳ばずに向き直る');
     H.issueOrder(b, E[i], { order: '接戦', tx: P[i].x, ty: P[i].y });
   }
   const dt = 1 / 30, 見 = { x0: -9999, y0: -9999, x1: 99999, y1: 99999 };
-  const 前向 = new Map(), 前伸 = new Map();
-  let 延 = 0, 和 = 0, 大跳び = 0, 伸延 = 0, 伸跳び = 0, 伸最大 = 0;
+  const 前向 = new Map(), 前伸 = new Map(), 前所 = new Map();
+  let 延 = 0, 和 = 0, 大跳び = 0, 伸延 = 0, 伸跳び = 0, 伸最大 = 0, 替わり目 = 0, 所跳び = 0;
   let 噛み始め = null;
   for (let k = 0; k < 1800; k++) {
     H.stepBattle(b, dt); if (k % 4 === 0) H.battleAI(b);
@@ -168,6 +168,15 @@ console.log('\n── 三　兵は跳ばずに向き直る');
       { const o = 前伸.get(q);
         if (o != null) { const d = Math.abs(s.伸 - o); 伸延++; if (d > 2) 伸跳び++; if (d > 伸最大) 伸最大 = d; }
         前伸.set(q, s.伸); }
+      /* 槍合わせの始めと終わりの、列の跳び。組が槍を合わせ始めた・手を離したコマ（s.噛 が替わったコマ）で、列の深さの式と
+         槍合わせの線が一息に切り替わり、組の列が丸ごと二〜七歩ずれていた。そのコマに二歩を超えて動いた兵を数える。
+         倒れた者が出たコマ（うしろの者が空いた席へ駆け上がる）と、組の芯そのものが動いたコマは除く */
+      { const 数 = Math.min(50, Math.round(q.men)), o = 前所.get(q);
+        if (o && o.数 === 数 && o.噛 !== s.噛 && Math.hypot(s.dx - o.dx, s.dy - o.dy) < 2) {
+          替わり目++;
+          for (let i = 0; i < 数; i++) if (Math.hypot(s.sx[i] - o.x[i], s.sy[i] - o.y[i]) > 2) 所跳び++;
+        }
+        前所.set(q, { 数, 噛: s.噛, dx: s.dx, dy: s.dy, x: Array.from(s.sx.slice(0, 数)), y: Array.from(s.sy.slice(0, 数)) }); }
       for (let i = 0; i < Math.min(50, Math.round(q.men)); i++) {
         if (!s.生[i]) continue;
         const key = `${c.id}:${q.id || ''}#${i}`, o = 前向.get(key);
@@ -186,6 +195,9 @@ console.log('\n── 三　兵は跳ばずに向き直る');
     `${大跳び} / ${延}（${(大跳び / 延 * 100).toFixed(3)}%）`);
   確('前列の伸びは跳ばない', 伸跳び / Math.max(1, 伸延) < 0.001 && 伸最大 < 3,
     `二歩超の跳び ${伸跳び} / ${伸延}・最大 ${伸最大.toFixed(1)} 歩`);
+  /* 直す前は、同じ盤でこの数が千九百を超えた */
+  確('槍合わせの始めと終わりに、組の列が跳ばない', 替わり目 > 20 && 所跳び <= 替わり目 * 0.5,
+    `始めと終わりのコマ ${替わり目} のあいだに、一コマで二歩を超えて動いた兵 ${所跳び} 人`);
 }
 console.log(`\nエラー: ${咎.length ? 咎.join(' / ') : 'なし'}`);
 process.exit(咎.length ? 1 : 0);

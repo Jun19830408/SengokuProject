@@ -42,6 +42,27 @@ export function 先客たち(alive, c, o) {
     && x.squads.some((q) => q.engaged) && Math.hypot(x.x - o.x, x.y - o.y) < 間);
 }
 
+/* 筋書きの下知に就いている隊（kassen.js 筋書きで命じる）。采配は行き先を書き直さず、下知のとおりに動かす。
+     進む … 家康の本陣が陣場野へ。途中で敵と槍を合わせれば、そのあいだは常の隊として戦い、手が離れればまた進む。着けば
+            解けて、あとは常の隊になる（もとは槍を合わせた刹那に解いていたので、崩れて逃げる小勢に触れただけで、道の
+            半ばに立ち止まったままになった）
+     備え … 大谷勢が松尾山へ。槍を合わせていなければ、その場で守って山へ正面を向ける。山の去就が決まれば解ける
+   返すのは、まだ下知に就いているか（就いていれば、采配はこの隊を飛ばす） */
+function 筋の下知に従う(b, c) {
+  const 令 = c.筋の下知, 噛 = c.squads.some((q) => q.engaged);
+  const 解けた = c.withdraw || c.order === "撤退"
+    || (令.進 && Math.hypot(令.x - c.x, 令.y - c.y) < 120)
+    || (令.備え && (!b.筋書き || b.筋書き.小早川 !== "未"));
+  if (解けた) { c.筋の下知 = null; return false; }
+  if (令.進 && 噛) return false;                        // 斬り結んでいるあいだは、常の采配に任せる
+  if (令.進) { issueOrder(b, c, { order: "前進", tx: 令.x, ty: 令.y }, { 即: true }); return true; }
+  if (噛) return true;                                  // 斬り結んでいるあいだは、いまの下知のまま戦う
+  const 向 = Math.atan2(令.y - c.y, 令.x - c.x), 差 = Math.atan2(Math.sin(向 - c.facing), Math.cos(向 - c.facing));
+  if (c.order !== "守備") issueOrder(b, c, { order: "守備", tx: c.x, ty: c.y }, { 即: true });
+  if (Math.abs(差) > 0.1 && c.faceTo == null) c.faceTo = 向;
+  return true;
+}
+
 /* 当たる相手を選ぶ。近さだけでなく、先客の数で重みを付ける。
    一隊すでに掛かっているなら遠くても空いた敵を選び、二隊掛かっていれば
    よほどのことがなければ選ばない。 */
@@ -902,6 +923,7 @@ export function battleAI(b) {
     /* 動かぬと決めている隊には、采配も何も企てない。
        戦わぬ島津に「木立へ回って伏せよ」と命じては、動かぬと決めた意味がない。 */
     if (c.不戦 || c.控え || c.縛り) continue;
+    if (c.筋の下知 && 筋の下知に従う(b, c)) continue;     // 筋書きの下知に就いている隊（関ヶ原の家康の前進・大谷勢の備え）
     /* 主人公（物頭・侍大将）が預かる隊から出し、委任に戻した組下の組（hitori/kumishita.js 出した組を見る）は、預かる隊へ帰る
        途中なので、采配は下知しない（采配の下知と、帰る歩みとが打ち消し合い、組が盤の上をさまよった） */
     if (c.上司に付く) continue;
@@ -1124,7 +1146,9 @@ export function battleAI(b) {
        効かせるのは大軍の一戦だけにする――隊が二十八を超える盤である。
        十隊ほどの野戦では、そもそも塊に見えないうえ、掃討が長引くと日没まで
        延びて引き分けが増える（実測で戦の長さが五割延びた）。 */
-    const 大軍の掃討 = !MAP && b.corps.length >= 28;
+    /* 旗を定めて松尾山を下りる小早川勢（関ヶ原。kassen.js 旗を決める）は、余った隊に数えない。去就が決まるのは戦の半ばで、
+       敵の数はもう減っている。この決まりに掛かると、「雪崩れ落ちる」と知らせた八千が、手余りとして山に残っていた */
+    const 大軍の掃討 = !MAP && b.corps.length >= 28 && !(c.筋 && c.筋.属 === "小早川");
     if (大軍の掃討 && !c.squads.some((q) => q.engaged) && !c.routed && !c.withdraw && !c.detach) {
       const 味方数 = alive.filter((x) => x.side === c.side && !x.routed && !x.withdraw).length;
       /* 掛かるのは「その敵にいちばん近い二隊」だけ、と順で決める。

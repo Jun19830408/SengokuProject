@@ -171,7 +171,7 @@ const 報せる = (b, text, 種 = "info") => {
 function 旗を決める(b, 属, 決, 訳) {
   const s = b.筋書き;
   s.決めた刻 = b.t;
-  const 味方側 = "P";
+  const 味方側 = "P", 当てた = new Set();
   for (const c of 属の隊(b, 属)) {
     if (!c.日和見) continue;
     c.日和見 = false;
@@ -182,8 +182,26 @@ function 旗を決める(b, 属, 決, 訳) {
     c.auto = c.side !== 味方側 || !!b.委ねた;
     c.order = "待機";
     placeSquads(c, true);
+    /* 遊ぶ側が手ずから率いる隊には、最初の下知をここで付ける。知らせは「雪崩れ落ちる」「山を下る」と告げるのに、
+       待機のまま山に残っていた。あとは遊ぶ側が命じ直せる。委ねた隊と敵の隊は、采配が次の刻に相手を選ぶ
+       （ai.js 大軍の掃討 の決まりからも外してある） */
+    if (!c.auto) 山を下りて当たる(b, c, 当てた);
   }
   報せる(b, 訳, 決 === s.味方旗 ? "吉" : "凶");
+}
+/* 旗を定めた隊が山を下りて当たる相手。東へ付いたなら大谷勢、その大谷勢が居なければ（西へ付いたときも）近い敵。
+   一隊に一隊ずつ割り当て、同じ相手へ重ねない（当てた）。五隊が同じ一点へ寄ると、押し合ってその場で向きを変え続ける */
+const 大谷勢か = (c) => !!c.筋 && c.筋.旗 === "西" && (c.筋.要 || /大谷|戸田|木下|平塚/.test(c.name));
+function 山を下りて当たる(b, c, 当てた) {
+  const 敵 = b.corps.filter((o) => o.side !== c.side && !o.dead && !o.destroyed && !o.routed && !o.withdraw && !o.日和見 && !o.不戦);
+  const 空き = 敵.filter((o) => !当てた.has(o.id)), 先 = 空き.filter(大谷勢か);
+  const 候 = 先.length ? 先 : 空き.length ? 空き : 敵;
+  if (!候.length) return;
+  const 的 = 候.reduce((a, o) => (Math.hypot(o.x - c.x, o.y - c.y) < Math.hypot(a.x - c.x, a.y - c.y) ? o : a));
+  当てた.add(的.id);
+  const d = Math.hypot(的.x - c.x, 的.y - c.y) || 1;
+  issueOrder(b, c, { order: "接戦", target: 的.id, 狙い: 的.id,
+    tx: 的.x + ((c.x - 的.x) / d) * 38, ty: 的.y + ((c.y - 的.y) / d) * 38 });
 }
 
 /* --------------------------------------------------------------- 問いを出す */
@@ -207,15 +225,32 @@ function 関ヶ原の答え(b, q) {
   if (q.id === "島津の退き口") 島津の退き口(b);
 }
 
-/* ------------------------------------------------------------------ 手立て */
+/* ------------------------------------------------------------------ 手立て
+
+   家康の前進と、大谷勢の松尾山への備えは、もと issueOrder(b, c, "前進", { x, y }) と、受け取る形と違う書き方で命じて
+   いた。行き先が渡らないので、知らせだけが出て隊は動かず、委ねていた隊は委任だけが外れた。
+
+   正しい形に改めたうえで、委ねた隊と敵の隊には下知をひとつ覚えさせる（c.筋の下知）。采配は〇.六秒ごとに隊の行き先を
+   書き直すので、覚えさせないと、出した刹那に打ち消される（ai.js 筋の下知に従う）。 */
+function 筋書きで命じる(b, c, 令) {
+  if (c.side !== "P" || c.auto) { c.筋の下知 = 令; return; }
+  if (令.進) issueOrder(b, c, { order: "前進", tx: 令.x, ty: 令.y });
+  else issueOrder(b, c, { order: "守備", tx: c.x, ty: c.y, faceTo: Math.atan2(令.y - c.y, 令.x - c.x) });
+}
+
+/* 陣場野。笹尾山（石田三成の陣）の東南およそ一キロと紹介されている（観光案内の Web ページの検索結果の抜粋で見たもので、
+   ページの本体は開けていない）。この盤の両軍の陣と、地図の上の陣跡のおおよその所との対応から、盤の座標へ移した。
+   もとの行き先（桃配山から西へ二千六百歩・南へ三百歩）は、そこから南西へ九百歩ほど外れ、大谷勢に当たる藤堂・京極の
+   すぐうしろであった。 */
+const 陣場野 = { x: 3160, y: 2330 };
+const 松尾山の頂 = { x: 1812, y: 4045 };
 function 家康を進める(b) {
   const s = b.筋書き;
   s.家康前進 = true; s.前進の刻 = b.t;
   for (const c of b.corps) if (/徳川/.test(c.name)) c.控え = false;
   for (const c of b.corps) {
     if (!c.筋 || !c.筋.家康) continue;
-    /* 桃配山から陣場野へ。松尾山を睨む位置まで三千歩ほど前へ出る。 */
-    issueOrder(b, c, "前進", { x: c.x - 2600, y: c.y + 300 });
+    筋書きで命じる(b, c, { 進: true, ...陣場野 });          // 桃配山から陣場野へ、二千歩ほど前へ出る
     c.morale = Math.min(100, c.morale + 4);
   }
   for (const c of b.corps) if (c.筋 && c.筋.旗 === "東" && !c.日和見) c.morale = Math.min(100, c.morale + 3);
@@ -229,14 +264,19 @@ function 問鉄砲を撃つ(b) {
   小早川を決める(b, true);
 }
 
+/* 大谷勢がその場で守りを固め、松尾山へ正面を向ける。槍を合わせている隊は、背を向けさせては崩れるので、そのまま戦わせる
+   （委ねた隊は、手が離れしだい向き直る。ai.js 筋の下知に従う）。山の去就が決まれば、下知は解ける */
 function 松尾山へ備える(b) {
+  let 向いた = 0, 噛み = 0;
   for (const c of b.corps) {
-    if (c.side !== "P" || c.日和見) continue;
-    if (!c.筋 || c.筋.旗 !== "西") continue;
-    if (!c.筋.要 && !/大谷|戸田|木下|平塚/.test(c.name)) continue;
-    issueOrder(b, c, "前進", { x: c.x - 200, y: c.y + 1400 });   // 松尾山へ正面を向ける
+    if (c.side !== "P" || c.日和見 || c.dead || c.destroyed || c.routed || c.withdraw || !大谷勢か(c)) continue;
+    const 噛 = c.squads.some((q) => q.engaged);
+    if (噛) 噛み++; else 向いた++;
+    if (!噛 || c.auto) 筋書きで命じる(b, c, { 備え: true, ...松尾山の頂 });
   }
-  報せる(b, "大谷勢が松尾山へ正面を向けた。山が動いても、受け止める構えである。", "吉");
+  報せる(b, !向いた ? "大谷勢はみな槍を合わせていて、松尾山へ正面を向けられない。"
+    : 噛み ? `大谷勢が松尾山へ正面を向けた。槍を合わせている${噛み}隊は、そのまま戦っている。`
+      : "大谷勢が松尾山へ正面を向けた。山が動いても、受け止める構えである。", 向いた ? "吉" : "凶");
 }
 
 /* 島津の退き口。正面の敵中を突いて東へ抜ける。 */
@@ -373,7 +413,7 @@ function 備の差配(b) {
   s.差配刻 = b.t;
   const 生 = (c) => !c.dead && !c.destroyed && !c.routed && !c.withdraw
     && !c.不戦 && !c.日和見 && !c.控え && !c.縛り;
-  const 委 = (c) => (c.side !== "P" || c.auto) && !c.detach && 生(c);
+  const 委 = (c) => (c.side !== "P" || c.auto) && !c.detach && !c.筋の下知 && 生(c);   // 筋書きの下知に就いている隊は動かさない
   const 西 = b.corps.filter((c) => c.筋 && c.筋.旗 === "西" && 生(c));
   const 東 = b.corps.filter((c) => c.筋 && c.筋.旗 === "東" && 生(c));
   const 近い = (c, l) => (l.length
@@ -553,7 +593,7 @@ export function 合戦を控える(b) {
       tx: Math.round(c.tx), ty: Math.round(c.ty),
       状: (c.dead ? 1 : 0) | (c.destroyed ? 2 : 0) | (c.routed ? 4 : 0) | (c.withdraw ? 8 : 0)
         | (c.日和見 ? 16 : 0) | (c.縛り ? 32 : 0) | (c.控え ? 64 : 0) | (c.auto ? 128 : 0),
-      旗: c.筋 ? c.筋.旗 : null, detach: !!c.detach,
+      旗: c.筋 ? c.筋.旗 : null, detach: !!c.detach, 令: c.筋の下知 || undefined,
     })).filter((d) => !d.detach),
     /* 組は、隊ではなく組の名で控える。
 
@@ -586,6 +626,7 @@ export function 合戦を戻す(控) {
     c.dead = !!(d.状 & 1); c.destroyed = !!(d.状 & 2); c.routed = !!(d.状 & 4);
     c.withdraw = !!(d.状 & 8); c.日和見 = !!(d.状 & 16);
     c.縛り = (d.状 & 32) ? (c.縛り || "南宮山") : null; c.控え = !!(d.状 & 64); c.auto = !!(d.状 & 128);
+    c.筋の下知 = d.令 || null;
     if (d.旗 && c.筋) { c.筋.旗 = d.旗; c.color = d.旗 === "黄" ? 黄の色 : 旗色を引く(b.筋書き)[d.旗]; }
   }
   /* 組を名で引き当てて戻す。控えに無い組は、討たれたか分遣のまま消えたもの。 */

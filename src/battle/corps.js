@@ -1038,6 +1038,7 @@ export function issueOrder(b, c, patch, { 即 } = {}) {
   if (patch && patch.order && patch.order !== "撤退") c.withdraw = false;
   if (!AI_ISSUING && c.side === "P") {
     c.auto = false;                                   // 手ずから命じた隊は委任を離れる
+    c.筋の下知 = null;                                // 筋書きの下知（kassen.js 筋書きで命じる）も、手ずからの下知で取りやめる
     c.引き取り = null;                                // 出城からの引き取りも、別の下知で取りやめる
     if (b) b.手出し = b.t;                            // 遊ぶ側が手を出した刻（膠着の見極めに使う）
   }
