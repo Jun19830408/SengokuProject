@@ -16,7 +16,7 @@ const 日 = [-0.52, -0.50, 0.69];                                    // 地図�
    窓 … { x0, y0, w, h }（盤の歩）。背中越しの足もと（ashimoto.js）が、まわりだけを細かく描くときに渡す。地に立って見るので、草と土の細かな
    むらを足し、川は水ではなく川床の砂利の色にする（水面は背中越しの側が張る）。橋と家も、背中越しの側が立てるので描かない */
 export function* 実の地図を描く(g, k, 場, 窓 = null) {
-  const { 実, 橋ら, 設 } = 場, { FW, FH, s, gw, gh, 内, 森, 柴, 田 } = 実, C = 色ら[設.季] || 色ら.秋, X0 = 窓 ? 窓.x0 : 0, Y0 = 窓 ? 窓.y0 : 0, W = Math.max(1, Math.round((窓 ? 窓.w : FW) * k)), H = Math.max(1, Math.round((窓 ? 窓.h : FH) * k)), n1 = 揺らぎ(11), n2 = 揺らぎ(12);
+  const { 実, 橋ら, 設 } = 場, { FW, FH, s, gw, gh, 内, 森, 柴, 田, 水 } = 実, 水色 = 窓 ? [112, 116, 102] : [84, 118, 146], C = 色ら[設.季] || 色ら.秋, X0 = 窓 ? 窓.x0 : 0, Y0 = 窓 ? 窓.y0 : 0, W = Math.max(1, Math.round((窓 ? 窓.w : FW) * k)), H = Math.max(1, Math.round((窓 ? 窓.h : FH) * k)), n1 = 揺らぎ(11), n2 = 揺らぎ(12);
   if (!窓) 面を据える(null);
   const 帯 = 窓 ? 4 : 24, 番 = new Int32Array(W), 比 = new Float32Array(W); for (let i = 0; i < W; i++) { const a = clamp((X0 + (i + 0.5) / k) / s, 1, gw - 2.001); 番[i] = a | 0; 比[i] = a - (a | 0); }
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -26,7 +26,9 @@ export function* 実の地図を描く(g, k, 場, 窓 = null) {
         /* 田は升目に区切る */
         const qx = wx * 0.978 + wy * 0.208, qy = wy * 0.978 - wx * 0.208, 行 = Math.floor(qy / 15), 幅 = 24 + ((行 * 7919) & 15), 列 = Math.floor(qx / 幅), 縁まで = Math.min(qx - 列 * 幅, 幅 - (qx - 列 * 幅), qy - 行 * 15, 15 - (qy - 行 * 15)), 縁 = 窓 ? 1 - sm(1.4 - 0.62 / k, 1.4 + 0.62 / k, 縁まで) : 縁まで < 1.4 ? 1 : 0, 刈 = ((行 * 31 + 列 * 17) & 7) < 3 ? 1 : 0;
         const 細 = 窓 ? 1 + n2(wx / 5.3, wy / 5.3) * 0.07 + n1(wx / 1.7, wy / 1.7) * 0.05 : 1;
-        for (let m = 0; m < 3; m++) { let r = mix(C.草[m], C.枯[m], clamp(0.35 + a * 0.6, 0, 1)); r = mix(r, C.山[m], 草山); if (水田 > 0.02) r = mix(r, mix(刈 ? C.跡[m] : C.田[m], C.畦[m], 縁), 水田); r = mix(r, mix(C.森[m], C.暗[m], clamp(0.5 + e * 0.8, 0, 1)), 林); d[p + m] = r * clamp(0.46 + 照 * 0.54, 0.35, 1.28) * (1 + e * 0.035) * 細; } d[p + 3] = 255; } } g.putImageData(im, 0, y0); yield; }
+        for (let m = 0; m < 3; m++) { let r = mix(C.草[m], C.枯[m], clamp(0.35 + a * 0.6, 0, 1)); r = mix(r, C.山[m], 草山); if (水田 > 0.02) r = mix(r, mix(刈 ? C.跡[m] : C.田[m], C.畦[m], 縁), 水田); r = mix(r, mix(C.森[m], C.暗[m], clamp(0.5 + e * 0.8, 0, 1)), 林); d[p + m] = r * clamp(0.46 + 照 * 0.54, 0.35, 1.28) * (1 + e * 0.035) * 細; } d[p + 3] = 255;
+        /* 海と湖（街道ごとの戦場）。地図では水の色、足もとの画では水の底の色（水面は背中越しの側が張る） */
+        if (水 && (水[o] | 水[o + 1] | 水[o + gw] | 水[o + gw + 1])) { const k = sm(0.40, 0.60, 補(水) / 255); if (k > 0) for (let m = 0; m < 3; m++) d[p + m] = mix(d[p + m], 水色[m] * (1 + e * 0.03), k); } } } g.putImageData(im, 0, y0); yield; }
 
   /* 川・道・橋・家 */
   g.setTransform(k, 0, 0, k, -X0 * k, -Y0 * k); g.lineCap = g.lineJoin = "round"; const 引く = (節, 幅, 色) => { g.strokeStyle = 色; g.lineWidth = Math.max(幅, 0.9 / k); g.beginPath(); 節.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };

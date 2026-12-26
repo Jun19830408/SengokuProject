@@ -987,9 +987,7 @@ export function layoutField(totalMen, 隊数, 型 = null) {
      三十隊を超える戦になると、盤が足りずに隊が端へ押しつけられ、はみ出して
      見えた。頭打ちを三十二隊・八千六百歩まで伸ばす（関ヶ原の八千百五十六歩と
      同じ桁である）。 */
-  const 隊 = clamp(隊数 || 2, 2, 32);
-  const 隊広 = Math.sqrt(隊 / 2);
-  const w0 = clamp(Math.round(1180 * Math.sqrt(Math.max(600, totalMen) / 3000) * 隊広), 1100, 8600);
+  const { w0, w, h } = 野の広さ(totalMen, 隊数);
   /* 野戦の盤を広げる（GDD 8.1）。
 
      遊ぶ側の申し出は「野戦のマップももっと広げてもいいと思っています」であった。
@@ -997,8 +995,6 @@ export function layoutField(totalMen, 隊数, 型 = null) {
      足の尺は広げる前の幅のまま据える（尺を据える）。隊の足も見通しも指揮圏も
      今までと変わらず、ただ野が広く、遠くなる。回り込み・伏せ・遅れて着く援軍に、
      そのぶんの間合いが生まれる。 */
-  const w = Math.min(野の頭, Math.round(w0 * 野の倍));
-  const h = Math.round(w * 0.667);
   FIELD.w = w; FIELD.h = h;
   尺を据える(w0 / BASE.w);
   const 地 = 型 ? 型の野(型, { 種: FIELD_SEED, W: w, H: h, 尺W: w0, 質: 道の質 }) : null;
@@ -1007,6 +1003,15 @@ export function layoutField(totalMen, 隊数, 型 = null) {
 }
 /* 野戦の盤の広げ。倍と頭打ち（歩） */
 export const 野の倍 = 1.5, 野の頭 = 12000;
+/* 野の広さ（上の layoutField の決め方）。w0 … 広げる前の幅（足の尺を決める）、w・h … 盤の幅と奥行き。
+   街道ごとの実際の戦場（battle/jitsu/michiba.js）も、同じ広さで窓を切る */
+export function 野の広さ(totalMen, 隊数) {
+  const 隊 = clamp(隊数 || 2, 2, 32);
+  const 隊広 = Math.sqrt(隊 / 2);
+  const w0 = clamp(Math.round(1180 * Math.sqrt(Math.max(600, totalMen) / 3000) * 隊広), 1100, 8600);
+  const w = Math.min(野の頭, Math.round(w0 * 野の倍));
+  return { w0, w, h: Math.round(w * 0.667) };
+}
 
 export function setFieldSeed(aId, bId) { FIELD_SEED = seedOf(aId, bId); }
 layoutField(3000);

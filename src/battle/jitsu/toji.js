@@ -16,7 +16,7 @@ export function 当時にする(実) {
   const { FW, FH, s, gw, gh, 内, 森, g, ow, oh, 外余, 外, 森外 } = 実, N = ow * oh, 傾 = new Float32Array(N);
   for (let j = 1; j < oh - 1; j++) for (let i = 1; i < ow - 1; i++) { const o = j * ow + i; 傾[o] = Math.hypot(外[o + 1] - 外[o - 1], 外[o + ow] - 外[o - ow]) / (2 * g); }
   /* まとまった平地（里）と、そこからの隔たり・高さ */
-  const 平 = new Uint8Array(N), 里 = new Uint8Array(N); for (let o = 0; o < N; o++) 平[o] = 森外[o] < 110 && 傾[o] < 0.13 ? 1 : 0;
+  const 平 = new Uint8Array(N), 里 = new Uint8Array(N); for (let o = 0; o < N; o++) 平[o] = 森外[o] < 110 && 傾[o] < 0.13 && !(実.水外 && 実.水外[o] > 127) ? 1 : 0;      // 海と湖（街道ごとの戦場）は、里に数えない
   for (let j = 3; j < oh - 3; j++) for (let i = 3; i < ow - 3; i++) { let c = 0; for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) c += 平[(j + b) * ow + i + a]; 里[j * ow + i] = 平[j * ow + i] && c >= 22 ? 1 : 0; }
   const L = 隔て(里, ow, oh, g), 近さ = new Float32Array(N); for (let o = 0; o < N; o++) 近さ[o] = L.番[o] < 0 ? 0 : (1 - sm(900, 2100, L.d[o])) * (1 - sm(150, 330, 外[o] - 外[L.番[o]]));
   /* 尾根と沢（まわり二百歩の平らかさとの差） */
@@ -34,8 +34,9 @@ export function 当時にする(実) {
 
   /* 田。川の水の位から六歩ほどまでの高さで、傾きのごく緩い所 */
   const 水 = new Uint8Array(N), 位 = new Float32Array(N); for (const r of 実.川) r.節.forEach(([x, y], n) => { const i = Math.round((x + 外余) / g), j = Math.round((y + 外余) / g); if (i >= 0 && j >= 0 && i < ow && j < oh) { 水[j * ow + i] = 1; 位[j * ow + i] = r.位[n]; } });
+  if (実.水外) for (let o = 0; o < N; o++) if (実.水外[o] > 127) { 水[o] = 1; 位[o] = 実.水位外[o]; }      // 海と湖の岸辺も、水の位から田を量る
   const W = 隔て(水, ow, oh, g), 田 = new Uint8Array(gw * gh), 細 = (i, j) => 内[clamp(j, 0, gh - 1) * gw + clamp(i, 0, gw - 1)]; let 田数 = 0;
-  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const o = j * gw + i, x = i * s, y = j * s, q = clamp(Math.round((y + 外余) / g), 0, oh - 1) * ow + clamp(Math.round((x + 外余) / g), 0, ow - 1); if (W.番[q] < 0 || 森[o] > 60 || 柴[o] > 60) continue; const d = 引く(W.d, x, y), h = 内[o] - 位[W.番[q]], k = Math.hypot(細(i + 4, j) - 細(i - 4, j), 細(i, j + 4) - 細(i, j - 4)) / (8 * s), v = (1 - sm(260, 420, d + n1(x / 260, y / 260) * 240)) * (1 - sm(6.5, 11, h)) * (1 - sm(0.035, 0.07, k)) * (1 - 柴[o] / 60) * (1 - 森[o] / 60); 田[o] = 255 * clamp(v, 0, 1); if (v > 0.5) 田数++; }
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const o = j * gw + i, x = i * s, y = j * s, q = clamp(Math.round((y + 外余) / g), 0, oh - 1) * ow + clamp(Math.round((x + 外余) / g), 0, ow - 1); if (W.番[q] < 0 || 森[o] > 60 || 柴[o] > 60 || (実.水 && 実.水[o] > 76)) continue; const d = 引く(W.d, x, y), h = 内[o] - 位[W.番[q]], k = Math.hypot(細(i + 4, j) - 細(i - 4, j), 細(i, j + 4) - 細(i, j - 4)) / (8 * s), v = (1 - sm(260, 420, d + n1(x / 260, y / 260) * 240)) * (1 - sm(6.5, 11, h)) * (1 - sm(0.035, 0.07, k)) * (1 - 柴[o] / 60) * (1 - 森[o] / 60); 田[o] = 255 * clamp(v, 0, 1); if (v > 0.5) 田数++; }
   実.田 = 田; 実.当時の計 = { 林の前: +(前 / 森.length).toFixed(3), 林の後: +(後 / 森.length).toFixed(3), 草山: +(草 / 森.length).toFixed(3), 田: +(田数 / 森.length).toFixed(3) }; return 実; }
 
 /* 田の印を、乙の透け（いっぱいで半分）に書く */

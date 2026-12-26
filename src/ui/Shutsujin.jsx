@@ -37,7 +37,7 @@ const 持ち場を解く = (c) => { if (c && c.手離れ) { c.持ち場 = null; 
 const 委ねる歩幅 = (b) => (b.corps.length > 40 ? 0.25 : b.corps.length > 24 ? 0.12 : 0.05);
 const 見込みの回数 = 5;
 
-export function 出陣前の問い({ ctx, onSelf, onDelegate }) {
+export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null }) {
   const b = ctx.b;
   const [見, set見] = useState(null);          // { 済, 負, 損, 敵損 }
   const [立て中, set立て中] = useState(false);
@@ -189,6 +189,8 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate }) {
           <span className="mn" style={{ fontSize: 15 }}>諸将に委ねる</span>
           <span style={{ fontSize: 11, color: U.dim, marginLeft: 8 }}>（決着まで一息に進む）</span>
         </button>
+        {/* 実際の標高から起こした戦場の、元のデータの出典（使う条件として示す） */}
+        {出典 && <div className="戦場の出典" style={{ fontSize: 10, color: U.dim, lineHeight: 1.6, marginTop: 10, paddingTop: 8, borderTop: `1px solid ${U.line2}` }}>戦場の地形　{出典}</div>}
       </div>
     </div>
   );

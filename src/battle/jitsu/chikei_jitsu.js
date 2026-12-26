@@ -21,6 +21,8 @@ export function* 実の盤を量る段(実, 設 = {}) {
   隔ての図(ga, mk, 道ら, (v) => `rgb(${v},0,0)`); 隔ての図(gb, mk, 川ら, (v) => `rgb(${v},0,0)`);
   gb.globalCompositeOperation = "lighter"; for (const h of 実.家) { const x = h.x * mk, y = h.y * mk, R = 15 * mk, q = gb.createRadialGradient(x, y, R * 0.2, x, y, R); q.addColorStop(0, "rgba(0,0,255,0.55)"); q.addColorStop(1, "rgba(0,0,255,0)"); gb.fillStyle = q; gb.beginPath(); gb.arc(x, y, R, 0, TAU); gb.fill(); }
   gb.globalCompositeOperation = "lighten"; gb.lineCap = gb.lineJoin = "round"; for (const r of 川ら) if (r.河原) for (let s = 0; s < 12; s++) { gb.strokeStyle = `rgb(0,${Math.round((s + 1) / 12 * 255)},0)`; gb.lineWidth = (r.幅 + r.河原 - s * 5) * mk; gb.beginPath(); r.節.forEach(([x, y], i) => (i ? gb.lineTo(x * mk, y * mk) : gb.moveTo(x * mk, y * mk))); gb.stroke(); }
+  /* 海と湖（街道ごとの戦場にだけある）。岸の十歩ほどと水の底を、河原と同じ砂の地にする（乙の緑） */
+  if (実.水) { const { 水, s: ws, gw: ww, gh: wh } = 実, D = gb.getImageData(0, 0, mw, mh), a = D.data; for (let j = 0; j < mh; j++) { const y = clamp(j / mk / ws, 0, wh - 1.001), q = y | 0, v = y - q; for (let i = 0; i < mw; i++) { const x = clamp(i / mk / ws, 0, ww - 1.001), p = x | 0, o = q * ww + p; if (!(水[o] | 水[o + 1] | 水[o + ww] | 水[o + ww + 1])) continue; const u = x - p, f = ((水[o] * (1 - u) + 水[o + 1] * u) * (1 - v) + (水[o + ww] * (1 - u) + 水[o + ww + 1] * u) * v) / 255, m = (j * mw + i) * 4 + 1, k = 255 * sm(0.02, 0.5, f); if (k > a[m]) a[m] = k; } } gb.putImageData(D, 0, 0); }
   const 甲絵 = ga.getImageData(0, 0, mw, mh), 甲素 = 甲絵.data, 乙素 = gb.getImageData(0, 0, mw, mh).data, 図番 = (x, y) => (clamp(Math.round(y * mk), 0, mh - 1) * mw + clamp(Math.round(x * mk), 0, mw - 1)) * 4;
   const 道隔 = (x, y) => 隔てを読む(甲素[図番(x, y)]), 水隔 = (x, y) => 隔てを読む(乙素[図番(x, y)]);
 
@@ -58,7 +60,12 @@ export function* 実の盤を量る段(実, 設 = {}) {
   const { 木v, 木升 } = 木を升に分ける(木, FW, FH, (x, y) => (尾根か(x, y) > 168 ? 0.2 : 1));          // 尾根の木は、遠くでも残す（山の輪郭が毛羽立って見えるように）
   刻む("木"); yield "木";
 
-  const [水v, 水i] = 水の帯(川ら, null, () => 0.25), { 建v, 家数 } = 家と橋を組む(実.家, 橋ら, 内丈, 屋根);
+  let [水v, 水i] = 水の帯(川ら, null, () => 0.25); const { 建v, 家数 } = 家と橋を組む(実.家, 橋ら, 内丈, 屋根);
+  /* 海と湖の水面（jitsu.js 水を据える の板）。川の水面と同じ筆で描く。筆は二つめの値の大きさで縁を透かすので、縁に当たらない値を入れ、
+     波の模様は盤の所（x・y）で引く */
+  if (実.水面 && 実.水面.length) { const 川頂 = 水v.length / 7, V = new Float32Array(水v.length + 実.水面.length * 28), I = new Uint32Array(水i.length + 実.水面.length * 6); V.set(水v); I.set(水i); let p = 水v.length, q = 水i.length, k = 川頂;
+    for (const [x0, x1, y0, y1, 高さ] of 実.水面) { for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) { V[p++] = x; V[p++] = 高さ - 0.05; V[p++] = y; V[p++] = x; V[p++] = y / 1e5; V[p++] = 0.1; V[p++] = 2e5; } I[q++] = k; I[q++] = k + 1; I[q++] = k + 2; I[q++] = k + 2; I[q++] = k + 1; I[q++] = k + 3; k += 4; }
+    水v = V; 水i = I; }
   刻む("水と家と橋"); yield "水と家と橋";
 
   /* 盤の外。粗い網に、細かい面の向きと森を絵で貼る（赤・緑 … 面の向き、青 … 森、透 … 周りより高いか低いか） */

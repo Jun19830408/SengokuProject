@@ -14,7 +14,7 @@ import { 城方の後詰ら, 野戦の後の後詰 } from "../core/engun.js";
 import { 城の保ち, 囲みの食い } from "../core/kakomi.js";
 import { 付城の普請, 付城の締め, 付城を築けるか, 付城の手間, 付城の限り } from "../core/tsukejiro.js";
 import { 橋を落としたままにする, 橋を架け直す幅 } from "../core/hashi.js";
-import { BASE, FIELD, FIELD_SEED, MAX_CORPS, fieldScale, layoutField, setFieldKind, setFieldSeed, terrainAt, 橋を落とす, 野の型, 陣の帯 } from "../battle/field.js";
+import { FIELD, FIELD_SEED, MAX_CORPS, fieldScale, layoutField, setFieldKind, setFieldSeed, terrainAt, 橋を落とす, 野の型, 野の広さ, 陣の帯 } from "../battle/field.js";
 import { 野の型を決める } from "../battle/kata.js";
 import { 街道の性格 } from "../core/senjo.js";
 import { ambushChance, ambushPlan, tryAmbush } from "../core/ambush.js";
@@ -64,6 +64,7 @@ import { 移封する, 直参に招く } from "../core/ihou.js";
 import { 挑める家ら, 天下分け目を起こす, 分け目の沙汰, 取る城を見立てる } from "../core/wakeme.js";
 import { 分け目の盤を組む, 分け目の戦果 } from "../battle/wakemeikusa.js";
 import { 筋書きを解く } from "../battle/field.js";
+import { 街道の場の名, 持つ場, 場を取り寄せるべきか, 場を取り寄せる, 街道の野を組む, 街道の陣を決める, 街道の場の出典 } from "../battle/jitsu/michiba.js";
 import { Manual } from "./Manual.jsx";
 import { Ending } from "./Ending.jsx";
 import { ReinforceDialog, GateDeployDialog, HimeList, MarriageOffer, DiploOffer } from "./panels.jsx";
@@ -158,7 +159,6 @@ function 手柄の隊(s, corps, castle) {
    比べるのは広げる前の幅（足の尺の幅。本編の野の幅と同じ物差し）である。広げた幅で比べると、
    兵九千余り・十三隊の野（広げる前は五千三百歩ほど）まで大合戦になってしまう。 */
 const 大合戦の幅 = 6000;
-const 広げる前の野の幅 = () => fieldScale() * BASE.w;
 
 /* 兵糧攻めのひと月（GDD 9.2）。囲みの札で兵糧攻め（付城）を選んだ月と、強攻のあとで兵糧攻めに
    移った月（城攻めの後始末）に当てる。包囲率を測って城の兵糧と士気を削り、疫病を振り、
@@ -244,6 +244,9 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   const [sea, setSea] = useState(null);        // 盤の上の海戦
   const [townSel, setTownSel] = useState(null); // 押した特殊勢力
   const [raid, setRaid] = useState(null);        // 合戦前の奇襲の献策
+  /* 街道ごとの実際の戦場（battle/jitsu/michiba.js）を取り寄せているあいだ（戦場の名）。取り寄せが済んだら、控えた startBattle を呼び直す */
+  const [場の支度, set場の支度] = useState(null);
+  const 場の支度Ref = useRef(null), startBattleRef = useRef(null);
   const [breakVow, setBreakVow] = useState(null); // 約束を交わした相手へ兵を出すときの問い
   const [sally, setSally] = useState(null);      // 囲まれた城が討って出るかの問い
   const [攻めの許し願い, set攻めの許し願い] = useState(null);   // 主家へ攻めの許しを願う問い
@@ -1607,7 +1610,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   };
   // 城下に着いた。合戦の前に、寡兵ならば奇襲の策が献じられる（GDD 8.7）
   // foe を渡せば、城ではなく軍と軍の野戦になる（街道での行き合い）。
-  const startBattle = (army, dest, camp, ambush, foe, sally) => {
+  const startBattle = (army, dest, camp, ambush, foe, sally, 場の支度済み = false) => {
     /* 風雲モード：主人公の上司が野に立つ戦は、見物でも盤を開く。奇襲の献策と出陣前の問い（自ら采を執るか
        委ねるか）は総大将の判断なので、足軽には問わない */
     /* 主人公が出る隊（上司の隊。陣借りなら、その戦の家の将の隊）。hitori/fuun.js 風雲の隊を選ぶ */
@@ -1630,6 +1633,28 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       const plan = ambushPlan(g, army, dest, foe);
       if (plan) { setRaid({ plan, army, dest, camp, foe, sally }); return; }   // 献策を問う
     }
+    /* 街道ごとの実際の戦場（battle/jitsu/michiba.js）。遊ぶ人の申し出は「キャンペーンの合戦マップもリアルなやつを実装して
+       くださいね」。戦う街道の土地の元がまだ手もとに無ければ、取り寄せてから始め直す（奇襲の問いは、もう済んでいる）。
+       取り寄せられないとき（つながっていない・その街道の元が無い・海路）は、これまでどおりの野で戦う */
+    /* 戦う街道は、寄せ手が最後に通った街道。着いた軍には道が残っていないので、出陣元からの道の、目当ての一つ手前の宿で測る
+       （城攻めの盤の向きと同じ決め方。core/gotsume.js 盤に来る後詰）。街道での行き合いは、行き合った区間（startClash が渡す）。
+       寄せ手に来た道が無いとき（その城から出た軍）は、相手の軍の来た街道で、寄せ手は城の側に立つ */
+    const 手前の宿 = (from, to) => { const 道 = from && to && from !== to ? findPath(from, to) : null; return 道 && 道.length >= 2 ? 道[道.length - 2] : null; };
+    let 来る側 = null, 向かう側 = dest.id;
+    if (dest.街道) [来る側, 向かう側] = dest.街道;
+    else if (!(来る側 = 手前の宿(army.from, dest.id)) && foe) { const 敵の手前 = 手前の宿(foe.from, dest.id); if (敵の手前) { 来る側 = dest.id; 向かう側 = 敵の手前; } }
+    const 場名 = 街道の場の名(来る側, 向かう側);
+    if (!場の支度済み && (場を取り寄せるべきか(場名) || 持つ場(場名))) {
+      if (場の支度Ref.current) return;                    // 支度の最中。始まりの合図が重なっても、始めるのは一度だけ
+      場の支度Ref.current = 場名; set場の支度(場名);
+      /* 「戦場を支度しています」の窓を一度描かせてから（四十ミリ秒）、盤の組み立てに入る。組み立て（土地を起こす）は一〜数秒かかり、
+         そのあいだ画面は止まる。元を持っている街道（二度めの戦）でも、黙って止まらないよう窓を出す */
+      Promise.all([場を取り寄せる(場名), new Promise((r) => setTimeout(r, 40))]).then(() => {
+        場の支度Ref.current = null; set場の支度(null); startBattleRef.current(army, dest, camp, ambush ?? null, foe, sally, true);
+      });
+      return;
+    }
+    const 場の元 = 持つ場(場名);
     setBattleMap(null);
     setFieldSeed(army.from, dest.id);      // 街道ごとに戦場が決まる
     /* 山越えの街道で戦うなら、野には山が立つ（GDD 8.1）。
@@ -1684,13 +1709,26 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       + 城方の援軍ら.reduce((t, a) => t + ((a.gens || []).length), 0);
     const 隊数 = Math.max(2, 出る将.length + 援将数 + Math.max(1, defGens.length));
     // 攻め口の方角に応じ、盤の四辺のどこから寄せるかを決める（GDD 8.1）
-    const face = attackFace(army.from, dest.id);
+    let face = attackFace(army.from, dest.id);
     /* 戦場の型（GDD 8.1 / battle/kata.js）。戦う街道の性格――難所か山道か、大河を渡るか、
        湖のそばか、海沿いか、道のりが短いか――から野の型を決める。型は攻め口の向きに
        合わせて盤へ写すので、向きを先に決める。型に当たらない街道は、これまでどおり
        賽で撒いた野になる。 */
-    const 型 = 野の型を決める(街道の性格(army.from, dest.id, face), FIELD_SEED, face);
-    layoutField(army.men + aidMen + 城方援兵 + defLocal + defGens.reduce((t, x) => t + x.retinue, 0), 隊数, 型);
+    const 総兵 = army.men + aidMen + 城方援兵 + defLocal + defGens.reduce((t, x) => t + x.retinue, 0);
+    /* 街道の実際の戦場があれば、その土地に盤を据える。攻め口の方角は、街道が盤を横切る向きから決め直し、布陣は街道の
+       通る開けた地に寄せる（街道の陣。下の lineup）。戦場の型は使わない */
+    let 街道の陣 = null;
+    if (場の元) {
+      const 場 = 街道の野を組む(場の元, 総兵, 隊数);
+      const 数える = (軍ら) => 軍ら.reduce((t, a) => t + (a.gens || []).length, 0);
+      街道の陣 = 街道の陣を決める(場, 場の元.始 === 来る側, Math.round(175 * fieldScale()), Math.round(78 * fieldScale()), {
+        寄: Math.min(MAX_CORPS, Math.max(1, atkGens.length) + 数える(援軍ら) + (sally ? (sally.gens || []).length : 0)),
+        受: Math.min(MAX_CORPS, Math.max(1, defGens.length) + 数える(城方の援軍ら)) });
+      if (街道の陣) face = 街道の陣.面;
+    } else {
+      const 型 = 野の型を決める(街道の性格(army.from, dest.id, face), FIELD_SEED, face);
+      layoutField(総兵, 隊数, 型);
+    }
     /* 初めの布陣（GDD 8.1）。
 
        横一列に並べていたので、隊が多いと盤からはみ出して端まで延びていた。
@@ -1704,7 +1742,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       /* 型の野が布陣の帯を渡したら（湖や海や山に脇を塞がれた野）、その帯の内に並べる。
          帯は攻め口に横切る向きの芯と幅（field.js 陣の帯）。東西から寄せる盤では、
          隊を並べる間を〇.六六に詰めている（下の E・W）ので、そのぶん列を多く取る */
-      const 帯 = 陣の帯.幅 > 0 ? 陣の帯 : null;
+      const 帯 = 街道の陣 ? 街道の陣.帯[isAtk ? "寄" : "受"] : 陣の帯.幅 > 0 ? 陣の帯 : null;
       const 詰め = face === "E" || face === "W" ? 0.66 : 1;
       const 列 = Math.max(1, Math.min(n, Math.floor((帯 ? 帯.幅 / 詰め : FIELD.w * 0.78) / Math.max(1, 間))));
       const 段数 = Math.ceil(n / 列);
@@ -1747,7 +1785,8 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
        丘と山は、頂ではなく麓に構える。頂から降りるには時が要る。
        置けぬ地に当たったら、そのまわりを少しずつ探して、初めに見つかった
        置ける所へ寄せる。どこも駄目なら、元の所にそのまま置く。 */
-    const 避ける地 = new Set(["forest", "wood", "village", "river", "deep", "ford", "marsh", "hill", "sakamichi"]);
+    /* 後ろの三つは、街道の実際の戦場だけにある地（山の森・急な斜面・小川） */
+    const 避ける地 = new Set(["forest", "wood", "village", "river", "deep", "ford", "marsh", "hill", "sakamichi", "yamamori", "kyushamen", "ogawa"]);
     const 置ける所へ = (p0) => {
       const 良 = (x, y) => x > 30 && y > 30 && x < FIELD.w - 30 && y < FIELD.h - 30
         && !避ける地.has(terrainAt(x, y));
@@ -1937,7 +1976,9 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       b: bb, armyId: army.id, castleId: dest.id, playerIsAtk, campId: camp ? camp.id : null,
       mode: foe ? "clash" : undefined, foeId: foe ? foe.id : null,
       城方の後詰: 城方の援軍ら.map((a) => ({ id: a.id, men: a.men })),
-      大合戦: 広げる前の野の幅() > 大合戦の幅,   // 広く組まれた野は、大合戦の曲にする（場面の曲）
+      /* 広く組まれる戦は、大合戦の曲にする（場面の曲）。街道の実際の戦場は盤の広さに頭打ちがあるので、頭打ちの前の広さで見る */
+      大合戦: 野の広さ(総兵, 隊数).w0 > 大合戦の幅,
+      実の戦場: !!場の元,
       sally: sally ? { castleId: sally.castleId, gens: sally.gens, local: sally.local } : null,
       pName: g.factions[playerIsAtk ? army.faction : defFaction].name,
       eName: g.factions[playerIsAtk ? defFaction : army.faction].name,
@@ -1949,12 +1990,14 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     });
   };
 
+  startBattleRef.current = startBattle;
   /* 街道での行き合い（GDD 9.1）。城の壁は関わらぬ。野で軍と軍が当たる。
      相手の軍を、その場かぎりの「守り手」に仕立てて盤へ載せる。 */
   const startClash = (mine, foe, cl) => {
     /* 行き合い の印：居合わせた者だけの戦（startBattle は援軍を載せない） */
     startBattle(mine, {
       id: cl.v, name: cl.place, faction: foe.faction,
+      街道: cl.aId === mine.id ? [cl.u, cl.v] : [cl.v, cl.u],          // 行き合った区間。こちらの来る側が先（実際の戦場の向き）
       local: Math.max(0, foe.local), localTrain: foe.localTrain || 60,
       najimi: 70, def: 0, min: 60, hp: 0, rost: foe.rost, intrigue: false, 行き合い: true,
     }, null, null, foe);
@@ -2529,6 +2572,8 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   };
 
   const finishBattle = (b, ctx) => {
+    /* 街道の実際の戦場（battle/jitsu/michiba.js）で戦ったあとは、その盤を畳む（升目に焼いた地形を、地図へ持ち帰らない） */
+    if (ctx.実の戦場) 筋書きを解く();
     /* 柵の費え（battle/saku.js 金で結う）。開戦までに遊ぶ側が結った柵のぶんを、蔵から払う */
     const 柵代 = 柵の費え(b);
     if (柵代 > 0) {
@@ -3309,7 +3354,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
      なく、実際に委ねたときに動くその仕組みで、そのまま確かめる。 */
   if (battle && battle.出陣前) {
     return (
-      <出陣前の問い ctx={battle}
+      <出陣前の問い ctx={battle} 出典={battle.実の戦場 ? 街道の場の出典 : null}
         onSelf={() => setBattle((x) => ({ ...x, 出陣前: false }))}
         onDelegate={(bb) => finishBattle(bb, battle)} />
     );
@@ -4578,6 +4623,15 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
           return <SallyDialog g={g} castleId={sally.castleId} foeId={sally.foeId} 城下={!!sally.城下}
             onClose={() => 始める(null)} onGo={始める} />;
         })()}
+        {/* 街道の実際の戦場を取り寄せて、盤を組むまでのあいだ。済めば、控えた合戦がそのまま始まる */}
+        {場の支度 && !battle && (
+          <div className="modal">
+            <div className="card" style={{ maxWidth: 340, textAlign: "center" }}>
+              <div className="mn" style={{ fontSize: 17 }}>戦場を支度しています</div>
+              <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.7, marginTop: 8 }}>街道の土地の形から、戦場を起こしています。</div>
+            </div>
+          </div>
+        )}
         {raid && (() => {
           const r = raid.plan;
           const atkIsPlayer = raid.army.faction === g.player;

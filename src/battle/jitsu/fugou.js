@@ -34,7 +34,8 @@ export function 印を通す(手, w, h, V, 済 = null) { const P = 札(1024), �
   const c = 引(i - 1, j) | 引(i - 2, j) << 1 | 引(i, j - 1) << 2 | 引(i - 1, j - 1) << 3 | 引(i + 1, j - 1) << 4 | 引(i + 2, j - 1) << 5 | 引(i - 2, j - 1) << 6 | 引(i, j - 2) << 7 | 引(i - 1, j - 2) << 8 | 引(i + 1, j - 2) << 9, b = 手.符(P, c, V[o]); if (手.解く) V[o] = b; } return V; }
 
 /* 地形の元（moto/<名>.json）の層を、細かいほうから順に通す。標高は 板（盤の内）→ 近 → 遠、森は 林 → 林近 → 林遠。
-   外の層のうち、内の層に入っている升は符号にせず、内の層のいちばん近い升から写す。値 … 詰めるときの数の並び（解くときは null） */
-export function 層を通す(手, 元, 値) { const 出 = []; 元.層.forEach((L, k) => { const V = 値 ? 値[k].slice() : L.林 ? new Uint8Array(L.w * L.h) : new Int16Array(L.w * L.h), i0 = k && !元.層[k - 1].林 === !L.林 ? k - 1 : -1; let 済 = null;
+   外の層のうち、内の層に入っている升は符号にせず、内の層のいちばん近い升から写す。値 … 詰めるときの数の並び（解くときは null）。
+   頭 の印のある層は、前の層から写さず、そこから新しく通す（海と湖の層 水 → 水近 → 水遠。街道ごとの戦場にだけある） */
+export function 層を通す(手, 元, 値) { const 出 = []; 元.層.forEach((L, k) => { const V = 値 ? 値[k].slice() : L.林 ? new Uint8Array(L.w * L.h) : new Int16Array(L.w * L.h), i0 = k && !L.頭 && !元.層[k - 1].林 === !L.林 ? k - 1 : -1; let 済 = null;
   if (i0 >= 0) { const I = 元.層[i0], U = 出[i0]; 済 = new Uint8Array(L.w * L.h); for (let j = 0; j < L.h; j++) for (let i = 0; i < L.w; i++) { const a = Math.floor((i * L.s - L.余 + I.余) / I.s + 0.5), b = Math.floor((j * L.s - L.余 + I.余) / I.s + 0.5); if (a >= 0 && b >= 0 && a < I.w && b < I.h) { const v = U[b * I.w + a]; V[j * L.w + i] = L.林 ? v : Math.floor(v * I.刻 / L.刻 + 0.5); 済[j * L.w + i] = 1; } } }
   (L.林 ? 印を通す : 高を通す)(手, L.w, L.h, V, 済); 出.push(V); }); return 出; }

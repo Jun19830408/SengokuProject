@@ -1,0 +1,232 @@
+/* 街道ごとの実際の戦場（battle/jitsu/michiba.js・jitsu.js 窓に切る／水を据える・ba.js）。
+
+   遊ぶ人の申し出は「理想はキャンペーンや風雲では戦う街道(攻め入る街道)によって戦場を決めてしまいある程度その周辺で
+   リアルに戦場となったところを実際の地図から落とし込んで戦場を今回のようにリアルに仕上げていきたいです。」
+   「キャンペーンの合戦マップもリアルなやつを実装してくださいね。」であった。全体マップの野戦を、戦う街道の実際の
+   土地（九キロ×六キロの元から、合戦の広さの窓を切り出した盤）で戦う。次を検める。
+
+     一、陸の街道には戦場の名があり、海路と道の無い組には無い
+     二、窓は元の内に収まり、三百歩の刻みで切られ、広さの比と足の尺が野戦の決め方のとおりである
+     三、窓で切った盤は、窓の大きさが違っても同じ土地を写す（まん中の高さが合う）
+     四、海と湖は淵になり、水面より底が低く、岸は水面より高い。街道は水に沈まない
+     五、攻め口の方角は街道の向きから決まり、寄せ手の来る側を入れ替えると向かい合わせになる。布陣の帯は盤の内で、
+         前の列は水の上に掛からない（森や山の斜面に掛かるのは、開けた地の足りない丘でだけ）
+     六、取り寄せられない所（頁の外・手もとの写し）では、取り寄せを試みず、これまでの野になる
+     七、背中越しの足もとが、湖の水面を返す
+     八、実際の戦場で合戦を回すと、両軍が当たり、決着がつき、淵に居座らない
+     九、畳めば升目が残らず、賽の野に戻る
+
+   見本の元は tests/ba/（近江の湖岸 観音寺〜坂本、相模の海沿い 小田原〜玉縄）。tools/chizu2/michi.cjs が作ったもの */
+const path = require('path');
+const fs = require('fs');
+const esbuild = require('esbuild');
+
+const ROOT = path.join(__dirname, '..');
+const entry = path.join(ROOT, 'build', 'michiba-entry.js');
+fs.mkdirSync(path.join(ROOT, 'build'), { recursive: true });
+fs.writeFileSync(entry,
+  'export * from "../src/battle/jitsu/michiba.js";\n'
++ 'export { layoutField, setFieldSeed, setFieldKind, FIELD, terrainAt, fieldScale, 野の広さ, 地形格, 実の場, 筋書きを解く, 野の型, 陣の帯, 格種 } from "../src/battle/field.js";\n'
++ 'export { ROADS as 街道の表 } from "../src/data/roads.js";\n'
++ 'export { 説明書 } from "../src/data/manual.js";\n'
++ 'export { 足もとを作る } from "../src/battle/jitsu/ashimoto.js";\n'
++ 'export { makeCorps, placeSquads } from "../src/battle/corps.js";\n'
++ 'export { battleAI } from "../src/battle/ai.js";\n'
++ 'export { createBattle, stepBattle } from "../src/battle/engine.js";\n'
++ 'export { setBattleMap } from "../src/battle/castleMap.js";\n');
+const out = path.join(ROOT, 'build', 'michiba.cjs');
+esbuild.buildSync({ entryPoints: [entry], bundle: true, format: 'cjs', outfile: out, loader: { '.jsx': 'jsx' }, logLevel: 'error' });
+const A = require(out);
+
+const 咎 = [];
+const 確 = (名, 可, 添 = '') => {
+  console.log(`  ${可 ? '○' : '★'} ${名}${添 ? '　' + 添 : ''}`);
+  if (!可) 咎.push(名);
+};
+const 元を読む = (名) => JSON.parse(fs.readFileSync(path.join(__dirname, 'ba', 名 + '.json'), 'utf8'));
+const 湖 = 元を読む('kannonji--sakamoto'), 海 = 元を読む('odawara--tamanawa');
+const 見本 = [['湖岸', 湖], ['海沿い', 海]];
+const 大きさ = [[3000, 3], [9000, 8], [9350, 13], [40000, 14], [200000, 30]];
+
+console.log('■ 一、戦場の名');
+{
+  const 陸 = A.街道の表.filter((r) => r[3] !== '海路'), 海路 = A.街道の表.filter((r) => r[3] === '海路');
+  確('陸の街道は、表の並びのとおりの名を持つ（逆に引いても同じ）', 陸.every((r) => A.街道の場の名(r[0], r[1]) === `${r[0]}--${r[1]}` && A.街道の場の名(r[1], r[0]) === `${r[0]}--${r[1]}`), `陸 ${陸.length} 本`);
+  確('名に重なりが無い', new Set(陸.map((r) => `${r[0]}--${r[1]}`)).size === 陸.length);
+  確('海路には名が無い', 海路.length > 0 && 海路.every((r) => A.街道の場の名(r[0], r[1]) === null), `海路 ${海路.length} 本`);
+  確('道の無い組・同じ城・名の無い城には名が無い', A.街道の場の名('sannohe', 'kagoshima') === null && A.街道の場の名('kiyosu', 'kiyosu') === null && A.街道の場の名(undefined, 'kiyosu') === null);
+  確('見本の元は、名と始まりの城が合う', 見本.every(([, 元]) => A.街道の場の名(元.始, 元.終) === 元.名));
+}
+
+console.log('■ 二、窓');
+{
+  const 悪 = [];
+  for (const [題, 元] of 見本) for (const [兵, 隊] of 大きさ) {
+    const { 窓, 尺の幅 } = A.場の窓(元, 兵, 隊), 広 = A.野の広さ(兵, 隊);
+    const 内 = 窓.x0 >= 0 && 窓.y0 >= 0 && 窓.x0 + 窓.w <= 元.FW && 窓.y0 + 窓.h <= 元.FH;
+    const 刻み = 窓.x0 % 300 === 0 && 窓.y0 % 300 === 0;
+    const 比 = Math.abs(窓.w / 窓.h - 広.w / 広.h) < 0.01 && Math.abs(窓.w / 尺の幅 - 広.w / 広.w0) < 0.01;
+    const 頭打ち = 広.w <= 元.FW && 広.h <= 元.FH ? 窓.w === 広.w && 窓.h === 広.h : 窓.w <= 元.FW && 窓.h <= 元.FH && (窓.w >= 元.FW - 6 || 窓.h >= 元.FH - 6);
+    const 芯 = Math.abs(窓.x0 + 窓.w / 2 - 元.FW / 2) <= 150 + 1 && Math.abs(窓.y0 + 窓.h / 2 - 元.FH / 2) <= 150 + 1;
+    if (!(内 && 刻み && 比 && 頭打ち && 芯)) 悪.push(`${題} ${兵}人${隊}隊 ${JSON.stringify(窓)} 内${内} 刻${刻み} 比${比} 頭${頭打ち} 芯${芯}`);
+  }
+  確('窓は元の内・三百歩の刻み・野戦と同じ比と尺・広すぎれば元の広さで頭打ち・元のまん中', !悪.length, 悪.slice(0, 2).join('、'));
+}
+
+/* 盤を組む（MapScreen startBattle と同じ手順） */
+const 組む = (元, 兵, 隊) => { const 場 = A.街道の野を組む(元, 兵, 隊); return { 場, 間: Math.round(175 * A.fieldScale()), 段厚: Math.round(78 * A.fieldScale()) }; };
+const 並べぬ = new Set(['deep', 'yamamori', 'kyushamen', 'forest', 'mountain']);
+
+console.log('■ 三〜五、盤と布陣');
+{
+  const 悪 = { 盤: [], 高さ: [], 水: [], 道: [], 面: [], 帯: [], 列: [] };
+  let 組んだ = 0, 最遅 = 0, 最多 = 0;
+  for (const [題, 元] of 見本) {
+    let 前 = null;
+    for (const [兵, 隊] of 大きさ) {
+      const t = Date.now(), { 場, 間, 段厚 } = 組む(元, 兵, 隊), ms = Date.now() - t; 最遅 = Math.max(最遅, ms); 組んだ++;
+      const { 窓 } = A.場の窓(元, 兵, 隊), W = A.FIELD.w, H = A.FIELD.h, 実 = 場.実, 札 = `${題} ${兵}人${隊}隊`;
+      if (!(W === 窓.w && H === 窓.h && 実.FW === W && 実.FH === H && A.実の場 === 場 && A.地形格 === 場.格 && A.野の型.id == null && A.陣の帯.幅 === 0)) 悪.盤.push(札);
+      /* 三、元のまん中（どの窓にも入る）の高さが、窓によらず合う。窓の縁の均しの差だけを許す */
+      const 芯 = [0, 1, 2, 3, 4].map((k) => { const X = 元.FW / 2 + (k - 2) * 180, Y = 元.FH / 2 + (k - 2) * 120; return 場.丈(X - 窓.x0, Y - 窓.y0); });
+      if (前 && 芯.some((v, k) => Math.abs(v - 前[k]) > 2.5)) 悪.高さ.push(`${札} ${芯.map((v) => v.toFixed(1))} と ${前.map((v) => v.toFixed(1))}`);
+      前 = 芯;
+      /* 四、水 */
+      if (実.水) {
+        let 淵 = 0, 浅い = 0, 沈む岸 = 0, 岸 = 0, 位なし = 0;
+        for (let y = 15; y < H; y += 30) for (let x = 15; x < W; x += 30) {
+          const 水か = A.terrainAt(x, y) === 'deep', f = 場.引く(実.水, x, y) / 255;
+          if (水か) { 淵++; const w = 実.水位外[Math.round((y + 実.外余) / 実.g) * 実.ow + Math.round((x + 実.外余) / 実.g)]; if (!(w === w)) 位なし++; else if (f > 0.9 && !(場.引く(実.内, x, y) < w - 0.2)) 浅い++; }
+          else if (f < 0.02 && [[60, 0], [-60, 0], [0, 60], [0, -60]].some(([dx, dy]) => A.terrainAt(x + dx, y + dy) === 'deep')) { 岸++; }
+        }
+        if (位なし || 浅い > 淵 * 0.02) 悪.水.push(`${札} 淵${淵} 位なし${位なし} 底が浅い${浅い}`);
+        if (!実.水面 || !実.水面.length || 実.水面.some((q) => !(q[1] > q[0] && q[3] > q[2] && Number.isFinite(q[4])))) 悪.水.push(`${札} 水面の板`);
+      }
+      /* 街道は淵に沈まない（土橋）。街道の点を四十歩おきに見る */
+      let 沈 = 0, 点 = 0;
+      for (const r of 実.道) for (let n = 0; n + 1 < r.節.length; n++) { const [ax, ay] = r.節[n], [bx, by] = r.節[n + 1], L = Math.hypot(bx - ax, by - ay); for (let d = 0; d <= L; d += 40) { const x = ax + (bx - ax) * d / L, y = ay + (by - ay) * d / L; if (x < 5 || y < 5 || x > W - 5 || y > H - 5) continue; 点++; if (A.terrainAt(x, y) === 'deep') 沈++; } }
+      if (!点 || 沈) 悪.道.push(`${札} 点${点} 沈${沈}`);
+      /* 五、布陣 */
+      const 甲 = A.街道の陣を決める(場, true, 間, 段厚, { 寄: 5, 受: 4 }), 乙 = A.街道の陣を決める(場, false, 間, 段厚, { 寄: 5, 受: 4 });
+      const 逆 = { E: 'W', W: 'E', S: 'N', N: 'S' };
+      if (!甲 || !乙 || 逆[甲.面] !== 乙.面) { 悪.面.push(`${札} ${甲 && 甲.面}／${乙 && 乙.面}`); continue; }
+      for (const [陣, 名] of [[甲, '始から'], [乙, '終から']]) {
+        const 横 = 陣.面 === 'E' || 陣.面 === 'W', 全 = 横 ? H : W, 軸長 = 横 ? W : H, 遠側 = 陣.面 === 'E' || 陣.面 === 'S';
+        for (const 側 of ['寄', '受']) {
+          const 帯 = 陣.帯[側];
+          if (!帯 || !(帯.幅 > 0 && 帯.中 - 帯.幅 / 2 >= 30 && 帯.中 + 帯.幅 / 2 <= 全 - 30)) { 悪.帯.push(`${札} ${名} ${側} ${JSON.stringify(帯)}`); continue; }
+          /* 前の列（縁から一割四分）に、五つの隊を帯の内に並べて、立つ地を見る */
+          const 前の軸 = 軸長 * ((側 === '寄') === 遠側 ? 0.86 : 0.14); let 悪い地 = 0, 水の上 = 0;
+          for (let k = 0; k <= 8; k++) { const u = 帯.中 - 帯.幅 / 2 + 帯.幅 * k / 8, x = 横 ? 前の軸 : u, y = 横 ? u : 前の軸, 地 = A.terrainAt(x, y); if (並べぬ.has(地)) 悪い地++; if (地 === 'deep') 水の上++; }
+          最多 = Math.max(最多, 悪い地);
+          if (水の上 || 悪い地 > 4) 悪.列.push(`${札} ${名} ${側} 並べぬ地${悪い地}/9・水の上${水の上}`);
+        }
+      }
+    }
+  }
+  確(`盤は窓の広さで組まれ、升目を持ち、型と帯は解けている（${組んだ} 通り。いちばん遅い組み立て ${最遅}ms）`, !悪.盤.length, 悪.盤.slice(0, 2).join('、'));
+  確('窓の大きさが違っても、元のまん中の高さが合う（二歩半まで）', !悪.高さ.length, 悪.高さ.slice(0, 2).join('、'));
+  確('海と湖は淵で、水面の高さを持ち、底は水面より低い。水面の板がある', !悪.水.length, 悪.水.slice(0, 2).join('、'));
+  確('街道は盤を通り、淵に沈まない', !悪.道.length, 悪.道.slice(0, 2).join('、'));
+  確('攻め口の方角は、寄せ手の来る側を入れ替えると向かい合わせになる', !悪.面.length, 悪.面.slice(0, 2).join('、'));
+  確('布陣の帯は盤の内にある', !悪.帯.length, 悪.帯.slice(0, 2).join('、'));
+  /* 丘の続く所では、開けた地が隊二つぶんに足りず、森や斜面に掛かる（水の上でないだけの帯になる） */
+  確(`前の列は水の上に掛からず、森や山の斜面に掛かるのも九つのうち四つまで（いちばん多い所で ${最多}）`, !悪.列.length, 悪.列.slice(0, 3).join('、'));
+  確('見本には海と湖がある', !!組む(湖, 9000, 8).場.実.水 && !!組む(海, 9000, 8).場.実.水);
+}
+
+console.log('■ 六、取り寄せ');
+{
+  確('頁の外（試験）では置き場が無く、取り寄せを試みない', A.場の置き場() === null && A.場を取り寄せるべきか('kiyosu--nagoya') === false && A.持つ場('kiyosu--nagoya') === null);
+  A.場を据え置く('kiyosu--nagoya', 湖);
+  確('据え置いた元は持っている。外せば無い', A.持つ場('kiyosu--nagoya') === 湖 && A.場を取り寄せるべきか('kiyosu--nagoya') === false && (A.場を据え置く('kiyosu--nagoya', null), A.持つ場('kiyosu--nagoya') === null));
+  確('名の無い街道は取り寄せない', A.場を取り寄せるべきか(null) === false && A.持つ場(null) === null);
+  /* 頁の所から置き場を決める。試験の仮の頁（jsdom）と、手もとの写し（file:）では取り寄せない */
+  const 仮 = (protocol, pathname, userAgent = 'Mozilla/5.0') => { global.window = { location: { protocol, origin: 'https://example.invalid', pathname }, navigator: { userAgent } }; const v = A.場の置き場(); delete global.window; return v; };
+  const 所ら = [['/shisaku3/', '/shisaku3/ba/'], ['/shisaku3/index.html', '/shisaku3/ba/'], ['/shisaku3', '/shisaku3/ba/'], ['/', '/ba/'], ['/index.html', '/ba/']];
+  確('置き場は、頁と同じ置き場の ba/', 所ら.every(([p, 先]) => 仮('https:', p) === 'https://example.invalid' + 先), 所ら.map(([p]) => 仮('https:', p)).join(' '));
+  確('手もとの写し（file:）と試験の仮の頁（jsdom）では、置き場が無い', 仮('file:', '/x/index.html') === null && 仮('http:', '/', 'Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/22.1.0') === null);
+}
+
+console.log('■ 出典');
+{
+  /* 元のデータを使う条件（CC BY 4.0 の表示）。出陣前の画面に出す文と、説明書の文の両方に、出どころの名がある */
+  const 名ら = ['U.S. Geological Survey', 'AWS Terrain Tiles', 'ESA WorldCover project 2021', 'Contains modified Copernicus Sentinel data (2021)', 'CC BY 4.0'];
+  const 説明書の文 = JSON.stringify(A.説明書);
+  確('出陣前の画面に出す出典に、出どころの名がそろう', 名ら.every((n) => A.街道の場の出典.includes(n)), 名ら.filter((n) => !A.街道の場の出典.includes(n)).join('、'));
+  確('説明書にも、同じ出どころの名がそろう', 名ら.every((n) => 説明書の文.includes(n)), 名ら.filter((n) => !説明書の文.includes(n)).join('、'));
+  const 全体図 = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'MapScreen.jsx'), 'utf8');
+  確('実際の戦場の戦では、出陣前の問いに出典を渡す', /出典=\{battle\.実の戦場 \? 街道の場の出典 : null\}/.test(全体図));
+}
+
+console.log('■ 七、背中越しの足もと');
+{
+  const { 場 } = 組む(湖, 9000, 8), 実 = 場.実, 手 = A.足もとを作る(場);
+  let 水 = null, 陸 = null;
+  for (let y = 25; y < 実.FH && !(水 && 陸); y += 50) for (let x = 25; x < 実.FW; x += 50) {
+    const f = 場.引く(実.水, x, y) / 255;
+    if (!水 && f > 0.97) 水 = [x, y];
+    if (!陸 && f === 0 && A.terrainAt(x, y) === 'plain' && 場.水際(x, y) >= 80) 陸 = [x, y];
+  }
+  const 位 = 水 ? 手.水(水[0], 水[1]) : null, 底 = 水 ? 手.高(水[0], 水[1]) : null;
+  確('湖の上では水面の高さが返り、底より高い', 水 && 位 != null && 位 > 底 + 0.2, 水 ? `水面${位 == null ? 'なし' : 位.toFixed(2)}・底${底.toFixed(2)}` : '湖の点が無い');
+  確('陸の上では水面が無い', 陸 && 手.水(陸[0], 陸[1]) === null);
+}
+
+console.log('■ 八、実際の戦場で合戦を回す');
+{
+  let 種 = 0;
+  const 元の賽 = Math.random;
+  Math.random = function () { 種 |= 0; 種 = (種 + 0x6D2B79F5) | 0; let t = Math.imul(種 ^ (種 >>> 15), 1 | 種); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const 将 = (i) => ({ id: `g${i}`, name: `将${i}`, lead: 62, valor: 60, wit: 55, gov: 55, retinue: 400, retTrain: 70, unity: 60 });
+  const 悪い = [];
+  for (const [k, [題, 元]] of 見本.entries()) {
+    種 = 0x3000 + k * 991;
+    A.setBattleMap(null);
+    const { 場, 間, 段厚 } = 組む(元, 9000, 6), 陣 = A.街道の陣を決める(場, true, 間, 段厚, { 寄: 3, 受: 3 });
+    const W = A.FIELD.w, H = A.FIELD.h, 横 = 陣.面 === 'E' || 陣.面 === 'W', 遠側 = 陣.面 === 'E' || 陣.面 === 'S', 軸長 = 横 ? W : H;
+    const 所 = (側, j) => { const 帯 = 陣.帯[側], 軸 = 軸長 * ((側 === '寄') === 遠側 ? 0.86 : 0.14), u = 帯.中 + (j - 1) * Math.min(帯.幅 / 3, 間); return 横 ? [軸, u] : [u, 軸]; };
+    const 向 = (側) => { const 奥 = (側 === '寄') === 遠側; return 横 ? (奥 ? Math.PI : 0) : (奥 ? -Math.PI / 2 : Math.PI / 2); };
+    const P = [0, 1, 2].map((j) => A.makeCorps('P', 将(j), 400, 1100, 75, 75, ...所('寄', j), 向('寄'), '#2F5D8C'));
+    const E = [0, 1, 2].map((j) => A.makeCorps('E', 将(10 + j), 400, 1100, 75, 75, ...所('受', j), 向('受'), '#B0483C'));
+    for (const c of [...P, ...E]) { c.formation = '横陣'; A.placeSquads(c, true); c.auto = true; }
+    const b = A.createBattle(P, E, 'P');
+    b.mode = 'field'; b.phase = 'fight'; b.dusk = 2400; b.face = 陣.面; b.myFar = true;
+    const 初 = [...P, ...E].reduce((t, c) => t + c.squads.reduce((u, q) => u + q.men, 0), 0);
+    let 刻 = 0, 淵 = 0, 組刻 = 0, 壊れ = false;
+    for (let s = 0; s < 12000 && !b.result; s++) {
+      A.stepBattle(b, 0.25);
+      if (s % 3 === 0) A.battleAI(b);
+      for (const c of [...P, ...E]) {
+        if (c.dead || c.destroyed) continue;
+        if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) 壊れ = true;
+        if (c.routed || s % 4) continue;
+        for (const q of c.squads) { if (q.men <= 0) continue; 組刻++; if (A.terrainAt(q.x, q.y) === 'deep') 淵++; }
+      }
+      刻 = s;
+    }
+    const 今 = [...P, ...E].reduce((t, c) => t + c.squads.reduce((u, q) => u + q.men, 0), 0);
+    const 損 = 1 - 今 / 初, 淵割 = 淵 / Math.max(1, 組刻);
+    const 添 = `${題}（${W}×${H}・面${陣.面}）：${b.result || '決着なし'}・${Math.round(刻 * 0.25)}秒・損${Math.round(損 * 100)}%・淵の組${(淵割 * 100).toFixed(1)}%`;
+    console.log('    ' + 添);
+    if (壊れ || !b.result || 損 < 0.05 || 淵割 > 0.06) 悪い.push(添);
+  }
+  Math.random = 元の賽;
+  確('どちらの戦場でも両軍が当たり（損が五分以上）、決着がつき、淵に居座らない（崩れていない組の六分まで）', !悪い.length, 悪い.slice(0, 2).join('、'));
+}
+
+console.log('■ 九、畳む');
+{
+  組む(海, 9000, 8);
+  const 升 = !!A.地形格 && !!A.実の場;
+  A.筋書きを解く();
+  確('畳めば、升目も実際の戦場も残らない', 升 && !A.地形格 && !A.実の場);
+  A.setFieldSeed('k9', 'x9'); A.setFieldKind('街道');
+  A.layoutField(6000, 6);
+  const W1 = A.FIELD.w, 広 = A.野の広さ(6000, 6);
+  確('そのあとの賽の野は、これまでどおりの広さで組まれる', !A.実の場 && W1 === 広.w && A.FIELD.h === 広.h && Math.abs(A.fieldScale() - 広.w0 / 1080) < 1e-9, `${W1}×${A.FIELD.h}`);
+}
+
+console.log(`\n════ 街道ごとの実際の戦場：咎 ${咎.length} 件`);
+console.log('エラー:', 咎.length ? 咎.join(' | ') : 'なし');
+process.exit(咎.length ? 1 : 0);

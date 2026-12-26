@@ -58,7 +58,9 @@ export function 足もとを作る(場) {
     if (掛 && 掛.a > 掛.b.半) h = Math.max(h, mix(掛.b.床 + 0.3 - 低, h, Math.max(sm(掛.b.半 + 4, 掛.b.半 + 4 + たもと, 掛.a), sm(0.5, 6, 掛.横))));
     return h;
   };
-  const 水 = (x, y) => (!外か(x, y) && 流れを(x, y) && 近.d < 岸 ? 近.位 : null);
+  /* 海と湖（街道ごとの戦場）の水面。盤の内だけ。底は起こした高さ（jitsu.js 水を据える）のまま */
+  const 湖の位 = (x, y) => { if (!実.水 || 場.引く(実.水, x, y) <= 127) return null; const w = 実.水位外[clamp(Math.round((y + 外余) / og), 0, oh - 1) * ow + clamp(Math.round((x + 外余) / og), 0, ow - 1)]; return w === w ? w - 低 : null; };
+  const 水 = (x, y) => { if (外か(x, y)) return null; if (流れを(x, y) && 近.d < 岸) return 近.位; return 湖の位(x, y); };
   const 橋床 = (x, y) => { const 掛 = 橋を(x, y, 0, 0); return 掛 ? 掛.b.床 + 0.4 - 低 : null; };
 
   /* (x, y) から縦横 r 歩の内の木。残 … 残す割（遠くの木を間引く）。種 … 〇 杉、一 松、二 広葉、三 若木と藪。高 … 木の丈（歩） */
@@ -93,7 +95,7 @@ export function 足もとを作る(場) {
   let 外絵 = null;
   const 外の画 = () => {
     if (外絵) return 外絵; const { 森外 } = 実, cv = 画布(ow, oh), g = cv.getContext("2d"), im = g.createImageData(ow, oh), n = 揺らぎ(13), 草 = [140, 152, 92], 林 = [58, 82, 54];
-    for (let j = 0; j < oh; j++) for (let i = 0; i < ow; i++) { const o = j * ow + i, f = sm(0.2, 0.6, 森外[o] / 255), e = 1 + n(i / 5, j / 5) * 0.12, dx = 外[o + (i < ow - 1 ? 1 : 0)] - 外[o - (i ? 1 : 0)], 照 = clamp(1 + dx / og * 0.45, 0.72, 1.2); for (let m = 0; m < 3; m++) im.data[o * 4 + m] = mix(草[m], 林[m], f) * e * 照; im.data[o * 4 + 3] = 255; }
+    for (let j = 0; j < oh; j++) for (let i = 0; i < ow; i++) { const o = j * ow + i, f = sm(0.2, 0.6, 森外[o] / 255), e = 1 + n(i / 5, j / 5) * 0.12, dx = 外[o + (i < ow - 1 ? 1 : 0)] - 外[o - (i ? 1 : 0)], 照 = clamp(1 + dx / og * 0.45, 0.72, 1.2); for (let m = 0; m < 3; m++) im.data[o * 4 + m] = 実.水外 && 実.水外[o] > 127 ? [84, 118, 146][m] : mix(草[m], 林[m], f) * e * 照; im.data[o * 4 + 3] = 255; }
     g.putImageData(im, 0, 0); return (外絵 = { cv, 余: 外余, 幅: (ow - 1) * og, 丈: (oh - 1) * og });
   };
   return (場.足もとの手 = { 場, FW, FH, 低, 高, 粗い高, 水, 橋床, 橋ら: 橋ら.map((b) => ({ ...b, 床: b.床 + 0.4 - 低 })), 家ら: 実.家, 木を, 画を進める, 草か, 外の画 });

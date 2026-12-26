@@ -13,7 +13,9 @@
 
    設 … { 田: "ta"|"fukada"（水を落とした田か、水の張った深田か）, 深い川: [名]（淵のある川。ほかはどこでも渡れる）,
           峰: [{ 名, x, y, r, 山?, 札? }]（名札のための円）, 開け: [{ x, y, 向, 兵 }]（陣の所。木を伐り開く）, 名: { 川8: "連吾川" }（名の分かる川）,
-          季: "秋"|"夏"（田と草の色。toji.js 当時の筆を作る） }
+          季: "秋"|"夏"（田と草の色。toji.js 当時の筆を作る）,
+          窓: { x0, y0, w, h }（街道ごとの戦場から切り出す窓。jitsu.js 窓に切る。合戦ごとに広さが違うので、起こした場は控えない） }
+   海と湖（街道ごとの戦場にだけある。実.水）の升は deep（深い水）とする。道が水を横切る所は、土橋として道のまま残る
 
    値はすべて仮。割合や境の値は、その土地の記録によるものではない */
 import { 実を起こす, 均す, 橋を拾う } from "./jitsu.js";
@@ -28,8 +30,8 @@ const 一段m = 90, 足もと一段m = 5.5;
 const 控え = new Map();              // 元 → 場（同じ合戦を何度始めても、起こすのは一度）
 
 export function 場を起こす(元, 設 = {}) {
-  const 前 = 控え.get(元); if (前) return 前;
-  const 実 = 陣を開く(当時にする(実を起こす(元)), 設.開け || []), { FW, FH, s, gw, gh } = 実, 丈図 = 均す(実.内, gw, gh, 6);
+  const 前 = 設.窓 ? null : 控え.get(元); if (前) return 前;
+  const 実 = 陣を開く(当時にする(実を起こす(元, 設.窓 || null)), 設.開け || []), { FW, FH, s, gw, gh } = 実, 丈図 = 均す(実.内, gw, gh, 6);
   const 引く = (V, x, y) => { const a = x <= 0 ? 0 : x / s, b = y <= 0 ? 0 : y / s, i = a >= gw - 1.001 ? gw - 2 : a | 0, j = b >= gh - 1.001 ? gh - 2 : b | 0, u = Math.min(1, a - i), v = Math.min(1, b - j), o = j * gw + i; return (V[o] * (1 - u) + V[o + 1] * u) * (1 - v) + (V[o + gw] * (1 - u) + V[o + gw + 1] * u) * v; };
   const 丈 = (x, y) => 引く(丈図, x, y), 傾き = (x, y) => Math.hypot(丈(x + 20, y) - 丈(x - 20, y), 丈(x, y + 20) - 丈(x, y - 20)) / 40;
 
@@ -49,11 +51,13 @@ export function 場を起こす(元, 設 = {}) {
     if (深) 塗.帯(点ら(r.節), r.幅, 番.deep);
   }
   for (const b of 橋ら) 塗.丸({ x: b.cx, y: b.cy, r: b.半 + 14 }, 番.bridge);
+  if (実.水) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (引く(実.水, (i + 0.5) * 升, (j + 0.5) * 升) > 127) d[j * w + i] = 番.deep;
 
   /* 水際。いちばん近い流れの縁までの隔たり（歩）。水の上なら負。八十歩より遠ければ八十とする */
   const 桶 = new Map(), B = 80;
   for (const r of 実.川) for (let n = 0; n + 1 < r.節.length; n++) { const [ax, ay] = r.節[n], [bx, by] = r.節[n + 1], k = Math.floor((ax + bx) / 2 / B) + Math.floor((ay + by) / 2 / B) * 1000; if (!桶.has(k)) 桶.set(k, []); 桶.get(k).push([ax, ay, bx - ax, by - ay, r.幅 / 2]); }
-  const 水際 = (x, y) => { let 出 = B; const i = Math.floor(x / B), j = Math.floor(y / B); for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) for (const [ax, ay, dx, dy, h] of 桶.get(a + b * 1000) || []) { const L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)), d = Math.hypot(x - ax - dx * t, y - ay - dy * t) - h; if (d < 出) 出 = d; } return 出; };
+  const 水際 = (x, y) => { if (実.水 && 引く(実.水, x, y) > 127) return -1;      // 海と湖の上
+    let 出 = B; const i = Math.floor(x / B), j = Math.floor(y / B); for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) for (const [ax, ay, dx, dy, h] of 桶.get(a + b * 1000) || []) { const L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)), d = Math.hypot(x - ax - dx * t, y - ay - dy * t) - h; if (d < 出) 出 = d; } return 出; };
 
   /* ---- 足と高さ ---- */
   const 坂の割 = (g) => (g > 0 ? Math.max(0.16, Math.exp(-3.5 * g)) : g > -0.1 ? 1 : Math.max(0.2, Math.exp(3.5 * (g + 0.1))));
@@ -63,7 +67,8 @@ export function 場を起こす(元, 設 = {}) {
 
   const 場 = { 元, 設, 実, 橋ら, 格: { ce: 升, w, h, d }, 丈, 傾き, 坂, 坂の割, 水際, 遮るか, 段: (x, y) => 丈(x, y) / 一段m, 足もと: (x, y) => 丈(x, y) / 足もと一段m,
     引く, 網: (歩, 費) => 網を量る(場, 歩, 費), 並び: 並びを作る(実, 橋ら, 設) };
-  控え.set(元, 場); return 場;
+  if (!設.窓) 控え.set(元, 場);
+  return 場;
 }
 
 /* 陣の所の木を伐り開く。開け … { x, y, 向, 兵 }（隊の前列の中ほど・向き・兵の数）か、{ 線: [x0, y0, x1, y1], 幅 }（柵）の並び。隊の広がり（横陣で、半幅が兵の数の
