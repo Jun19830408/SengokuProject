@@ -1,0 +1,89 @@
+/* 実際の土地の盤（chikei_jitsu.js）の筆。fude.js の筆に差し替えを当てて作る。いまの盤の筆には触れない。
+   違うのは、霞の距離（十キロ先の山まで見せる）、木と野の色、遠い森を梢の敷き詰めで見せること、盤の外を実際の標高の面の向きで描くこと。直す所が見つからなければ、ここで止まる */
+import * as 元 from "./fude.js";
+
+const 替ら = [
+  /* 空と霞の境を遠くへ（盤の外の山が、近くで霞に溶けないように） */
+  [`smoothstep(2500.,6500.,d)*.75`, `smoothstep(7000.,20000.,d)*.60`],
+  /* 林の色と光（遠い森は、木を立てずに梢の敷き詰めで見せる） */
+  [`float 陰(vec4 k,float 凹){`, `/* 梢の敷き詰め。樹冠一つずつの丸み（xy）・高さ（z）・木ごとの違い（w） */
+vec4 梢(vec2 p,float w){vec2 q=p/w,c=floor(q);float t=-1.;vec3 r=vec3(0.,0.,.5);for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 g=c+vec2(float(i),float(j));vec3 h=fract(sin(vec3(dot(g,vec2(127.1,311.7)),dot(g,vec2(269.5,183.3)),dot(g,vec2(419.2,371.9))))*43758.5453);vec2 d=q-(g+.5+(h.xy-.5)*.7);float R=.55+h.z*.35,k=(1.-dot(d,d)/(R*R))*(.75+.45*h.x);if(k>t){t=k;r=vec3(d/R,h.z);}}return vec4(r.xy,max(t,0.),r.z);}
+/* 林の色と光。n … 地の面の向き、凹 … 尾根と谷 */
+vec3 林の色(vec2 p,vec3 n,float s,float 凹,float 丸){vec4 u=梢(p,9.5);vec4 b=textureLod(u_noise,p/233.+.37,0.),e=textureLod(u_noise,p/911.+.13,0.);vec3 m=normalize(n+vec3(u.x,.15,u.y)*.95*丸);vec3 c=mix(vec3(.021,.037,.016),vec3(.049,.071,.026),clamp(u.w*.62+(b.r-.5)*.5+(e.g-.5)*.45+.12,0.,1.));float 杉=smoothstep(.49,.60,textureLod(u_noise,p/430.+.31,0.).g*.6+textureLod(u_noise,p/170.+.7,0.).r*.4);c=mix(c,vec3(.020,.035,.019)*(.75+.5*u.w),杉*.65);c=mix(c,c*vec3(1.18,1.02,.80),smoothstep(.52,.72,e.r));float a=mix(1.,.40+.68*u.z,丸)*mix(.62,1.18,凹);return c*(SUNC*max(dot(m,u_sun)*.94+.06,0.)*s*mix(.72,1.08,凹)+天(m,a));}
+float 陰(vec4 k,float 凹){`],
+  /* 木の陰を明るめに */
+  [`天(n,ao*ao*.85+.02);o=vec4(調(霞(c*L*.92,p)),al);`, `天(n,ao*mix(.45,1.,ao)*1.15+.07);o=vec4(調(霞(c*L*.92,p)),al);`],
+  /* 霞は九キロから先で濃くし、地の端を空に溶かす */
+  [`float k=1.-exp(-pow(d/u_haze,1.25));`, `float k=1.-exp(-pow(d/u_haze,1.25));k=mix(k,1.05,smoothstep(9000.,24000.,d));`],
+  [`return vec4(h,k*.95);`, `h=mix(h,vec3(.50,.70,.90),smoothstep(6000.,23000.,d));return vec4(h,min(1.,k*.95));`],
+  [`mix(vec3(1.),g3,.30+.55*textureLod(u_noise,p/1900.,0.).g)`, `mix(vec3(1.),g3,.10+.30*textureLod(u_noise,p/1900.,0.).g)`],
+  /* 日の光を白めに */
+  [`SUNC=vec3(4.05,3.35,2.30)`, `SUNC=vec3(3.70,3.28,2.58)`],
+  [`x=mix(vec3(g),x,1.10)`, `x=mix(vec3(g),x,1.02)`],
+  /* 木は、立っている地の面の向きで明るさを替える（日向の斜面と日陰の斜面を分ける） */
+  [`u_take[8];uniform float u_hw[8];`, `u_take[8];uniform float u_hw[8];
+#ifndef HIKAGE
+uniform sampler2D u_nrm;uniform float u_st;uniform vec2 u_f;flat out vec2 坂;
+#endif
+`],
+  [`移=移る;{float q=clamp(p,.05,1.25)`, `{vec4 z=textureLod(u_nrm,(clamp(b.xz,vec2(0.),u_f)/u_st+.5)/vec2(textureSize(u_nrm,0)),1.);vec3 g=normalize(z.xyz*2.-1.);坂=vec2(clamp(dot(g,u_sun)/max(u_sun.y,.2),0.,1.7),z.w);}
+移=移る;{float q=clamp(p,.05,1.25)`],
+  [`flat in float 移;in float hh,立;out vec4 o;`, `flat in float 移;flat in vec2 坂;in float hh,立;out vec4 o;`],
+  [`float ao=e.z;float s=影(p,.55+hh*.012);`, `float ao=e.z*mix(.62,1.08,坂.y);float s=影(p,.55+hh*.012)*mix(1.,坂.x,.80)*mix(.72,1.10,坂.y);`],
+  /* 木の色。今の衛星の画に寄せて、青みを抑え、木ごとの違いを広げる */
+  [`mix(vec3(.72,.84,.84),vec3(1.30,1.18,.92),u.y)`, `mix(vec3(.74,.82,.86),vec3(1.12,1.08,.94),u.y)`],
+  [`pow(u_ma.x/max(D,1.),1.35)`, `pow(u_ma.x/max(D,1.),2.0)`],
+  /* 盤の縁で道と村の土を消す */
+  [`return vec4(原,1.-smoothstep(-5.,2.,d),`, `float 内=1.-smoothstep(0.,30.,length(max(vec2(0.),max(-p,p-u_f))));原*=内;return vec4(原,(1.-smoothstep(-5.,2.,d))*内,`],
+  [`vec3(1.12,1.08,.94),u.y);`, `vec3(1.12,1.08,.94),u.y);{float 灰=dot(c,vec3(.26,.62,.12));float 斑=fract(u.y*7.13+u.z*.37);c=mix(vec3(灰)*vec3(.90,1.,.82),c,.44)*mix(vec3(.80,.90,.92),vec3(1.34,1.20,.84),斑*斑)*(.86+.34*fract(u.y*13.7));}`],
+  /* 野と草の色を落ち着かせる */
+  [`明=mix(vec3(.225,.265,.055),vec3(.350,.335,.095),clamp(b.r*1.5-.45,0.,1.)*.75+k.y*.35),濃=mix(vec3(.062,.098,.028),vec3(.115,.150,.042),clamp(a.g*1.3-.15,0.,1.));`, `明=mix(vec3(.150,.185,.060),vec3(.265,.235,.110),clamp(b.r*1.5-.45,0.,1.)*.75+k.y*.35),濃=mix(vec3(.052,.080,.030),vec3(.095,.122,.044),clamp(a.g*1.3-.15,0.,1.));`],
+  [`clamp(k.z*1.02+k.w*.38,0.,.95)`, `clamp(k.z*1.02+k.w*.55,0.,.95)`],
+  [`clamp(k.z*.80+k.w*.30,0.,.88)`, `clamp(k.z*.80+k.w*.50,0.,.88)`],
+  /* 河原。広い川だけ小石の原を広げる */
+  [`原=(1.-smoothstep(5.,20.,d+(a.r-.5)*22.+(b.g-.5)*16.));`, `原=max((1.-smoothstep(1.,7.,d+(a.r-.5)*9.+(b.g-.5)*7.))*.75,smoothstep(.25,.60,m.g+(a.r-.5)*.5+(b.g-.5)*.6));`],
+  [`smoothstep(.15,.8,m.g+(a.g-.5)*.4),村`, `0.,村`],
+  /* 水に映る空 */
+  [`+空色(r)*f*mix(.75,1.,s)`, `+空色(r)*f*mix(.55,.75,s)`],
+  [`瀬*.55);`, `瀬*.30);`],
+  /* 遠い森の地に、梢の色を焼き込む */
+  [`vec3 L=SUNC*max(dot(n,u_sun),0.)*s+天(n,ao);o=vec4(c.rgb*L*.55,c.a);}`, `vec3 L=SUNC*max(dot(n,u_sun),0.)*s+天(n,ao);c.rgb*=L;
+#ifdef TOOKU
+float 森=smoothstep(.25,.75,k.z);c=mix(c,vec4(林の色(p,n,1.,f.w,1.),0.),森);
+#endif
+o=vec4(c.rgb*.55,c.a);}`],
+  /* 遠くから見る地（盤ぜんぶの一枚と、盤の外）では、草の細かい斑を弱める（数十歩ごとの同じ模様が、編み目のように並んで見えるため） */
+  [`uniform sampler2D u_noise,u_m1,u_m2`, `
+#ifdef TOOKU
+#define FU .22
+#else
+#define FU 1.
+#endif
+uniform sampler2D u_noise,u_m1,u_m2`],
+  [`g*=mix(1.,.60,smoothstep(.50,.66,e.r)*.75*(.45+1.1*広.r));`, `g*=mix(1.,.60,smoothstep(.50,.66,e.r)*.75*(.45+1.1*広.r)*FU);`],
+  [`*.45*(1.-斜));`, `*.45*(1.-斜)*FU);`],
+  [`mix(vec3(1.),g2,.70)`, `mix(vec3(1.),g2,.70*FU)`],
+];
+/* 一枚だけに当てるもの */
+const 一枚 = {
+  /* 遠い地は、森の所だけ梢の高さまで持ち上げる（近くは木を一本ずつ立てるので、持ち上げない）。u_ki … 木を間引き始める隔たり */
+  地頂: [[`layout(location=0) in vec2 g;`, `
+#ifdef KOZUE
+uniform sampler2D u_m1;uniform float u_ki;
+#endif
+layout(location=0) in vec2 g;`], [`p=min(p,u_f);v=vec3(p.x,高(p),p.y);gl_Position=u_vp*vec4(v,1.);}`, `p=min(p,u_f);v=vec3(p.x,高(p),p.y);
+#ifdef KOZUE
+v.y+=13.*smoothstep(.35,.85,textureLod(u_m1,p/u_f,0.).g)*smoothstep(.62*u_ki,1.3*u_ki,D);
+#endif
+gl_Position=u_vp*vec4(v,1.);}`]],
+  /* 近くを細かく焼いた一枚は、遠ざかるほど薄くする（遠くでは、梢の敷き詰めを焼き込んだ盤ぜんぶの一枚に替わる） */
+  地面: [[`uniform sampler2D u_b0,`, `uniform float u_ki;uniform sampler2D u_b0,`], [`float k=smoothstep(0.,.05,min(e.x,e.y));`, `float k=smoothstep(0.,.05,min(e.x,e.y))*(1.-smoothstep(.75*u_ki,1.3*u_ki,distance(v,u_cam)));`]],
+  /* 盤の外。実際の標高から起こした面の向きと森の絵（外画）で塗る */
+  外面: [[`uniform sampler2D u_h;`, `uniform sampler2D u_wo;uniform vec4 u_wr;
+uniform sampler2D u_h;`], [`m.gb=mix(m.gb,vec2(1.,0.),smoothstep(120.,900.,ol));`, `m.gb=mix(m.gb,vec2(texture(u_wo,(p-u_wr.xy)/u_wr.zw).b,0.),smoothstep(0.,60.,ol));`],
+    [`void main(){vec2 p=v.xz;vec3 m=normalize(n);vec4 c=地の色(p,m,.5,`, `void main(){vec2 p=v.xz;vec4 外=texture(u_wo,(p-u_wr.xy)/u_wr.zw);vec3 m=vec3(外.x*2.-1.,0.,外.y*2.-1.);m.y=sqrt(max(.05,1.-dot(m.xz,m.xz)));vec4 c=地の色(p,m,外.a,`],
+    [`vec4 k=度(p);vec3 L=SUNC*max(dot(m,u_sun),0.)*影(v,.6)+天(m,陰(k,.5));o=vec4(調(霞(c.rgb*L,v)),1.);}`, `vec4 k=度(p);vec3 L=SUNC*max(dot(m,u_sun),0.)*影(v,.6)+天(m,陰(k,外.a));float D=distance(v,u_cam);vec3 g=mix(c.rgb*L,林の色(p,m,1.,外.a,1.-smoothstep(1800.,5200.,D)),smoothstep(.25,.75,k.z));o=vec4(調(霞(g,v)),1.);}`]],
+};
+
+export const 実の筆 = (() => { const 出 = { ...元 }, 直す = (名ら, a, b) => { let n = 0; for (const k of 名ら) if (出[k].includes(a)) { 出[k] = 出[k].split(a).join(b); n++; } if (!n) throw new Error("筆の直す所が無い: " + a.slice(0, 60)); };
+  const 名ら = Object.keys(出).filter((k) => typeof 出[k] === "string"); for (const [a, b] of 替ら) 直す(名ら, a, b); for (const k of Object.keys(一枚)) for (const [a, b] of 一枚[k]) 直す([k], a, b); return 出; })();

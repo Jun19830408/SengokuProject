@@ -1,0 +1,66 @@
+/* 実際の土地の盤を量る。起こした地形（jitsu.js 実を起こす）から、描くための数の並びを作る。返すものの形は chikei.js 盤を量る と同じ。
+   標高・森・川筋・街道は実際の土地のもの。木の一本ずつの所と種類、家の形は見映えのための仮のもの */
+import { clamp, mix, sm, TAU, 画布 } from "./gl.js";
+import { 乱 } from "./sozai.js";
+import { 揺らぎ, 隔てを読む, 隔ての図, 面の向きを量る, 木を升に分ける, 水の帯, 家と橋を組む, 外の網 } from "./buhin.js";
+
+const 屋根 = { 瓦: [0.16, 0.172, 0.188], 板: [0.27, 0.225, 0.175], 茅: (r) => [0.30 + r * 0.08, 0.245 + r * 0.065, 0.155 + r * 0.03] };
+
+export function 実の盤を量る(実, 設 = {}) {
+  const { FW, FH } = 実, 木倍 = 設.木倍 || 2.3, 刻ら = {}; let t0 = performance.now(); const 刻む = (名) => { const t = performance.now(); 刻ら[名] = Math.round(t - t0); t0 = t; };
+  const 道ら = 実.道, 川ら = 実.川;
+  /* 橋。道が川を横切る所に架ける（河原の広い川は、歩いて渡る） */
+  const 橋ら = []; for (const d of 道ら) for (const r of 川ら) { if (r.河原) continue; for (let i = 0; i + 1 < d.節.length; i++) for (let j = 0; j + 1 < r.節.length; j++) { const [ax, ay] = d.節[i], [bx, by] = d.節[i + 1], [cx, cy] = r.節[j], [ex, ey] = r.節[j + 1], q = (bx - ax) * (ey - cy) - (by - ay) * (ex - cx); if (!q) continue; const s = ((cx - ax) * (ey - cy) - (cy - ay) * (ex - cx)) / q, u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / q; if (s < 0 || s >= 1 || u < 0 || u >= 1) continue; const l = Math.hypot(bx - ax, by - ay), n = [(bx - ax) / l, (by - ay) / l], 斜 = Math.abs(q) / l / Math.hypot(ex - cx, ey - cy); 橋ら.push({ cx: ax + (bx - ax) * s, cy: ay + (by - ay) * s, nx: n[0], ny: n[1], ux: -n[1], uy: n[0], 長: d.幅 / 2, 半: Math.min(40, r.幅 / 2 / Math.max(0.4, 斜) + 3), 床: r.位[j] + 2.6 }); } }
+
+  /* 図。甲 … 赤 道の縁、緑 森、青 踏まれた下草。乙 … 赤 川の縁、緑 河原、青 村の土 */
+  const mw = 設.図 || 3072, mh = Math.round(mw * FH / FW), mk = mw / FW, 甲 = 画布(mw, mh), 乙 = 画布(mw, mh), ga = 甲.getContext("2d", { willReadFrequently: true }), gb = 乙.getContext("2d", { willReadFrequently: true });
+  for (const g of [ga, gb]) { g.fillStyle = "#000"; g.fillRect(0, 0, mw, mh); }
+  隔ての図(ga, mk, 道ら, (v) => `rgb(${v},0,0)`); 隔ての図(gb, mk, 川ら, (v) => `rgb(${v},0,0)`);
+  gb.globalCompositeOperation = "lighter"; for (const h of 実.家) { const x = h.x * mk, y = h.y * mk, R = 15 * mk, q = gb.createRadialGradient(x, y, R * 0.2, x, y, R); q.addColorStop(0, "rgba(0,0,255,0.55)"); q.addColorStop(1, "rgba(0,0,255,0)"); gb.fillStyle = q; gb.beginPath(); gb.arc(x, y, R, 0, TAU); gb.fill(); }
+  gb.globalCompositeOperation = "lighten"; gb.lineCap = gb.lineJoin = "round"; for (const r of 川ら) if (r.河原) for (let s = 0; s < 12; s++) { gb.strokeStyle = `rgb(0,${Math.round((s + 1) / 12 * 255)},0)`; gb.lineWidth = (r.幅 + r.河原 - s * 5) * mk; gb.beginPath(); r.節.forEach(([x, y], i) => (i ? gb.lineTo(x * mk, y * mk) : gb.moveTo(x * mk, y * mk))); gb.stroke(); }
+  const 甲絵 = ga.getImageData(0, 0, mw, mh), 甲素 = 甲絵.data, 乙素 = gb.getImageData(0, 0, mw, mh).data, 図番 = (x, y) => (clamp(Math.round(y * mk), 0, mh - 1) * mw + clamp(Math.round(x * mk), 0, mw - 1)) * 4;
+  const 道隔 = (x, y) => 隔てを読む(甲素[図番(x, y)]), 水隔 = (x, y) => 隔てを読む(乙素[図番(x, y)]);
+
+  /* 森。設.開け … 木を伐り開いた所 [x, y, 半径] の並び（陣の所。兵が木に隠れないように、まばらな木だけを残す） */
+  const n4 = 揺らぎ(41), 林升 = 実.s, 林w = 実.gw, 林h = 実.gh, 山林 = new Float32Array(林w * 林h), 疎林 = new Float32Array(林w * 林h);
+  { const 隔 = new Float32Array(林w * 林h).fill(1e9), 及 = 60; for (const [x, y, r] of 設.開け || []) for (let j = Math.max(0, Math.ceil((y - r - 及) / 林升)); j <= Math.min(林h - 1, (y + r + 及) / 林升); j++) for (let i = Math.max(0, Math.ceil((x - r - 及) / 林升)); i <= Math.min(林w - 1, (x + r + 及) / 林升); i++) { const q = j * 林w + i, d = Math.hypot(i * 林升 - x, j * 林升 - y) - r; if (d < 隔[q]) 隔[q] = d; }
+    for (let q = 0; q < 山林.length; q++) { const f = 実.森[q] / 255; if (f <= 0) continue; const x = (q % 林w) * 林升, y = Math.floor(q / 林w) * 林升, m = 図番(x, y), v = f * sm(1, 9, 隔てを読む(甲素[m])) * sm(3, 14, 隔てを読む(乙素[m])) * (1 - 乙素[m + 2] / 255), d = 隔[q], 開 = d >= 及 ? 1 : d <= 0 ? 0 : sm(0, 16, d - clamp(2 + n4(x / 60 + 3, y / 60) * 40 + n4(x / 26, y / 26 + 8) * 20, -10, 26)); 山林[q] = v * 開; 疎林[q] = v * (1 - 開); } }
+  const 引く = (図, x, y) => { const a = clamp(x / 林升, 0, 林w - 1.001), b = clamp(y / 林升, 0, 林h - 1.001), i = a | 0, j = b | 0, u = a - i, v = b - j, o = j * 林w + i; return (図[o] * (1 - u) + 図[o + 1] * u) * (1 - v) + (図[o + 林w] * (1 - u) + 図[o + 林w + 1] * u) * v; }, 山森 = (x, y) => 引く(山林, x, y);
+  for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) { const o = (j * mw + i) * 4, v = 山森(i / mk, j / mk), w = 引く(疎林, i / mk, j / mk); if (v > 0.004) 甲素[o + 1] = Math.min(255, v * 255); if (w > 0.004) 甲素[o + 2] = Math.min(255, w * 255); } ga.putImageData(甲絵, 0, 0);
+  刻む("道・川・森の図");
+
+  /* 高さ。盤の内は実際の標高（川は岸から掘ってある）、外も実際の標高。境では、外を盤の縁の高さに寄せて段を作らない */
+  const 刻み = 実.s, gw = 実.gw, gh = 実.gh, 高 = 実.内, { 外余, g: og, ow, oh } = 実;
+  const 橋の上 = (x, y) => { for (const b of 橋ら) { const dx = x - b.cx, dy = y - b.cy; if (Math.abs(dx * b.ux + dy * b.uy) <= b.長 && Math.abs(dx * b.nx + dy * b.ny) <= b.半 + 4) return b; } return null; };
+  const 内丈 = (x, y) => { const fx = clamp(x / 刻み, 0, gw - 1.001), fy = clamp(y / 刻み, 0, gh - 1.001), i = fx | 0, j = fy | 0, a = fx - i, b = fy - j; return (高[j * gw + i] * (1 - a) + 高[j * gw + i + 1] * a) * (1 - b) + (高[(j + 1) * gw + i] * (1 - a) + 高[(j + 1) * gw + i + 1] * a) * b; };
+  const 実外 = (x, y) => { const fx = clamp((x + 外余) / og, 0, ow - 1.001), fy = clamp((y + 外余) / og, 0, oh - 1.001), i = fx | 0, j = fy | 0, a = fx - i, b = fy - j, H = 実.外, h = (H[j * ow + i] * (1 - a) + H[j * ow + i + 1] * a) * (1 - b) + (H[(j + 1) * ow + i] * (1 - a) + H[(j + 1) * ow + i + 1] * a) * b, 先 = Math.max(-x - 外余, x - FW - 外余, -y - 外余, y - FH - 外余, 0); return h * (1 - 0.85 * sm(0, 5000, 先)); };
+  const 外丈 = (x, y) => { const o = Math.hypot(Math.max(0, -x, x - FW), Math.max(0, -y, y - FH)); if (o <= 0) return 0; const k = sm(0, 160, o); return 実外(x, y) - 実外(clamp(x, 0, FW), clamp(y, 0, FH)) * (1 - k) - 内丈(x, y) * k; };
+  const 丈 = (x, y) => 内丈(x, y) + 外丈(x, y);
+  const 立丈 = (x, y) => { const h = 内丈(x, y); if (橋ら.length && 水隔(x, y) < 12) { const b = 橋の上(x, y); if (b) return Math.max(h, b.床 + 0.4); } return h; };   // 人の立つ高さ（橋の上は橋の床）
+  let 低 = 1e9, 峯 = -1e9; for (const v of 高) { if (v < 低) 低 = v; if (v > 峯) 峯 = v; }
+  const 法画 = 面の向きを量る(高, gw, gh, 刻み, [60, 260], 34), 尾根か = (x, y) => 法画[(Math.min(gh - 1, Math.max(0, Math.round(y / 刻み))) * gw + Math.min(gw - 1, Math.max(0, Math.round(x / 刻み)))) * 4 + 3];
+  刻む("面の向き");
+
+  /* 木。升目を崩して植える。今の山の林に寄せて、広葉樹を主に、杉・檜の群れと、尾根の松を混ぜる。丈は十数歩から二十数歩。森の縁と伐り開いた所には、若木と下草を置く */
+  const Rk = 乱(3), 木 = [], 植える = (x, y, h, 型, 駒, 鏡, 色) => { 木.push(x, 丈(x, y), y, h, 型 + 駒 * 8, 鏡, 色, Rk()); }, 木数 = { 山: 0, 外: 0 };
+  { const Ry = 乱(83), 間 = 設.山木の間 || 9.8, 残 = 設.残す木 == null ? 0.16 : 設.残す木; for (let j = 0; j * 間 < FH; j++) for (let i = 0; i * 間 < FW; i++) { const x = (i + 0.5) * 間, y = (j + 0.5) * 間, g = Math.min(林h - 1, Math.round(y / 林升)) * 林w + Math.min(林w - 1, Math.round(x / 林升)); if (山林[g] <= 0 && 疎林[g] <= 0) continue;
+    const a = Ry(), b = Ry(), c = Ry(), d = Ry(), e = Ry(), X = x + (a - 0.5) * 間 * 0.95, Y = y + (b - 0.5) * 間 * 0.95, v = 山森(X, Y), 疎 = 引く(疎林, X, Y); if (X < 0 || Y < 0 || X > FW || Y > FH || 道隔(X, Y) < 4) continue;
+    const 立つ = c <= v * 1.08, 独り = !立つ && c > 1 - 疎 * 残; if (!立つ && !独り) { if (d < v * (1 - v) * 3.4 + 疎 * 0.18) { 植える(X, Y, 2.2 + e * e * 5.6, 6, Math.floor(e * 2.99), a < 0.5 ? -1 : 1, b); 木数.山++; } continue; }
+    const 群 = n4(X / 165 + 11, Y / 165) + n4(X / 60, Y / 60 + 4) * 0.5 + (d - 0.5) * 0.34, 尾 = 尾根か(X, Y) / 255, 型 = 尾 > 0.66 && c < 0.42 || (独り && c < 0.93) ? (e < 0.5 ? 3 : 7) : 群 < 0.17 ? (e < 0.56 ? 4 : 5) : Math.floor(e * 2.99);
+    植える(X, Y, (5.7 + a * 3.4 + d * d * 4.4) * 木倍 * (型 < 3 ? 1.02 : 型 === 3 || 型 === 7 ? 0.84 : 0.80) * (独り ? 0.62 + b * 0.36 : mix(0.60, 1, sm(0.25, 0.95, v))), 型, Math.floor(b * 2.99), a < 0.5 ? -1 : 1, d); 木数.山++;
+    if (立つ && v < 0.93 && e < 0.62) { 植える(X + (c - 0.5) * 11, Y + (e / 0.62 - 0.5) * 11, 2.4 + b * b * 5.2, 6, Math.floor(a * 2.99), d < 0.5 ? -1 : 1, b); 木数.山++; } } }
+  /* 盤の外の縁の林。ここから先の森は、地の絵だけで表す */
+  { const Ro = 乱(61), n = Math.round((FW + FH) * 1.4), 外林 = (x, y) => 実.森外[clamp(Math.round((y + 外余) / og), 0, oh - 1) * ow + clamp(Math.round((x + 外余) / og), 0, ow - 1)] / 255; for (let i = 0; i < n; i++) { const s = Ro() * 2 * (FW + FH), o = 8 + Ro() * 560, [x, y] = s < FW ? [s, -o] : s < 2 * FW ? [s - FW, FH + o] : s < 2 * FW + FH ? [-o, s - 2 * FW] : [FW + o, s - 2 * FW - FH], r = Ro(), q = Ro(); if (外林(x, y) < 0.35 + r * 0.4) continue; 植える(x, y, (18 + q * 12) * 木倍 / 2.3, r < 0.6 ? Math.floor(r * 5) : 3 + Math.floor((r - 0.6) * 7.4), Math.floor(q * 2.99), q < 0.5 ? -1 : 1, r); 木数.外++; } }
+  const { 木v, 木升 } = 木を升に分ける(木, FW, FH, (x, y) => (尾根か(x, y) > 168 ? 0.2 : 1));          // 尾根の木は、遠くでも残す（山の輪郭が毛羽立って見えるように）
+  刻む("木");
+
+  const [水v, 水i] = 水の帯(川ら, null, () => 0.25), { 建v, 家数 } = 家と橋を組む(実.家, 橋ら, 内丈, 屋根);
+  刻む("水と家と橋");
+
+  /* 盤の外。粗い網に、細かい面の向きと森を絵で貼る（赤・緑 … 面の向き、青 … 森、透 … 周りより高いか低いか） */
+  const 外画 = new Uint8Array(ow * oh * 4); { const H = 実.外, 輪 = [[-3, 0], [3, 0], [0, -3], [0, 3], [-2, -2], [2, 2], [-2, 2], [2, -2]]; for (let j = 0; j < oh; j++) for (let i = 0; i < ow; i++) { const o = j * ow + i, l = H[o - (i ? 1 : 0)], r = H[o + (i < ow - 1 ? 1 : 0)], u = H[o - (j ? ow : 0)], d = H[o + (j < oh - 1 ? ow : 0)], nx = -(r - l) / (2 * og), nz = -(d - u) / (2 * og), q = 1 / Math.sqrt(nx * nx + nz * nz + 1); let s = 0, c = 0; for (const [a, b] of 輪) { const x = i + a, y = j + b; if (x >= 0 && y >= 0 && x < ow && y < oh) { s += H[y * ow + x]; c++; } } 外画[o * 4] = (nx * q * 0.5 + 0.5) * 255 + 0.5; 外画[o * 4 + 1] = (nz * q * 0.5 + 0.5) * 255 + 0.5; 外画[o * 4 + 2] = 実.森外[o]; 外画[o * 4 + 3] = clamp(0.5 + (H[o] - s / c) / 60, 0, 1) * 255; } }
+  const 刻列 = [0, 30, 70, 120, 180, 250, 330, 420, 520, 640]; while (刻列[刻列.length - 1] < 7450) { const v = 刻列[刻列.length - 1]; 刻列.push(Math.round(v + Math.min(v * 0.095, 設.外幅 || 150))); } 刻列.push(8600, 9700, 10650, 13000, 17000, 26000);      // 端は、霞に消える所まで平らに延ばす
+  const { 外v, 外i, 外区 } = 外の網(FW, FH, 丈, 刻列, 設.外細 || 160, 8);
+  刻む("盤の外");
+  return { FW, FH, 刻み, gw, gh, 高, 法画, 甲, 乙, mw, mh, 低, 峯, 丈, 内丈, 立丈, 外丈, 道隔, 水隔, 山森, 道ら, 川ら, 橋ら, 木v, 木升, 木数, 水v, 水i, 建v, 家数, 外v, 外i, 外区, 外画: { 画: 外画, w: ow, h: oh, 四角: [-外余, -外余, (ow - 1) * og, (oh - 1) * og] }, 刻ら };
+}

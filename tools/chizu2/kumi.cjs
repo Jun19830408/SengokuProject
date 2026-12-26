@@ -4,7 +4,6 @@
      rittai.js      … 兵を焼く眺めの高さ（仰角）と日の向きを、あとから据えられるようにする。長柄と竿の両端を立体の所で控える
      rittai_fuda.js … 札の鍵から姿を起こす口を出す
      shinga.js      … 遠近のある眺めで描く兵を集める口（tasu_shinga.js）を足す。ゲームの設定（ブラウザの記憶）は読まない
-                      槍合わせを始める・やめる刹那に組の列が一コマで跳ぶのを、歩いて移るように均す
    だけを変える。src には触れない。直す所が見つからなければ、ここで止まる */
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const 根 = path.resolve(__dirname, '..', '..'), 前 = path.join(根, 'tools', 'chizu');
@@ -29,16 +28,11 @@ function 組む(場名 = 'chizu2') {
     /* 山と丘の丈。元の式は高い山ほど半径に比べて高く、南宮山では裾から頂までの平均が三十五度を超えていた。
        高いものほど強く抑え、平均が十六度ほどまでに収める（裾の広がりは変えない）。裾・高みと名のある所は、なだらかな起伏にとどめる */
     ['h: 山高m(o) / 200, 山: false });', 'h: 山高m(o) / 200, 山: false, 裾: /裾|高み/.test(o.名 || "") });'],
-    ['const 丈 = o.r * 0.34 * o.h / 半, 指 = o.山 ? 1.25 : 1.5;', 'const 元比 = 0.34 * o.h, 丈 = o.r * (o.裾 ? Math.min(元比, 0.10) : Math.min(元比, 0.275 * Math.sqrt(元比))) / 半, 指 = o.山 ? 1.25 : 1.5;'],
-    /* 槍合わせを始める・やめる刹那に、組の列が一コマで二〜七歩ずれていた（深さの式を、その刻から切り替えていたため）。
-       噛み合いの度（〇〜一）と槍合わせの線を寄せるだけにして、歩いて移らせる */
-    ['      s.伸 += (伸び的 - s.伸) * Math.min(1, 均dt * 2.4);\n', '      s.伸 += (伸び的 - s.伸) * Math.min(1, 均dt * 2.4);\n      s.噛度 = s.初 && s.噛度 != null ? s.噛度 + ((噛み中 ? 1 : 0) - s.噛度) * Math.min(1, 均dt * 2.4) : 噛み中 ? 1 : 0;\n'],
-    ['const 押 = 噛み中 ? 0.6 - Math.sin(b.t * 0.9 + (q.seed || 0)) * 0.5 : 0;', 'const 押 = s.噛度 > 0.002 ? s.噛度 * (0.6 - Math.sin(b.t * 0.9 + (q.seed || 0)) * 0.5) : 0;'],
-    ['      s.噛 = 噛み中;                                     // 描く側（突きの拍）も同じ印で見る\n', '      { const 的限 = Math.min(限, 18); s.限 = s.初 && s.限 != null ? s.限 + (的限 - s.限) * Math.min(1, 均dt * 2.4) : 的限; 限 = s.限 > 17.5 ? Infinity : s.限; }\n      s.噛 = 噛み中;                                     // 描く側（突きの拍）も同じ印で見る\n'],
-    ['        const 深 = 噛み中\n          ? (-前 + o[2] * 刻み + (o[1] - (-8 + o[2] * (q.type === "kiba" ? 3.6 : 2.6))))\n          : o[1];\n', '        const 深 = o[1] + s.噛度 * (-前 + o[2] * 刻み - (-8 + o[2] * (q.type === "kiba" ? 3.6 : 2.6)));\n']]);
+    ['const 丈 = o.r * 0.34 * o.h / 半, 指 = o.山 ? 1.25 : 1.5;', 'const 元比 = 0.34 * o.h, 丈 = o.r * (o.裾 ? Math.min(元比, 0.10) : Math.min(元比, 0.275 * Math.sqrt(元比))) / 半, 指 = o.山 ? 1.25 : 1.5;']]);
   替('naname.js', [['typeof localStorage !== "undefined" ? localStorage.getItem("sengoku:森の描き") : null', 'null']]);
   fs.appendFileSync(path.join(場, 'src', 'battle', 'shinga.js'), fs.readFileSync(path.join(__dirname, 'tasu_shinga.js'), 'utf8'));
   for (const f of fs.readdirSync(__dirname)) if (/\.(js|jsx|json)$/.test(f) && f !== 'tasu_shinga.js') fs.copyFileSync(path.join(__dirname, f), path.join(場, f));
+  for (const f of fs.readdirSync(path.join(__dirname, 'moto'))) if (/^[^.]+\.json$/.test(f)) fs.copyFileSync(path.join(__dirname, 'moto', f), path.join(場, f));      // 実際の土地の、詰めた地形の元
   return 場;
 }
 module.exports = { 組む, 根 };
