@@ -112,6 +112,7 @@ export function 合戦を仕立てる(id, 味方旗) {
     .reduce((a, c) => a + corpsMen(c), 0);
   b.initial = { P: 数("P"), E: 数("E") };
   b.進行 = 筋書きを進める;
+  b.采配の前 = 手.采配の前 || null;
   b.log.push({ t: 0, text: k.詞 });
   b.log.push({ t: 0, text: `遊ぶ側は${味方旗}軍。${k.布陣.some((d) => d.旗 === "黄") ? "黄の隊は去就が定まっていない。" : ""}` });
   return { b, 筋書き: k };

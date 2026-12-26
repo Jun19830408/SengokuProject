@@ -1034,7 +1034,10 @@ export function stepBattle(b, dt) {
     for (const f of b.fx) f.t += dt;
     b.fx = b.fx.filter((f) => f.t < f.life);
   }
-  if (b.aiClock <= 0) { battleAI(b); b.aiClock = 0.6; }
+  if (b.aiClock <= 0) {
+    if (b.采配の前) b.采配の前(b);              // 筋書きの一戦が、采配の前に揃えておく印（長篠の控え。battle/kassen.js 合戦を仕立てる）
+    battleAI(b); b.aiClock = 0.6;
+  }
   if (MAP) { for (const g of MAP.gates || []) g.開いている = false; if (MAP.出城) for (const g of MAP.出城.gates || []) g.開いている = false; }
   /* 筋書きのある一戦は、分岐と備の差配をここで進める。
 
