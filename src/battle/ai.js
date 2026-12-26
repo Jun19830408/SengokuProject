@@ -745,8 +745,10 @@ function 柵の後ろで待つ(b, c, alive, 守) {
   return true;
 }
 
-/* 破れ口を塞ぎに出た隊（長篠。battle/nagashino.js 破れ口を塞ぐ が c.破れ口 = { x, y, 縄, 場 } を付け、追い討ちで外す）。
-   当たるのは、破れ口のまわり（縄の内）へ来た敵と、柵を挟まず目の前（九十歩の内）へ来た敵だけ。いなければ持ち場（場）へ戻って
+/* 破れ口を塞ぎに出た隊（長篠。battle/nagashino.js 破れ口を塞ぐ が c.破れ口 = { x, y, 縄, 場, 内 } を付け、追い討ちで外す。
+   追い討ちのあいだの本陣も、持ち場を芯にした同じ縄で繋ぐ）。
+   当たるのは、破れ口のまわり（縄の内）へ来た敵と、柵を挟まず目の前（九十歩の内）へ来た敵、それらがいなければ柵の内へ
+   入り込んだ敵（内 が正のとき）。いなければ持ち場（場）へ戻って
    守りを固める。上の 柵の後ろで待つ と同じ運びで、席の代わりに初めの持ち場、守りの縄の代わりに破れ口の縄を使う。
    手が離れた隊を常の采配に任せると、柵の前の敵を追って武田の陣まで攻め込んだ（nagashino.js 破れ口の縄 の注）。
    返すのは、この刻の下知を出したか（出さずともよいと判じたか） */
@@ -756,8 +758,24 @@ function 破れ口を守る(b, c, alive) {
   for (const o of alive) {
     if (o.side === c.side || o.routed || o.withdraw || (!o.seen && o.ambush)) continue;
     const d = Math.hypot(o.x - c.x, o.y - c.y);
-    if (Math.hypot(o.x - 口.x, o.y - 口.y) > 口.縄 && (d > 90 || 柵を挟む(c.x, c.y, o.x, o.y))) continue;
+    const 縄の内 = Math.hypot(o.x - 口.x, o.y - 口.y) <= 口.縄 && (!口.内だけ || o.柵の内);   // 内だけ … 持ち場や本陣を芯にした縄は、柵の内の敵にだけ
+    if (!縄の内 && (d > 90 || 柵を挟む(c.x, c.y, o.x, o.y))) continue;
     if (d < 近) { 近 = d; 的 = o; }
+  }
+  /* 破れ口に敵がいなければ、破れ口を抜けて柵の内へ入り込んだ敵（o.柵の内。nagashino.js 控えを揃える が付ける）を追う。
+     追うのは隊から 口.内 歩の内にいる敵で、敵一隊につき近い二隊まで（みなが一隊を追って破れ口を空けない）。柵の外へは出ない。
+     二隊と数えるのは、その敵へ現に向かっている隊（寄せ先）だけ。破れ口でほかの敵と槍を合わせている隊まで数えると、
+     手の空いた隊が「近い二隊がいる」と見て動かず、入り込んだ敵が本陣に取り付いたままになった */
+  if (!的 && 口.内 > 0) {
+    for (const o of alive) {
+      if (o.side === c.side || !(o.柵の内 || o.本陣へ) || o.routed || o.withdraw || (!o.seen && o.ambush)) continue;
+      const d = Math.hypot(o.x - c.x, o.y - c.y);
+      if ((d > 口.内 && !o.本陣へ) || d >= 近) continue;   // 本陣に取り付いた敵（nagashino.js 危急の隊数 の注）は遠近を問わない
+      let 先 = 0;
+      for (const f of alive) if (f !== c && f.side === c.side && f.破れ口 && f.寄せ先 === o.id && !f.routed && !f.withdraw && Math.hypot(f.x - o.x, f.y - o.y) < d) 先++;
+      if (先 >= 2) continue;
+      近 = d; 的 = o;
+    }
   }
   if (的) {
     if (噛む && c.order === "接戦") return true;        // 槍を合わせている隊は動かさない

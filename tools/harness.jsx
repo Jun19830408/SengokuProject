@@ -134,7 +134,7 @@ export { 姓, 姓名 } from "../src/core/util.js";
 export { 合戦一覧, 合戦を探す, 合戦を仕立てる, 合戦を畳む, 合戦の問いに答える, 指図の縛り, 筋書きの覚え, 筋書きを進める, 合戦を控える, 合戦を戻す, 合戦の結び, 控えの鍵, 控えの版, 続けられる控えか } from "../src/battle/kassen.js";
 export { 筋書き as 関ヶ原 } from "../src/data/sekigahara.js";
 export { 筋書き as 長篠, 川筋x as 長篠の川筋x, 虎口 as 長篠の虎口, 柵の南端 as 長篠の柵の南端 } from "../src/data/nagashino.js";
-export { 鳶ヶ巣山の刻, 波の間, 波の間_急, 波の残, 追い討ちの残, 追い討ちの残_五番手後, 破れ口の間, 破れ口の縄, 南回りの先 } from "../src/battle/nagashino.js";
+export { 鳶ヶ巣山の刻, 波の間, 波の間_急, 波の残, 追い討ちの残, 追い討ちの残_五番手後, 破れ口の間, 破れ口の縄, 破れ口の内, 危急の隊数, 危急の縄, 見張りの間, 南回りの先 } from "../src/battle/nagashino.js";
 export { battleAI } from "../src/battle/ai.js";
 export { sideColor, ownZone, drawMon, 紋の核, drawCastleTerrain, drawCastleBuildings, drawFieldTerrain, drawBattle, 画面の上, 射の端 } from "../src/battle/draw.js";
 // 眺めを回す向きと、盤の所を眺めの所へ写す式（兵の絵の試し：矢の弧は画面の上へ）
