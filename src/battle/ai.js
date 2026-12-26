@@ -745,6 +745,46 @@ function 柵の後ろで待つ(b, c, alive, 守) {
   return true;
 }
 
+/* 破れ口を塞ぎに出た隊（長篠。battle/nagashino.js 破れ口を塞ぐ が c.破れ口 = { x, y, 縄, 場 } を付け、追い討ちで外す）。
+   当たるのは、破れ口のまわり（縄の内）へ来た敵と、柵を挟まず目の前（九十歩の内）へ来た敵だけ。いなければ持ち場（場）へ戻って
+   守りを固める。上の 柵の後ろで待つ と同じ運びで、席の代わりに初めの持ち場、守りの縄の代わりに破れ口の縄を使う。
+   手が離れた隊を常の采配に任せると、柵の前の敵を追って武田の陣まで攻め込んだ（nagashino.js 破れ口の縄 の注）。
+   返すのは、この刻の下知を出したか（出さずともよいと判じたか） */
+function 破れ口を守る(b, c, alive) {
+  const 口 = c.破れ口, 噛む = c.squads.some((q) => q.engaged);
+  let 的 = null, 近 = Infinity;
+  for (const o of alive) {
+    if (o.side === c.side || o.routed || o.withdraw || (!o.seen && o.ambush)) continue;
+    const d = Math.hypot(o.x - c.x, o.y - c.y);
+    if (Math.hypot(o.x - 口.x, o.y - 口.y) > 口.縄 && (d > 90 || 柵を挟む(c.x, c.y, o.x, o.y))) continue;
+    if (d < 近) { 近 = d; 的 = o; }
+  }
+  if (的) {
+    if (噛む && c.order === "接戦") return true;        // 槍を合わせている隊は動かさない
+    c.寄せ先 = 的.id; c.柵に着いた = false;
+    const d = 近 || 1;
+    issueOrder(b, c, { order: "接戦", target: 的.id, tx: d <= 42 ? c.x : 的.x + ((c.x - 的.x) / d) * 38, ty: d <= 42 ? c.y : 的.y + ((c.y - 的.y) / d) * 38 });
+    return true;
+  }
+  /* 当たる敵がもういないのに槍が合っている（縄の外へ退く敵、崩れて逃げる敵とまだ離れていない）。その場で受け、付いては行かない。
+     接戦の下知のままにしておくと、退く敵に引かれて縄の外へ出る */
+  if (噛む) { if (c.order !== "守備") issueOrder(b, c, { order: "守備", tx: c.x, ty: c.y }); return true; }
+  c.寄せ先 = null;
+  const 場 = 口.場, 隔 = Math.hypot(場.x - c.x, 場.y - c.y);
+  if (隔 > (c.柵に着いた ? 46 : 16)) {
+    c.柵に着いた = false;
+    const 道 = 寄せ道を引く(b, c, 場.x, 場.y);
+    if (道 === "続行") return true;
+    if (道) { c.wp = 道; issueOrder(b, c, { order: "移動", tx: 道[0].x, ty: 道[0].y, keepPath: true }); }
+    else if (c.order !== "移動" || Math.hypot((c.tx || 0) - 場.x, (c.ty || 0) - 場.y) > 6) issueOrder(b, c, { order: "移動", tx: 場.x, ty: 場.y });
+    return true;
+  }
+  c.柵に着いた = true;
+  if (c.order !== "守備" || Math.hypot((c.tx || 0) - 場.x, (c.ty || 0) - 場.y) > 6) issueOrder(b, c, { order: "守備", tx: 場.x, ty: 場.y });
+  if (Math.abs(((場.向 - c.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 0.2) c.faceTo = 場.向;
+  return true;
+}
+
 export function battleAI(b) {
   setAiIssuing(true);
   // 去就の定まらぬ隊（日和見）は采配の目にも入らない（GDD 8.9）
@@ -847,7 +887,7 @@ export function battleAI(b) {
   for (const c of alive) {
     if (!delegated(b, c) || c.detach || c.routed || c.withdraw) continue;
     if (柵の席に就く(c)) continue;               // 柵の後ろで待つ隊は兵を割かない
-    if (c.守備隊 || c.不戦 || c.控え || c.縛り || c.上司に付く) continue;   // 動かぬ隊は兵を割かない（預かる隊へ帰る組下の組も：hitori/kumishita.js）
+    if (c.守備隊 || c.不戦 || c.控え || c.縛り || c.上司に付く || c.破れ口) continue;   // 動かぬ隊は兵を割かない（預かる隊へ帰る組下の組も：hitori/kumishita.js。破れ口を塞ぐ隊も：下の 破れ口を守る）
     if (c.morale < 55 || corpsMen(c) < corpsMax(c) * 0.5) continue;
     if (b.t < 3) continue;                       // 布陣直後は様子を見る
     if (b.t < (c.分遣を検めた || 0) + 5) continue;
@@ -937,6 +977,7 @@ export function battleAI(b) {
        撤退のほかを命じると退きの印を降ろすので、退いた後詰に接戦を命じ直すと、退いては戻り、戻っては
        また退いて、そのたびに「戦場を退いた」と報せが重なった */
     if (!MAP && b.筋書き && c.withdraw) continue;          // 決まった一戦（関ヶ原・長篠）の野戦も同じ。もとは下の接戦を命じ直しては退き直し、そのたびに兵を失い、報せが何十度も重なった
+    if (c.破れ口 && c.order !== "撤退" && 破れ口を守る(b, c, alive)) continue;   // 破れ口を塞ぎに出た隊（長篠）は、破れ口のまわりでだけ戦う
     if (MAP && c.前構え) { if (!c.withdraw) 前に構える(b, c, alive); continue; }   // 城の前に構えた後詰は、持ち場を保って寄せ手を待ち構える
     if (MAP && c.後詰) { if (!c.withdraw) 後詰を当てる(b, c, alive); continue; }   // 盤に現れた後詰は野戦の隊として当たる
     if (MAP && c.城外) { if (!c.withdraw) 城の外で戦う(b, c, alive); continue; }   // 朝の布陣で城の外に出た城方も野戦の隊
@@ -1155,7 +1196,8 @@ export function battleAI(b) {
        延びて引き分けが増える（実測で戦の長さが五割延びた）。 */
     /* 旗を定めて松尾山を下りる小早川勢（関ヶ原。kassen.js 旗を決める）は、余った隊に数えない。去就が決まるのは戦の半ばで、
        敵の数はもう減っている。この決まりに掛かると、「雪崩れ落ちる」と知らせた八千が、手余りとして山に残っていた */
-    const 大軍の掃討 = !MAP && b.corps.length >= 28 && !(c.筋 && c.筋.属 === "小早川");
+    /* 追い討ちに入った長篠の織田・徳川（nagashino.js 控えを揃える が c.総掛かり を付ける）も数えない。柵を出て追うのが筋である */
+    const 大軍の掃討 = !MAP && b.corps.length >= 28 && !(c.筋 && c.筋.属 === "小早川") && !c.総掛かり;
     if (大軍の掃討 && !c.squads.some((q) => q.engaged) && !c.routed && !c.withdraw && !c.detach) {
       const 味方数 = alive.filter((x) => x.side === c.side && !x.routed && !x.withdraw).length;
       /* 掛かるのは「その敵にいちばん近い二隊」だけ、と順で決める。

@@ -24,7 +24,7 @@ const {
   合戦一覧, 合戦を仕立てる, 合戦を畳む, 合戦の問いに答える, 指図の縛り, 筋書きの覚え, 合戦を控える, 合戦を戻す, 合戦の結び,
   stepBattle, corpsMen, terrainAt, FIELD, HILLS, RIVERS, TERRAIN, 長篠, 長篠の川筋x, 長篠の虎口, 長篠の柵の南端, placeSquads,
   柵の一覧, 柵の地, 結えるか, 地形を改めた,
-  鳶ヶ巣山の刻, 波の間, 南回りの先, 追い討ちの残,
+  鳶ヶ巣山の刻, 波の間, 南回りの先, 追い討ちの残, 破れ口の縄,
 } = H;
 
 const 咎 = [];
@@ -43,6 +43,7 @@ const 賽 = (n) => {
 const 旗 = (b, f) => b.corps.filter((c) => c.筋 && c.筋.旗 === f);
 const 兵 = (l) => Math.round(l.reduce((a, c) => a + corpsMen(c), 0));
 const 委ねる = (b) => { b.phase = 'fight'; b.委ねた = true; for (const c of b.corps) c.auto = true; };
+const 持ち場まで = (c, 口) => Math.max(0, Math.hypot(c.筋.初めの場.x - 口.x, c.筋.初めの場.y - 口.y) - 破れ口の縄) + 12;   // 持ち場が縄の外にある隊は、持ち場までを限りとする
 const 刻む = (b, 秒, 答 = true) => { for (let i = 0; i < 秒 / 0.2 && b.phase === 'fight'; i++) { if (b.筋書き.問い) 合戦の問いに答える(b, 答); stepBattle(b, 0.2); } };
 
 /* ------------------------------------------------ 一　一覧と野 */
@@ -242,6 +243,32 @@ console.log('\n── 八　破れ口');
   確('一つの破れ口に出るのは、近い四隊まで（みなが柵を捨てない）', 出 >= 1 && 出 <= 4, `${出}隊`);
   確('本陣は出ない', b.corps.filter((c) => c.筋 && c.筋.本陣 && c.筋.旗 === '織田徳川').every((c) => c.控え));
   確('その報せが出る', b.筋書き.報.some((r) => /柵が破られた/.test(r.text)));
+  /* 破れ口を塞ぎに出た隊は、破れ口のまわりでだけ戦う。もとは手が離れると常の采配に任せていたので、実際の地形の盤では、柵の前の
+     敵を追って武田の陣（柵の四百五十歩から先）まで攻め込み、開戦から六分で勝頼の本陣に取り付いていた */
+  const 出た = 旗(b, '織田徳川').filter((c) => c.筋.控え && !c.控え);
+  const 口 = { x: (近.x0 + 近.x1) / 2, y: (近.y0 + 近.y1) / 2 };
+  確('手が離れた隊は破れ口に繋がれる（縄は百五十歩）', 出た.every((c) => c.破れ口 && c.破れ口.縄 === 破れ口の縄 && Math.hypot(c.破れ口.x - 口.x, c.破れ口.y - 口.y) < 1) && 破れ口の縄 === 150,
+    出た.map((c) => c.name).join('・'));
+  const 持ち場 = new Map(出た.map((c) => [c.id, [c.x, c.y]]));
+  const 離れ = () => Math.max(...出た.map((c) => Math.hypot(c.x - 持ち場.get(c.id)[0], c.y - 持ち場.get(c.id)[1])));
+  刻む(b, 40, false);
+  確('破れ口に敵が来なければ、持ち場を動かない（武田の陣へ攻め込まない）', 離れ() < 20, `最も動いて${Math.round(離れ())}歩`);
+  /* 武田の一隊を破れ口へ置く（遊ぶ側の隊なので、置いた所から動かない） */
+  const 敵 = b.corps.find((c) => /小幡/.test(c.name)), 元 = [敵.x, 敵.y];
+  const 置く = (x, y) => { const dx = x - 敵.x, dy = y - 敵.y; 敵.x = x; 敵.y = y; 敵.tx = x; 敵.ty = y; for (const q of 敵.squads) { q.x += dx; q.y += dy; } };
+  置く(口.x + 20, 口.y);
+  刻む(b, 30, false);
+  確('破れ口へ敵が来れば、手の離れた隊が当たる', 出た.some((c) => c.order === '接戦' && (c.寄せ先 === 敵.id || c.squads.some((q) => q.engaged))),
+    出た.map((c) => `${c.name.slice(0, 5)} ${c.order}`).join('／'));
+  確('当たるあいだも、破れ口から縄の外へは出ない', 出た.every((c) => Math.hypot(c.x - 口.x, c.y - 口.y) < 破れ口の縄 + 持ち場まで(c, 口)),
+    出た.map((c) => Math.round(Math.hypot(c.x - 口.x, c.y - 口.y))).join('・'));
+  /* 敵が崩れるまで戦わせる（四隊で一隊に当たっている）。崩れて逃げる敵は追わず、持ち場へ戻る */
+  for (let i = 0; i < 40 && !(敵.routed || 敵.withdraw || 敵.dead || 敵.destroyed); i++) 刻む(b, 5, false);
+  確('破れ口の敵は、やがて崩れる', !!(敵.routed || 敵.withdraw || 敵.dead || 敵.destroyed), `${Math.round(b.t)}秒 残り${Math.round(corpsMen(敵))}人`);
+  刻む(b, 60, false);
+  const 組の遠さ = Math.max(...出た.map((c) => Math.max(...c.squads.filter((q) => q.men > 0).map((q) => Math.hypot(q.x - 口.x, q.y - 口.y) - 持ち場まで(c, 口)))));
+  確('敵が崩れて去れば、追わずに持ち場へ戻る', 離れ() < 60 && 組の遠さ < 破れ口の縄 + 110, `持ち場から最も離れた隊 ${Math.round(離れ())}歩、破れ口から最も遠い組 ${Math.round(組の遠さ)}歩`);
+  確('控えのままの隊は、そのあいだも動かない', 遠.控え === true);
   合戦を畳む();
 }
 
@@ -310,6 +337,32 @@ console.log('\n── 結び　采配どうし（柵と鉄砲の効き）');
   確('十分のうちに槍が合う（武田に損が出る）', 損武 > 300, `${損武.toLocaleString()}人`);
   確('武田の損が織田・徳川の損を上回る（柵と鉄砲の効き）', 損武 > 損織 * 1.2, `武田 ${損武.toLocaleString()} ／ 織田・徳川 ${損織.toLocaleString()}`);
   確('織田・徳川の本陣は無事', b.corps.filter((c) => c.筋 && c.筋.本陣 && c.筋.旗 === '織田徳川').every((c) => !c.routed && !c.dead));
+  合戦を畳む();
+}
+
+/* ------------------------------------------------ 結びの二　追い討ちまで柵を捨てず、追い討ちで諸隊が出る */
+console.log('\n── 結びの二　采配どうし（柵を出る頃合い）');
+賽(42);
+{
+  const b = 合戦を仕立てる('nagashino', '織田徳川').b;
+  委ねる(b);
+  const 一重目 = (y) => 長篠の川筋x(y) - 50;
+  const 織 = () => b.corps.filter((c) => c.筋 && c.筋.旗 === '織田徳川' && !c.筋.遊撃 && !c.dead && !c.destroyed && !c.routed && !c.withdraw);
+  let 最も前 = -1e9, 誰 = '', 刻 = 0;
+  while (b.phase === 'fight' && !b.筋書き.追い討ち && b.t < 1500) {
+    刻む(b, 5);
+    for (const c of 織()) { const d = c.x - 一重目(c.y); if (d > 最も前) { 最も前 = d; 誰 = c.name; 刻 = b.t; } }
+  }
+  const 追刻 = b.t;
+  確('追い討ちに入る（武田が崩れ立つ）', !!b.筋書き.追い討ち, `${Math.round(追刻)}秒 武田は${['', '一', '二', '三', '四', '五'][b.筋書き.波]}番手まで`);
+  確('追い討ちまで、織田・徳川は柵の二百五十歩より先へ出ない（大久保を除く）', 最も前 < 250, `最も前へ出たのは${誰} ${Math.round(最も前)}歩（${Math.round(刻)}秒）`);
+  確('追い討ちに入れば、本陣のほかはみな総掛かり', 織().filter((c) => !c.筋.本陣).every((c) => c.総掛かり && !c.破れ口) && 織().filter((c) => c.筋.本陣).every((c) => !c.総掛かり));
+  刻む(b, 60);
+  const 出 = 織().filter((c) => !c.筋.本陣 && c.x - 一重目(c.y) > 100);
+  確('追い討ちから六十秒で、六隊より多くが柵の百歩先へ出ている（もとは一、二隊）', 出.length > 6 || b.phase !== 'fight', `${出.length}隊 ${b.phase}`);
+  確('信長と家康の本陣は柵の内に残る', b.corps.filter((c) => c.筋 && c.筋.本陣 && c.筋.旗 === '織田徳川').every((c) => c.x - 一重目(c.y) < 0));
+  const 果 = (() => { while (b.phase === 'fight' && b.t < 追刻 + 600) 刻む(b, 5); return b; })();
+  確('追い討ちから十分のうちに、織田・徳川の勝ちで決する', 果.phase === 'over' && 果.result === 'P', `${果.phase} ${果.result || ''} ${Math.round(果.t)}秒（追い討ちから${Math.round(果.t - 追刻)}秒）`);
   合戦を畳む();
 }
 
