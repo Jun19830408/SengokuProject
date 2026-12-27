@@ -11,7 +11,7 @@
    確かめられておらず、推し量って作ったものである。
 
    絵にするのは jitsu/dougu.js（遠近のある眺め）と hitori/chi_shiro.js（背中越し）。兵をよけさせるのは shinga.js。 */
-import { axisOf, fromUV, toUV, 門の輪, gateOpenU, 枡形の切れ目, inLayer } from "./castleMap.js";
+import { axisOf, fromUV, toUV, 門の輪, gateOpenU, 枡形の切れ目, inLayer, 堀の兵の道 } from "./castleMap.js";
 import { terrainAt } from "./field.js";
 import { 動時 } from "./rittai_fuda.js";
 import { 城の作り, 枡形の筋 } from "./jitsu/shiroe.js";
@@ -94,16 +94,33 @@ const 置けぬ地 = { wall: 1, gate: 1, tower: 1, moat: 1, karabori: 1, deep: 1
 const 建の内か = (m, x, y) => { for (const f of m.普請 || []) if (Math.abs(x - f.x) < f.w / 2 + 2 && Math.abs(y - f.y) < f.h / 2 + 2) return true; return false; };
 const 置けるか = (m, x, y, 向, 横, 前, 後 = -前) => { const fx = Math.cos(向), fy = Math.sin(向); for (const a of [前, 0, 後]) for (const s of [-横, 0, 横]) { const px = x + fx * a - fy * s, py = y + fy * a + fx * s; if (置けぬ地[terrainAt(px, py)] || 建の内か(m, px, py)) return false; } return true; };
 
-/* 車の付いた物を、目当てへ寄せる。向きを合わせながら進み、着いたら 向 を向く */
-const 寄せる = (o, tx, ty, 向, dt, 最速, 回 = 1.5) => { const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy), 進 = Math.atan2(dy, dx), 目 = d > 5 ? 進 : 向, 差 = 角差(目, o.向), 望 = Math.min(最速, d * 1.7) * (d > 5 ? clamp(Math.cos(差), 0.12, 1) : 1), 加 = 最速 * dt * 1.8; o.速 += clamp(望 - o.速, -加 * 2, 加); const 歩 = Math.min(d, Math.max(0, o.速) * dt); if (d > 1e-3) { o.x += dx / d * 歩; o.y += dy / d * 歩; } o.向 += clamp(差, -回 * dt, 回 * dt); o.距 += 歩; return d - 歩; };
+/* ---- 運ぶ道 ----
+   まっすぐ寄せると塀・閉じた門・堀・深い水の上を通るときは、担う組の歩いた跡をたどる（組はそこを踏まずに歩いている）。
+   跡へも行けなければ、堀は兵と同じく橋へ回る（castleMap.js 堀の兵の道）。
+     跡を付ける … 組ごとに、跡の間 歩ごとの居場所を 跡の数 まで覚える
+     先の所     … 先に向かう所。まっすぐ行けるなら null。寄り道 … 跡より先に試す所（門の口の前）。
+                  道具が多いので、見直すのは盤の時で 〇.二五秒ほどに一度（物ごとに少しずらす） */
+const 越えぬ地 = { wall: 1, gate: 1, tower: 1, moat: 1, karabori: 1, deep: 1 }, 跡の間 = 9, 跡の数 = 80;
+const 直に行ける = (x0, y0, x1, y1) => { const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 4); for (let k = 1; k <= n; k++) if (越えぬ地[terrainAt(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)]) return false; return true; };
+const 跡を付ける = (R, c, 改) => { if (改 || !R.跡) R.跡 = new Map(); for (const q of c.squads) { if (!(q.men > 0)) continue; let L = R.跡.get(q); if (!L) R.跡.set(q, L = []); const n = L.length; if (n && Math.hypot(q.x - L[n - 2], q.y - L[n - 1]) < 跡の間) continue; L.push(q.x, q.y); if (n >= 跡の数 * 2) L.splice(0, 2); } };
+const 先の所 = (m, R, o, q, tx, ty, 刻, 寄り道 = null) => { const 遠い = (x, y) => Math.hypot(x - o.x, y - o.y) > 4; if (刻 < o.見刻 && 刻 > o.見刻 - 0.4 && (!o.先 || 遠い(o.先[0], o.先[1]))) return o.先 || null;
+  o.先 = null; o.見刻 = 刻 + 0.21 + 0.08 * (o.鳴 || 0); if (Math.hypot(tx - o.x, ty - o.y) < 7 || 直に行ける(o.x, o.y, tx, ty)) return null;
+  if (寄り道 && 遠い(寄り道[0], 寄り道[1]) && 直に行ける(o.x, o.y, 寄り道[0], 寄り道[1])) return o.先 = 寄り道;
+  const L = q && R.跡 && R.跡.get(q); if (L) for (let i = L.length - 2, 数 = 0; i >= 0; i -= 数++ < 8 ? 2 : 6) if (遠い(L[i], L[i + 1]) && Math.hypot(L[i] - o.x, L[i + 1] - o.y) < 170 && 直に行ける(o.x, o.y, L[i], L[i + 1])) return o.先 = [L[i], L[i + 1]];
+  const p = 堀の兵の道(m, o.x, o.y, tx, ty); return p && 遠い(p.x, p.y) ? o.先 = [p.x, p.y] : null; };
+
+/* 車の付いた物を、目当てへ寄せる。向きを合わせながら進み、着いたら 向 を向く。先 … 先に向かう所（上の 先の所） */
+const 寄せる = (o, tx, ty, 向, dt, 最速, 回 = 1.5, 先 = null) => { const 全 = Math.hypot(tx - o.x, ty - o.y), dx = (先 ? 先[0] : tx) - o.x, dy = (先 ? 先[1] : ty) - o.y, d = Math.hypot(dx, dy), 進 = Math.atan2(dy, dx), 目 = 全 > 5 ? 進 : 向, 差 = 角差(目, o.向), 望 = Math.min(最速, 全 * 1.7) * (全 > 5 ? clamp(Math.cos(差), 0.12, 1) : 1), 加 = 最速 * dt * 1.8; o.速 += clamp(望 - o.速, -加 * 2, 加); const 歩 = Math.min(d, Math.max(0, o.速) * dt); if (d > 1e-3) { o.x += dx / d * 歩; o.y += dy / d * 歩; } o.向 += clamp(差, -回 * dt, 回 * dt); o.距 += 歩; return 先 ? 全 : d - 歩; };
 const 置く = (o, tx, ty, 向) => { o.x = tx; o.y = ty; o.向 = 向; o.速 = 0; };
 const 生き組 = (c) => c.squads.filter((q) => q.men > 0);
 const 兵数 = (c) => { let n = 0; for (const q of c.squads) n += Math.max(0, q.men); return n; };
 /* 隊の向きで見た、組の前（a）と横（l） */
 const 組の位 = (c, q) => { const f = c.facing || 0, dx = q.x - c.x, dy = q.y - c.y; return [dx * Math.cos(f) + dy * Math.sin(f), -dx * Math.sin(f) + dy * Math.cos(f)]; };
-/* 物を担う組。前 … 一なら前のほう、−一なら後ろのほう。横 … 寄せたい横の所。いまの組が大きく劣らないうちは替えない */
-const 担う組 = (c, 今, 前, 横) => { let 良 = null, 点 = -1e9, 今点 = -1e9; for (const q of c.squads) { if (!(q.men > 0)) continue; const [a, l] = 組の位(c, q), p = a * 前 - Math.abs(l - 横) * 0.6 - (q.type === "kiba" ? 60 : 0); if (p > 点) { 点 = p; 良 = q; } if (q === 今) 今点 = p; } return 今 && 今.men > 0 && 今点 > 点 - 34 ? 今 : 良; };
-const 組に添う = (m, q, 隔ら, 横, 前) => { const f = q.facing || 0, fx = Math.cos(f), fy = Math.sin(f); for (const d of 隔ら) if (置けるか(m, q.x + fx * d, q.y + fy * d, f, 横, 前)) return [q.x + fx * d, q.y + fy * d, f]; return [q.x, q.y, f]; };
+/* 物を担う組。前 … 一なら前のほう、−一なら後ろのほう。横 … 寄せたい横の所。いまの組が大きく劣らないうちは替えない。除 … もう一台を担っている組（そのすぐそばの組は選ばない） */
+const 担う組 = (c, 今, 前, 横, 除 = null) => { let 良 = null, 点 = -1e9, 今点 = -1e9; for (const q of c.squads) { if (!(q.men > 0) || (除 && Math.hypot(q.x - 除.x, q.y - 除.y) < 23)) continue; const [a, l] = 組の位(c, q), p = a * 前 - Math.abs(l - 横) * 0.6 - (q.type === "kiba" ? 60 : 0); if (p > 点) { 点 = p; 良 = q; } if (q === 今) 今点 = p; } return 今 && 今.men > 0 && 今点 > -1e9 && 今点 > 点 - 34 ? 今 : 良; };
+/* 組に添えて置く所。除 … 先を行くもう一台。それに重なる所しか無ければ、自（いまの所）で空くのを待つ */
+const 重なるか = (x, y, f, o) => { const dx = x - o.x, dy = y - o.y; return Math.abs(dx * Math.cos(f) + dy * Math.sin(f)) < 24.5 && Math.abs(dy * Math.cos(f) - dx * Math.sin(f)) < 12.5; };
+const 組に添う = (m, q, 隔ら, 横, 前, 除 = null, 自 = null) => { const f = q.facing || 0, fx = Math.cos(f), fy = Math.sin(f); for (const d of 隔ら) { const x = q.x + fx * d, y = q.y + fy * d; if (置けるか(m, x, y, f, 横, 前) && !(除 && 重なるか(x, y, f, 除))) return [x, y, f]; } return 除 && 自 && 重なるか(q.x, q.y, f, 除) ? [自.x, 自.y, f] : [q.x, q.y, f]; };
 
 /* ---- 破城槌 ---- */
 /* 振りの位（〇〜一）から、丸太の出入り（歩）。ゆっくり引いて、一息に突く */
@@ -112,9 +129,10 @@ const 槌を進める = (S, b, m, c, R, dt, d刻, 飛, 捨) => { if (!R.物.leng
   const 門 = !捨 && c.gate && !c.gate.broken && c.gate.slot === c.id ? S.門ら.find((q) => q.g === c.gate) : null, 門所 = 門 && 門.所(門.槌u[0], 門.扉v), 寄る = 門 && Math.hypot(c.x - 門所[0], c.y - 門所[1]) < 150;
   R.物.forEach((o, k) => { const 直 = 飛 || o.初; o.初 = false; let 打 = false;
     if (!捨) { if (寄る) { const u = 門.槌u[Math.min(k, 門.槌u.length - 1)], 揃 = k < 門.槌u.length, 着v = 門.扉v + 0.42 + 槌の寸.届き, p = toUV(門.a, o.x - m.cx, o.y - m.cy), 外 = p.v > 門.前v && Math.abs(p.u - u) > 3.5, [tx, ty] = 直 || !外 ? 門.所(u, 揃 ? 着v : 門.前v + 14) : 門.所(u, 門.前v + 13);
-        if (直) 置く(o, tx, ty, 門.向き); else { const 残 = 寄せる(o, tx, ty, 門.向き, dt, 40, 2.2); 打 = 揃 && !外 && 残 < 0.8 && Math.abs(角差(門.向き, o.向)) < 0.12 && 門.攻; } if (直 && 揃) 打 = 門.攻; if (打) { 門.槌打ち = true; const 前相 = o.相; o.相 += d刻 / 槌の間 * (1 + (o.鳴 - 0.5) * 0.12); if (前相 < 0.80 && o.相 >= 0.80) 打つ(S, 門, 門.順[k], 1); o.相 %= 1; } }
-      else { o.組 = 担う組(c, o.組, 1, R.物.length > 1 ? (k - 0.5) * 44 : 0); if (o.組) { const [tx, ty, f] = 組に添う(m, o.組, [1, 7, 13, 20, -6], 4.6, 9);      // 組の中ほどに置く。兵がよけて両脇に付くので、押して運んで見える
-        if (直 || Math.hypot(tx - o.x, ty - o.y) > 420) 置く(o, tx, ty, f); else 寄せる(o, tx, ty, f, dt, 62); } } }
+        if (直) 置く(o, tx, ty, 門.向き); else { const 残 = 寄せる(o, tx, ty, 門.向き, dt, 40, 2.2, 先の所(m, R, o, o.組, tx, ty, b.t, 門.所(u, 門.前v + 13))); 打 = 揃 && !外 && 残 < 0.8 && Math.abs(角差(門.向き, o.向)) < 0.12 && 門.攻; } if (直 && 揃) 打 = 門.攻; if (打) { 門.槌打ち = true; const 前相 = o.相; o.相 += d刻 / 槌の間 * (1 + (o.鳴 - 0.5) * 0.12); if (前相 < 0.80 && o.相 >= 0.80) 打つ(S, 門, 門.順[k], 1); o.相 %= 1; } }
+      else { o.組 = 担う組(c, o.組, 1, R.物.length > 1 ? (k - 0.5) * 44 : 0, k ? R.物[0].組 : null); if (o.組) { const [tx, ty, f] = 組に添う(m, o.組, [1, 7, 13, 20, -6], 4.6, 9, k ? R.物[0] : null, o);      // 組の中ほどに置く。兵がよけて両脇に付くので、押して運んで見える
+        /* 二台が同じ跡をたどるときは、後の一台が、先の一台の空けるのを待つ（近づくほうへは進まない） */
+        if (直 || Math.hypot(tx - o.x, ty - o.y) > 420) 置く(o, tx, ty, f); else { const ox = o.x, oy = o.y, 前距 = o.距, 一 = k ? R.物[0] : null; 寄せる(o, tx, ty, f, dt, 62, 1.5, 先の所(m, R, o, o.組, tx, ty, b.t)); if (一 && 重なるか(o.x, o.y, o.向, 一) && Math.hypot(o.x - 一.x, o.y - 一.y) < Math.hypot(ox - 一.x, oy - 一.y)) { o.x = ox; o.y = oy; o.距 = 前距; o.速 = 0; } } } } }
     if (!打 && o.相) { o.相 = o.相 < 0.60 ? Math.max(0, o.相 - d刻 * 0.6) : o.相 + d刻 / 槌の間; if (o.相 >= 1) o.相 = 0; } o.突 = 槌の突き(o.相); }); };
 
 /* ---- 井楼 ---- */
@@ -130,26 +148,31 @@ const 楼を進める = (S, b, m, c, R, dt, 飛, 捨) => { let o = R.物[0]; con
     o = { 種: "楼", x: c.x, y: c.y, 向: c.facing || 0, 速: 0, 距: 0, 高: 1, 据: null, 組: null, 初: true, 隊: c, 鳴: 鳴(c.x, c.y) }; R.物.push(o); }
   const 直 = 飛 || o.初; o.初 = false; o.高 = Math.min(1, o.高 + dt / 組上げ秒); if (捨 || o.高 < 1) return;
   if (近い) { if (o.据 !== 門) { o.据 = 門; o.的 = 楼の据え所(S, m, 門); } } else if (o.据 && 門 && o.据 !== 門) { o.据 = null; o.的 = null; }
-  if (o.据 && o.的) { if (直) 置く(o, o.的[0], o.的[1], o.据.向き); else 寄せる(o, o.的[0], o.的[1], o.据.向き, dt, 46); return; }
+  if (o.据 && o.的) { if (直) 置く(o, o.的[0], o.的[1], o.据.向き); else 寄せる(o, o.的[0], o.的[1], o.据.向き, dt, 46, 1.5, 先の所(m, R, o, o.組, o.的[0], o.的[1], b.t)); return; }
   if (o.据) return;
-  o.組 = 担う組(c, o.組, -1, 0); if (!o.組) return; const [tx, ty, f] = 組に添う(m, o.組, [0, -8, 8, -16], 5, 5); if (直 || Math.hypot(tx - o.x, ty - o.y) > 420) 置く(o, tx, ty, f); else 寄せる(o, tx, ty, f, dt, 56); };
+  o.組 = 担う組(c, o.組, -1, 0); if (!o.組) return; const [tx, ty, f] = 組に添う(m, o.組, [0, -8, 8, -16], 5, 5); if (直 || Math.hypot(tx - o.x, ty - o.y) > 420) 置く(o, tx, ty, f); else 寄せる(o, tx, ty, f, dt, 56, 1.5, 先の所(m, R, o, o.組, tx, ty, b.t)); };
 
 /* ---- 竹束 ---- */
 /* いちばん前に立つ組ら。前の六十歩の内に味方の組がいない組 */
 const 前の組ら = (c) => { const L = []; for (const q of c.squads) if (q.men > 0 && q.type !== "kiba") { const [a, l] = 組の位(c, q); L.push([q, a, l]); } return L.filter(([q, a, l]) => !L.some(([r, a2, l2]) => r !== q && a2 > a + 4 && a2 < a + 60 && Math.abs(l2 - l) < 19)).sort((p, q) => Math.abs(p[2]) - Math.abs(q[2])).map((v) => v[0]); };
 const 束の席 = (m, q, 控) => { const f = q.facing || 0, 鍵 = Math.round(q.x / 3) * 7919 + Math.round(q.y / 3) * 104729 + Math.round(f / 0.15); let e = 控.get(q); if (!e || e.鍵 !== 鍵) { const fx = Math.cos(f), fy = Math.sin(f), 席 = []; for (let k = 0; k < 3; k++) { const s = (k - 1) * 束の寸.幅; let 良 = null; for (const d of [束の寸.前, 11.8, 10.2, -13, -17]) if (置けるか(m, q.x + fx * d - fy * s, q.y + fy * d + fx * s, f, 2.6, 0.8)) { 良 = d; break; } 席.push(良); } 控.set(q, e = { 鍵, 席 }); } return e.席; };
 const 束を進める = (S, b, m, c, R, dt, 飛, 捨) => { if (!R.席控) R.席控 = new WeakMap(); const U = R.束;
-  if (!捨 && (飛 || b.t - R.前t > 0.5 || !U.length)) { R.前t = b.t; const 前 = 前の組ら(c); if (!U.length) { const n = Math.min(束の限, 前.length * 3); for (let k = 0; k < n; k++) U.push({ x: c.x, y: c.y, 向: c.facing || 0, 組: null, 番: 0, 段: 0, 初: true, 倒: 0, 種: 鳴(k, c.x * 0.01) }); }
+  if (!捨 && (飛 || b.t - R.前t > 0.5 || !U.length)) { R.前t = b.t; const 前 = 前の組ら(c); if (!U.length) { const n = Math.min(束の限, 前.length * 3); for (let k = 0; k < n; k++) U.push({ x: c.x, y: c.y, 向: c.facing || 0, 組: null, 番: 0, 段: 0, 初: true, 倒: 0, 種: 鳴(k, c.x * 0.01), 鳴: 鳴(k, 7.7) }); }
     /* 席を割り振る。前に立つ組が替わらないうちは、持ち場を替えない（少しのあいだ後ろへ下がっただけなら待つ） */
     for (const q of 前) R.見 = (R.見 || new Map()).set(q, b.t); const 前か = (q) => q && q.men > 0 && R.見 && b.t - (R.見.get(q) ?? -1e9) < 2.4, 使 = new Set(), 鍵 = (q, k, 段) => 組番(R, q) * 16 + k * 4 + 段;
     for (const u of U) { if (u.組 && 前か(u.組) && !使.has(鍵(u.組, u.番, u.段))) 使.add(鍵(u.組, u.番, u.段)); else u.組 = null; }
-    const 空 = []; for (let 段 = 0; 段 < 3 && 空.length < U.length; 段++) for (const q of 前) for (let k = 0; k < 3; k++) if (!使.has(鍵(q, k, 段))) 空.push([q, k, 段]);
-    for (const u of U) { if (u.組 || !空.length) continue; let 良 = 0, 近 = 1e18; for (let i = 0; i < 空.length; i++) { const [q, k, 段] = 空[i], f = q.facing || 0, s = (k - 1) * 束の寸.幅, d = (q.x - Math.sin(f) * s - u.x) ** 2 + (q.y + Math.cos(f) * s - u.y) ** 2 + 段 * 1e5; if (d < 近) { 近 = d; 良 = i; } } [u.組, u.番, u.段] = 空[良]; 空.splice(良, 1); } }
-  for (const u of U) { const q = u.組; if (捨) { u.倒 = Math.min(1, u.倒 + dt * 1.6); continue; } u.倒 = Math.max(0, u.倒 - dt * 1.6); if (!q || !(q.men > 0)) continue; const f = q.facing || 0, d0 = 束の席(m, q, R.席控)[u.番]; if (d0 == null) { u.初 = false; continue; }
+    const 空 = []; for (let 段 = 0; 段 < 3 && 空.length < U.length; 段++) for (const q of 前) for (let k = 0; k < 3; k++) if (!使.has(鍵(q, k, 段))) 空.push([q, k, 段, 段 * 1e5]);
+    /* 前に立つ組が減って席が足りなければ、余りは後ろの組が持って付いていく（野に立ったまま置き去りにしない） */
+    if (空.length < U.filter((u) => !u.組).length) for (const q of c.squads) if (q.men > 0 && !前.includes(q)) for (const k of [1, 0, 2]) if (!使.has(鍵(q, k, 0))) 空.push([q, k, 0, 5e5 + k % 2 * -1e5]);
+    for (const u of U) { if (u.組 || !空.length) continue; let 良 = 0, 近 = 1e18; for (let i = 0; i < 空.length; i++) { const [q, k, , 罰] = 空[i], f = q.facing || 0, s = (k - 1) * 束の寸.幅, d = (q.x - Math.sin(f) * s - u.x) ** 2 + (q.y + Math.cos(f) * s - u.y) ** 2 + 罰; if (d < 近) { 近 = d; 良 = i; } } [u.組, u.番, u.段] = 空[良]; 空.splice(良, 1); } }
+  for (const u of U) { const q = u.組; if (捨) { u.倒 = Math.min(1, u.倒 + dt * 1.6); continue; } u.倒 = Math.max(0, u.倒 - dt * 1.6);
+    /* 塀や閉じた門に掛かった所で持ち手や席を失えば、いちばん近い過去の良い所（良x, 良y）まで引き戻す */
+    if (!(b.t < u.良刻)) { u.良刻 = b.t + 0.2; if (!(u.悪 = !!越えぬ地[terrainAt(u.x, u.y)])) { u.良x = u.x; u.良y = u.y; } } const f = q ? q.facing || 0 : 0, d0 = q && q.men > 0 ? 束の席(m, q, R.席控)[u.番] : null; if (d0 == null) { if (u.悪 && !u.初 && u.良x != null) { const dx = u.良x - u.x, dy = u.良y - u.y, e = Math.hypot(dx, dy), 歩 = Math.min(e, 30 * dt); if (e > 1e-3) { u.x += dx / e * 歩; u.y += dy / e * 歩; } } if (q && q.men > 0) u.初 = false; continue; }
     const s = (u.番 - 1) * 束の寸.幅 + (u.段 & 1 ? 束の寸.幅 / 2 : 0), d = d0 + (d0 > 0 ? u.段 * 3.2 : -u.段 * 3.2), tx = q.x + Math.cos(f) * d - Math.sin(f) * s, ty = q.y + Math.sin(f) * d + Math.cos(f) * s;
     if (飛 || u.初) { u.x = tx; u.y = ty; u.向 = f; u.初 = false; continue; }
-    /* 斬り合いのあいだは、置いた所に立てたままにする（二十六歩までは引きずらない） */
-    const dx = tx - u.x, dy = ty - u.y, e = Math.hypot(dx, dy); if (e > 420) { u.x = tx; u.y = ty; u.向 = f; continue; } const 残す = q.engaged ? 26 : 0, 動 = Math.min(Math.max(0, e - 残す), Math.min(78, e * 2.6) * dt); if (e > 1e-3) { u.x += dx / e * 動; u.y += dy / e * 動; } if (!q.engaged) u.向 += clamp(角差(f, u.向), -2.4 * dt, 2.4 * dt); } };
+    /* 斬り合いのあいだは、置いた所に立てたままにする（二十六歩までは引きずらない。塀や堀の上には残さない）。
+       進むあいだも兵の列より前に立つよう、遅れは七分の一秒ぶんに抑える（遅いと、列の中に埋もれた） */
+    const 全 = Math.hypot(tx - u.x, ty - u.y); if (全 > 420) { u.x = tx; u.y = ty; u.向 = f; continue; } const 先 = 先の所(m, R, u, q, tx, ty, b.t), dx = (先 ? 先[0] : tx) - u.x, dy = (先 ? 先[1] : ty) - u.y, e = Math.hypot(dx, dy), 残す = q.engaged && !先 && !u.悪 ? 26 : 0, 動 = Math.min(Math.max(0, e - 残す), Math.min(110, 全 * 7) * dt); if (e > 1e-3) { u.x += dx / e * 動; u.y += dy / e * 動; } if (!q.engaged) u.向 += clamp(角差(f, u.向), -2.4 * dt, 2.4 * dt); } };
 const 組番 = (R, q) => { const M = R.組番 || (R.組番 = new Map()); let n = M.get(q); if (n == null) M.set(q, n = M.size + 1); return n; };
 
 /* ---- まとめ ---- */
@@ -161,7 +184,7 @@ export function 攻めの様を進める(b) {
   let S = 控え.get(b); const 初 = !S || S.図 !== m; if (初) 控え.set(b, S = { 図: m, t: b.t, 刻: 動時.刻, 門ら: 門を並べる(m), 隊: new Map(), 槌ら: [], 楼ら: [], 束ら: [], 残: [], 屑: [], 塵: [], 避: [], 番: 0 });
   const dt0 = b.t - S.t, d刻 = clamp(動時.刻 - S.刻, 0, 0.5), 動く = b.phase === "fight", 飛 = 初 || dt0 < 0 || dt0 > 4 || !動く, dt = clamp(dt0, 0, 0.6); if (!初 && dt0 === 0 && d刻 === 0 && 動く) return S; S.t = b.t; S.刻 = 動時.刻;
   for (const 門 of S.門ら) 門.槌打ち = false;
-  for (const c of b.corps) { const 種 = c.kit; if (!種 || 種 === "なし" || c.side !== b.attacker) continue; let R = S.隊.get(c); if (!R || R.種 !== 種) S.隊.set(c, R = { 種, 物: [], 束: [], 前t: -1e9 }); const 捨 = !!(c.dead || c.destroyed || c.routed || c.withdraw) || !生き組(c).length; if (捨 && !R.物.length && !R.束.length) continue;
+  for (const c of b.corps) { const 種 = c.kit; if (!種 || 種 === "なし" || c.side !== b.attacker) continue; let R = S.隊.get(c); if (!R || R.種 !== 種) S.隊.set(c, R = { 種, 物: [], 束: [], 前t: -1e9 }); const 捨 = !!(c.dead || c.destroyed || c.routed || c.withdraw) || !生き組(c).length; if (捨 && !R.物.length && !R.束.length) continue; if (!捨) 跡を付ける(R, c, 飛);
     if (種 === "破城槌") 槌を進める(S, b, m, c, R, dt, d刻, 飛, 捨); else if (種 === "井楼") 楼を進める(S, b, m, c, R, dt, 飛, 捨); else if (種 === "竹束") 束を進める(S, b, m, c, R, dt, 飛, 捨); }
   門を見る(S, b, m, 飛);
   S.槌ら.length = S.楼ら.length = S.束ら.length = S.避.length = 0; for (const [, R] of S.隊) { for (const o of R.物) (o.種 === "槌" ? S.槌ら : S.楼ら).push(o); for (const u of R.束) S.束ら.push(u); } for (const o of S.残) S.楼ら.push(o);

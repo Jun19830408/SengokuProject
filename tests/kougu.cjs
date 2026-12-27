@@ -70,10 +70,11 @@ const 戦わせる = (描, 終い, 道具ら, 見) => {
 
 console.log('■ 一〜五・七、清洲の城攻め（寄せ手六千。破城槌・竹束・井楼を二隊ずつ）');
 {
-  const 終い = 150, 記 = { 引: 0 }, 門記 = new Map(), 槌記 = { 見: 0, 外: 0, 向: 0, 離: 0, 突: 0, 空突: 0, 前突: new Map(), 打: 0, 最突: -9, 最引: 9 }, 束記 = { 見: 0, 最多: 0, 遠: 0, 計: 0, 倒: 0, 立: 0 }, 楼記 = { 見: 0, 据: 0, 内: 0, 遠: 0, 組: new Map(), 跳: 0, 早: 0, 射: 0, 次: 0 }, 兵記 = { 見: 0, 内: 0 }; let 前t = 0;
+  const 終い = 150, 記 = { 引: 0 }, 門記 = new Map(), 槌記 = { 見: 0, 外: 0, 向: 0, 離: 0, 突: 0, 空突: 0, 前突: new Map(), 打: 0, 最突: -9, 最引: 9 }, 束記 = { 見: 0, 最多: 0, 遠: 0, 計: 0, 倒: 0, 立: 0 }, 越 = { 槌: 0, 楼: 0, 束: 0, 束見: 0, 独: 0, 地: { wall: 1, tower: 1, moat: 1, karabori: 1, deep: 1 } }, 楼記 = { 見: 0, 据: 0, 内: 0, 遠: 0, 組: new Map(), 跳: 0, 早: 0, 射: 0, 次: 0 }, 兵記 = { 見: 0, 内: 0 }; let 前t = 0;
   const 素 = 戦わせる(null, 終い, ['破城槌', '竹束', '井楼']);
   const 絵 = 戦わせる(記, 終い, ['破城槌', '竹束', '井楼'], (b, m, S) => {
     for (const 門 of S.門ら) { const g = 門.g; let r = 門記.get(g.key); if (!r) 門記.set(g.key, r = { 傷: 0, 戻り: 0, 揺: 0, 静揺: 0, 主先: true, 破: null, 経: 0 }); const 傷ら = Array.from({ length: 門.口数 }, (_, i) => A.間の傷(門, i)); if (!g.broken) { const 主 = 傷ら[門.主]; if (主 < r.傷 - 1e-9) r.戻り++; r.傷 = 主; if (傷ら.some((v) => v > 主 + 1e-9)) r.主先 = false; const 揺 = Math.max(...傷ら.map((_, i) => Math.abs(A.扉の揺れ(門, i)))); if (門.攻) r.揺 = Math.max(r.揺, 揺); else if (A.動時.刻 - Math.max(...門.打刻) > 1.3) r.静揺 = Math.max(r.静揺, 揺); } else if (r.破 == null) r.破 = b.t; }
+    for (const [種, L] of [['槌', S.槌ら], ['楼', S.楼ら], ['束', S.束ら]]) for (const o of L) { if (種 === '束') { 越.束見++; if (o.倒 === 0 && !(o.組 && o.組.men > 0) && b.t > 1) 越.独++; } if (越.地[A.terrainAt(o.x, o.y)]) 越[種]++; }
     for (const o of S.槌ら) { 槌記.見++; const c = b.corps.find((q) => S.隊.get(q) && S.隊.get(q).物.includes(o)), 前 = 槌記.前突.get(o) || 0; 槌記.前突.set(o, o.突); 槌記.最突 = Math.max(槌記.最突, o.突); 槌記.最引 = Math.min(槌記.最引, o.突); if (o.突 < 前 - 1e-6 && o.突 > -3.5 && 前 <= 0) { const 門 = c.gate && S.門ら.find((q) => q.g === c.gate); if (!門 || !門.攻) 槌記.空突++; else { 槌記.打++; const p = A.toUV(門.a, o.x - m.cx, o.y - m.cy); if (Math.abs(p.v - (門.扉v + 0.42 + A.槌の寸.届き)) > 1.0) 槌記.離++; if (角差(o.向, 門.向き) > 0.13) 槌記.向++; if (Math.min(...門.槌u.map((u) => Math.abs(p.u - u))) > 1.0) 槌記.外++; } } }
     for (const c of b.corps) { const R = S.隊.get(c); if (!R || R.種 !== '竹束') continue; 束記.最多 = Math.max(束記.最多, R.束.length); const 崩 = c.dead || c.destroyed || c.routed || c.withdraw; for (const u of R.束) { if (崩) { if (u.倒 > 0.9) 束記.倒++; continue; } if (u.組 && !u.組.engaged) { const d = Math.hypot(u.x - u.組.x, u.y - u.組.y); 束記.見++; 束記.計 += d; if (d > 40) 束記.遠++; } if (u.倒 > 0.05) 束記.立++; } }
     for (const o of S.楼ら) { 楼記.見++; const 前 = 楼記.組.get(o); if (前 == null) { if (楼記.見 > 40 && o.高 < 0.1) 楼記.次++; } else if (o.高 < 前 - 1e-9 || o.高 > 前 + 0.02) 楼記.跳++; 楼記.組.set(o, o.高); if (o.据 && o.的 && Math.hypot(o.x - o.的[0], o.y - o.的[1]) < 2) { 楼記.据++; const 門 = o.据, p = A.toUV(門.a, o.x - m.cx, o.y - m.cy); if (p.v < 門.前v + 7) 楼記.内++; if (Math.hypot(p.u - A.gateOpenU(門.g), p.v - 門.前v) > 150) 楼記.遠++; } }
@@ -92,6 +93,8 @@ console.log('■ 一〜五・七、清洲の城攻め（寄せ手六千。破城
   確('井楼は門の外の道の脇に据わる', 楼記.据 > 0 && 楼記.内 === 0 && 楼記.遠 === 0);
   確('組み上がる高さは、少しずつ増えるだけで戻らない', 楼記.跳 === 0, `井楼 ${楼記.組.size}基（戦のあいだに組み始めたもの ${楼記.次}基）`);
   確('射手は、組み上がった井楼に三人ずつ', 楼記.射 > 0 && 楼記.射 % 3 === 0 && 楼記.早 === 0, `いちばん多いとき ${楼記.射}人`);
+  確('持ち手の無い竹束が、野に立ったまま置き去りにならない', 越.独 === 0 && 越.束見 > 0, `持ち手の無いコマ ${越.独}`);
+  確('運ばれる道具は、塀・矢倉・堀・深い水の上を通らない（組の歩いた跡をたどる）', 越.槌 === 0 && 越.楼 === 0 && 越.束 / 越.束見 < 0.001, `掛かったコマ 槌 ${越.槌}・井楼 ${越.楼}・竹束 ${越.束}（${越.束見}のうち）`);
   確('槌と井楼の内に立つ兵は、ほとんどいない', 兵記.見 > 0 && 兵記.内 / 兵記.見 < 0.0015, `${兵記.見}人のうち ${兵記.内}人`);
   A.setBattleMap(null);
 }
@@ -116,6 +119,12 @@ console.log('■ 二・四・五、門が破れてから・隊が崩れてから
   { let 枚 = 0, 開 = 0, 多 = 0, 門の数 = 0; for (let k = 0; k < 600; k++) for (const 口数 of [3, 4, 5]) { let v = 0; for (let i = 0; i < 口数; i++) for (const s of [-1, 1]) { 枚++; if (A.扉の行く末({ g: { off: -600 + k * 2.03 }, 主: 口数 >> 1 }, i, s, 9).開 > 0.5) { 開++; v++; } } 門の数++; if (v > 口数) 多++; } 確('打ち破られた扉は、倒れるほうが多い（半分より多く開くだけで済む門は稀）', 開 / 枚 > 0.12 && 開 / 枚 < 0.32 && 多 / 門の数 < 0.06, `開く割 ${(開 / 枚 * 100).toFixed(0)}％・半分より多く開く門 ${(多 / 門の数 * 100).toFixed(1)}％`); }
   { const 残 = A.残る線(描く門, 門, 節ら).length, 開 = 終.filter((q) => q.開 > 0.5).length; 確('倒れかけの扉と塀は向こうを隠し、倒れきれば、振れて開いた扉のほかは残らない', 線0 >= 門.口数 * 2 + 4 && 途中 < 線0 && 残 === 開, `線 ${線0}→${途中}→${残}`); }
   g.hp = g.max * 0.5; g.broken = false; b.t += 0.05; S = A.攻めの様を進める(b); 確('繕われた門は、閉じた扉に戻る', 門.破刻 == null); g.hp = g.max;
+}
+{
+  /* 門が破れ、隊が細い列になって口を抜けるあいだ。二台とも先頭の組に寄ろうとして、一つに重なっていた */
+  const m = 盤を(城を('kiyosu')), g = m.layers[0].gates[0], b = 作り戦(m, g, '破城槌'), c = b.corps[0], fx = Math.cos(c.facing), fy = Math.sin(c.facing), 口 = { x: m.cx + A.gateOpenU(g), y: c.y }; g.hp = 0; g.broken = true;
+  let S = null, 近 = 1e9, 見 = 0; for (let i = 0; i < 400; i++) { c.squads.forEach((q, k) => { const d = 150 - k * 16 - i * 0.4; q.x = 口.x - fx * d; q.y = 口.y - fy * d; }); c.x = c.squads[8].x; c.y = c.squads[8].y; b.t += 0.05; A.動時.刻 += 0.05; S = A.攻めの様を進める(b); if (i > 60) { 見++; const dx = S.槌ら[0].x - S.槌ら[1].x, dy = S.槌ら[0].y - S.槌ら[1].y; 近 = Math.min(近, Math.max(Math.abs(dx * fx + dy * fy) / 21, Math.abs(dy * fx - dx * fy) / 11)); } }
+  確('細い列で進む隊でも、二台の槌は一つに重ならない', S.槌ら.length === 2 && 見 > 300 && 近 > 0.95, `いちばん近いとき、槌の長さ（横なら幅）の ${近.toFixed(2)}倍`); g.hp = g.max; g.broken = false;
 }
 {
   const m = 盤を(城を('kiyosu')), b = 作り戦(m, m.layers[0].gates[0], '竹束'); let S = A.攻めの様を進める(b); const 立 = S.束ら.every((u) => u.倒 === 0), n = S.束ら.length, 跡 = S.束ら.map((u) => [u.x, u.y]); b.corps[0].routed = true; for (let i = 0; i < 40; i++) { b.t += 0.05; for (const q of b.corps[0].squads) q.y += 2; S = A.攻めの様を進める(b); }
