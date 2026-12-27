@@ -29,7 +29,7 @@ export function 兵の棚を作る(G, 設 = {}) {
      さかのぼっても四割に届かないので、使っていない絵だけを捨てれば足りる。
      空けておく高さは、このところ一コマに焼いた広さ（近焼）の二倍ぶん（二百画素より少なくはしない）。次のコマで焼く絵が入りきるように、前もって空ける */
   let 借 = null, 焼面 = 0, 近焼 = 0; const 空き = () => { let v = 0; for (const L of 層ら) v = Math.max(v, 寸 - L.y); return v; };
-  const 詰め直す = (番, 境) => { const L = 層ら[番], B = 控絵[番], 残 = []; const 除く = (c) => { if (c.元.get(c.名) === c) c.元.delete(c.名); }; for (const c of L.札) if (c.使 >= 境 && c.元.get(c.名) === c) 残.push(c); else 除く(c); 残.sort((a, b) => b.高 - a.高 || b.幅 - a.幅); L.棚 = []; L.y = 0; L.札 = []; 計.整理++; if (!B) return; if (!借) 借 = new Uint8Array(寸 * 寸 * 4); 借.set(B);
+  const 詰め直す = (番, 境) => { const L = 層ら[番], B = 控絵[番], 残 = []; const 除く = (c) => { if (c.元.get(c.名) === c) c.元.delete(c.名); }; for (const c of L.札) if (c.使 >= 境 && c.元.get(c.名) === c) 残.push(c); else 除く(c); 残.sort((a, b) => (b.使 === Infinity) - (a.使 === Infinity) || b.高 - a.高 || b.幅 - a.幅); L.棚 = []; L.y = 0; L.札 = []; 計.整理++; if (!B) return; if (!借) 借 = new Uint8Array(寸 * 寸 * 4); 借.set(B);
     for (const c of 残) { const x0 = c.x, y0 = c.y, o = 入れる(L, 番, c.幅, c.高); if (!o) { 除く(c); continue; } for (let y = 0; y < c.高; y++) { const p = ((y0 + y) * 寸 + x0) * 4; B.set(借.subarray(p, p + c.幅 * 4), ((o.y + y) * 寸 + o.x) * 4); } 据える(c, o); L.札.push(c); } if (L.y) 汚[番] = [0, 0, 寸, L.y]; };
   const 整理する = () => { 近焼 = Math.max(焼面, 近焼 * 0.95); 焼面 = 0; const 望 = clamp(近焼 * 2 / 寸, 200, 寸 * 0.6); if (!不足 && 空き() >= 望) return; 不足 = false; for (const [間, 割] of [[900, 0.4], [240, 0.4], [60, 0.5], [12, 0.6], [2, 0.85]]) { const 境 = 枚 - 間; let 選 = -1, 小 = 寸 * 寸 * 割; 層ら.forEach((L, i) => { let a = 0; for (const c of L.札) if (c.使 >= 境) a += c.幅 * c.高; if (a < 小) { 小 = a; 選 = i; } }); if (選 < 0) continue; 詰め直す(選, 境); if (寸 - 層ら[選].y >= 望) return; } };
   const 据える = (c, o) => { const q = 65535 / 寸; c.l = o.l; c.x = o.x; c.y = o.y; c.u0 = (o.x + 0.5) * q; c.v0 = (o.y + 0.5) * q; c.u1 = (o.x + c.幅 - 0.5) * q; c.v1 = (o.y + c.高 - 0.5) * q; };
@@ -45,7 +45,9 @@ export function 兵の棚を作る(G, 設 = {}) {
 
   /* いつも使う札（〇番の層）：槍（長さで三つ × 家の色三つ）、竿、矢、煙、土煙、火、地の影 */
   const 常 = {}, 常名 = new Map(); { const 色 = (c, k = 1) => `rgb(${c.map((v) => clamp(Math.round(v * k), 0, 255)).join(",")})`;
-    const 作る = (名, w, h, 描) => { 下ごしらえ(w, h); 描(w, h); 常[名] = 写す(w, h, { 使: Infinity }, 常名, 名); };
+    /* 常名 にも控えておく。棚の整理（詰め直す）は、控えに載っている絵だけを残すので、載せ忘れると、〇番の層を整理したときに槍や煙の置き場へ別の兵の絵が入り、
+       長柄が黒や白の切れ切れの線に、煙が四角い板に化ける（一度そうなっていた） */
+    const 作る = (名, w, h, 描) => { 下ごしらえ(w, h); 描(w, h); const c = 常[名] = 写す(w, h, { 使: Infinity }, 常名, 名); if (c) 常名.set(名, c); };
     ["P", "E", "Y"].forEach((側) => [4.5, 3.2, 2.2].forEach((L, i) => 作る(`槍${側}${i}`, 14, 256, (w, h) => { const 穂 = h * 槍の寸.穂 / L; g.fillStyle = 色(槍の寸.木, 0.62); g.fillRect(4, 穂, 6, h - 穂); g.fillStyle = 色(槍の寸.木, 1.12); g.fillRect(5, 穂, 3, h - 穂); g.fillStyle = 色((色組[側] || 色組.P).帯, 0.9); g.fillRect(3.5, 穂 - 1, 7, 7); g.fillStyle = 色(槍の寸.穂色, 0.86); g.beginPath(); g.moveTo(7, 0); g.lineTo(11.5, 穂 * 0.72); g.lineTo(8, 穂); g.lineTo(6, 穂); g.lineTo(2.5, 穂 * 0.72); g.closePath(); g.fill(); g.fillStyle = "rgba(255,255,255,0.35)"; g.fillRect(6.5, 2, 1, 穂 - 3); })));
     作る("竿", 6, 64, (w, h) => { g.fillStyle = 色(指物の寸.竿色); g.fillRect(1, 0, 4, h); g.fillStyle = 色(指物の寸.竿色, 1.5); g.fillRect(2, 0, 1, h); });
     作る("矢", 8, 64, (w, h) => { g.fillStyle = "#3A3424"; g.fillRect(3, 0, 2, h); g.fillStyle = "#E9E3D2"; g.fillRect(1.5, h - 15, 5, 13); g.fillStyle = "#C8CCD0"; g.fillRect(2.5, 0, 3, 5); });
@@ -133,5 +135,5 @@ export function 兵の棚を作る(G, 設 = {}) {
       if (s.竿 && 印) { const a = 点(s.竿.a), b2 = 点(s.竿.b); 積む(...a, ...b2, 馬印の寸.竿 * M * 0.6, 0.6, 常.竿, 255, 255, 255, 255, 3); const 波 = 印 === 1 ? ((旗波 * 0.7 % 1 + 1) % 1 * 12) | 0 : 0; 旗札(((鍵 >>> 20) & 3) << 20 | 種番.馬印 << 16 | (鍵 & (15 << 8)) | (馬印の姿[印名[印]] + 波) | (1 << 22), b2); } }
     焼く眺めを戻す(); 送る(); 計.札 = n札; 計.影 = n影; 計.兵 = N; 計.棚の札 = 札ら.size + 影札ら.size; 計.組むms = performance.now() - t0; 計.焼いたms = 焼いた;
     gl.bindBuffer(gl.ARRAY_BUFFER, B札); gl.bufferData(gl.ARRAY_BUFFER, 札buf.byteLength, gl.DYNAMIC_DRAW); if (n札) gl.bufferSubData(gl.ARRAY_BUFFER, 0, 札b, 0, n札 * 48); gl.bindBuffer(gl.ARRAY_BUFFER, B影); gl.bufferData(gl.ARRAY_BUFFER, 影buf.byteLength, gl.DYNAMIC_DRAW); if (n影) gl.bufferSubData(gl.ARRAY_BUFFER, 0, 影b, 0, n影 * 44); };
-  return { tex, 組む, 計, get 札数() { return n札; }, get 影数() { return n影; }, B札, B影, 札ら, 日を替えた: () => { 影札ら.forEach((v, k) => 影札ら.delete(k)); } };
+  return { tex, 組む, 計, get 札数() { return n札; }, get 影数() { return n影; }, B札, B影, 札ら, 影札ら, 常, 日を替えた: () => { 影札ら.forEach((v, k) => 影札ら.delete(k)); } };
 }
