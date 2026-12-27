@@ -24,7 +24,7 @@ import { 里を並べる, 葦を描く, 村の道は横か, 家をよける, 家
 import { gateOpenU, 区の縁の度 } from "./castleMap.js";
 import { 城の物を並べる, 城壁をよける, 柵の物を並べる } from "./tachimono.js";
 import { 槍の寸, 指物の寸, 馬印の寸, 色組, GZ as 写しの奥, 影X as 日影の横, 影Z as 日影の奥 } from "./rittai.js";
-import { 立体の寄り, 一m, 種番, 側番, 鍵を組む, 動時, 動きの時を進める, 動き席, 席を移す, 足を進める, 徒の姿, 見回し, 騎の立ち, 倒れの姿, 旗のコマ, 馬印の姿,
+import { 立体の寄り, 一m, 種番, 側番, 鍵を組む, 動時, 動きの時を進める, 動き席, 席を移す, 足を進める, 徒の姿, 構えて歩む姿, 見回し, 騎の立ち, 倒れの姿, 旗のコマ, 馬印の姿,
   札を取る, 札を取り直す, 取った頭, 急ぎ焼く, 段を選ぶ, 線の下限, 段の焼き寄り, 枚の始め, 足りぬ札を焼く, 影の板を始める, 影の板を重ねる, 立体の計, 棚の具合 } from "./rittai_fuda.js";
 import { FIELD, HILLS, MOUNTAINS, FORESTS, WOODS, MARSH, VILLAGES, RIVERS, ROADS, ROAD,
   RIVER, hasRiver, riverShift, fieldScale, passable, terrainAt, 率いの刻比 } from "./field.js";
@@ -3072,6 +3072,56 @@ function 壁際か(x, y) {
   }
   return false;
 }
+/* 穂先を敵へ向ける槍の組か（絵だけの決まり。隊の足・衾・強さ――engine.js の 構えの間――には掛からない）。
+
+   遊ぶ人の申し出：「槍合わせの前に敵が近づいたら前列の槍隊が槍を敵に向けるような仕様にしてほしいです」。
+   もとは、敵の組が六十歩の内へ来て、しかも足を止めている兵だけが槍を下ろしていた。寄り合う隊の兵は歩いているので、
+   当たるまで槍を担いだままに見えた。
+     ・敵の組が 穂先の間 の内で、組の前（左右六十度の内）にいる
+     ・味方の組が、敵とのあいだに立っていない（いちばん前に出ている槍の組だけ。後ろの組は、前の味方の背へ槍を下ろさない）
+     ・城攻めでは、塀や閉じた門を隔てていない
+     ・崩れて逃げる隊・退く隊は下ろさない
+   様 … 組ごとの控え（近い組は 組態、遠い組は 遠態）。様.槍先 に答えを残し、境で上げ下げしないよう、下ろしたのちは少し広く取る。
+   揉み合いでは前に立つ味方の組が小刻みに入れ替わるので、下ろした槍は 一.五秒（動きの刻）のあいだ保つ。値は仮 */
+const 穂先の間 = () => Math.min(150, 110 + 10 * fieldScale());          // 盤の歩。五十人の組の芯どうしの隔たり。兵の寸で四十m ほど
+const 前に味方か = (隊, q, f, ux, uy, 幅) => {
+  for (const o of 隊.squads) {
+    if (o === q || !(o.men >= 8)) continue;
+    const rx = o.x - q.x, ry = o.y - q.y, 奥 = rx * ux + ry * uy;
+    if (奥 > 9 && 奥 < f.d - 6 && Math.abs(ry * ux - rx * uy) < 幅) return true;
+  }
+  return false;
+};
+/* 塀・閉じた門を隔てているか（城攻めだけ）。engine.js の wallBetween は二点しか見ないので、離れた敵では塀を見落とす。
+   ここでは八歩ごとに見て、〇.二五秒（盤の刻）に一度だけ調べ直す */
+const 塀を隔てるか = (b, q, f, 様) => {
+  if (!(b.t >= 様.塀刻 && b.t - 様.塀刻 < 0.25)) {
+    様.塀刻 = b.t; 様.塀 = false;
+    for (let k = 1, 段 = Math.ceil(f.d / 8); k < 段; k++) {
+      const 地 = terrainAt(q.x + (f.x - q.x) * k / 段, q.y + (f.y - q.y) * k / 段);
+      if (地 === "wall" || 地 === "gate" || 地 === "tower") { 様.塀 = true; break; }
+    }
+  }
+  return 様.塀;
+};
+export function 槍を向けるか(b, c, q, x, y, 向, 様) {
+  if (q.type !== "yari" || c.routed || c.withdraw) return (様.槍先 = false);
+  const 粘 = !!様.槍先, 今 = 動時.刻;
+  if (槍を向ける所か(b, c, q, x, y, 向, 様, 粘)) { 様.先刻 = 今; return (様.槍先 = true); }
+  return (様.槍先 = 粘 && 今 >= 様.先刻 && 今 - 様.先刻 < 1.5);
+}
+function 槍を向ける所か(b, c, q, x, y, 向, 様, 粘) {
+  const f = q.foe;
+  if (!f || f.d > 穂先の間() * (粘 ? 1.1 : 1)) return false;
+  const 角 = Math.atan2(f.y - y, f.x - x); let 差 = 角 - 向; 差 -= Math.round(差 / (Math.PI * 2)) * Math.PI * 2;
+  if (Math.abs(差) >= (粘 ? 1.25 : 1.05)) return false;
+  const ux = Math.cos(角), uy = Math.sin(角), 幅 = 粘 ? 11 : 14, 届 = f.d + 130;
+  for (const o of b.corps) {
+    if (o !== c && (o.dead || o.destroyed || o.side !== c.side || Math.abs(o.x - q.x) > 届 || Math.abs(o.y - q.y) > 届)) continue;
+    if (前に味方か(o, q, f, ux, uy, 幅)) return false;
+  }
+  return !(b.map && 塀を隔てるか(b, q, f, 様));
+}
 const 組態 = new WeakMap();
 const 盤態 = new WeakMap();
 const 組の態 = (q) => { let s = 組態.get(q);
@@ -3082,7 +3132,7 @@ const 組の態 = (q) => { let s = 組態.get(q);
     押x: new Float32Array(50), 押y: new Float32Array(50),
     刻初x: new Float32Array(50), 刻初y: new Float32Array(50),
     初: false, prevMen: q.men, prevCool: q.cool || 0, 撃刻: -99, 向: q.facing || 0, 伸: 8, 偏x: 0, 偏y: 0,
-    見t: -99, 噛: false, 構: false, 目: new Int8Array(50).fill(-1) };
+    見t: -99, 噛: false, 構: false, 槍先: false, 敵角: 0, 目: new Int8Array(50).fill(-1) };
     組態.set(q, s); }
   return s; };
 // 撮る道具・試しが覗く口：組の兵一人ずつの立ち所（絵の上の所）
@@ -3666,7 +3716,8 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
         限 = s.限 > 17.5 ? Infinity : s.限; }
       s.噛 = 噛み中;                                     // 描く側（突きの拍）も同じ印で見る
       /* 槍衾の構え。噛み合う前でも、敵の組が六十歩のうちに組の前（左右六十度の内）へ来れば、
-         前の二列は槍を水平に下ろして待つ（描く側も同じ印 s.構 で見る）。横や後ろの敵にまで
+         前の二列は槍を水平に下ろして待つ（いまは、もっと離れたところから歩きながら下ろす――下の 槍を向けるか。
+         s.構 は、体を敵へ向けて待つ近さの印として残す）。横や後ろの敵にまで
          構えていたころは、組が横へ動くと槍を横へ突き出して練り歩くように見えた。
          境の上で構えたり解いたりせぬよう、解くほうは少し遠く・広く取る */
       { const 前構 = s.構; s.構 = false;
@@ -3675,12 +3726,14 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
           差 -= Math.round(差 / (Math.PI * 2)) * Math.PI * 2;
           s.構 = Math.abs(差) < (前構 ? 1.25 : 1.05);
         } }
+      槍を向けるか(b, c, q, s.dx, s.dy, s.向, s);
+      s.敵角 = q.foe ? Math.atan2(q.foe.y - s.dy, q.foe.x - s.dx) : NaN;
       /* 向き合う的。噛み合っている組は相手の組を、射かけている組は狙った敵を、構えた槍組は
          前に来た敵の組を向く。足を細かく直すたびに体が足の向きへ回り、槍を横や後ろへ
          突いていた（遊ぶ側の申し出：「槍隊は敵が近くにきて攻撃するときはちゃんと槍を
          前に突き出すように」） */
       const 的 = c.routed ? null : 噛み中 && q.link ? q.link
-        : q.aim && b.t - q.aim.t < 3 ? q.aim : s.構 ? q.foe : null;
+        : q.aim && b.t - q.aim.t < 3 ? q.aim : s.構 || s.槍先 ? q.foe : null;
       const 押残 = Math.exp(-dt / 押しの戻り秒);
       let 壁際 = false, 芯の地 = null;
       if (b.map) {
@@ -4421,10 +4474,11 @@ function 立体の兵(s, n, q, 頭か, 側, 前列, 尺2, b, 目, h, 癖, 段, �
   let 構的 = false, 突 = -1, 過 = -1;
   if (!騎) {
     if (q.type === "yari") {
-      /* 構え：前の二列が、足を止めて敵と向き合うとき。噛み合えば突く――一人ずつ間合いを変えて繰り出す
-         （一.七〜二.八秒に一度。動きの刻で回す） */
-      構的 = 前列 && 止 && !!(s.噛 || s.構);
-      if (構的 && s.噛) { const 周期 = 1.7 + ((h >>> 5) % 97) / 97 * 1.1, u = (動時.刻 / 周期 + ((h >>> 12) % 89) / 89) % 1; 突 = u < 0.62 ? u / 0.62 : -1; }
+      /* 構え：いちばん前に出ている槍の組の前の二列は、敵が近づけば槍を敵へ下ろす（上の 槍を向けるか）。歩きながらでも、
+         体が敵のほう（左右六十度の内。下ろしたのちは七十五度の内）を向いていれば下ろしたまま寄る。横や後ろへ歩み直す兵は
+         立てる。噛み合えば突く――一人ずつ間合いを変えて繰り出す（一.七〜二.八秒に一度。動きの刻で回す） */
+      構的 = 前列 && !!(s.噛 || s.槍先) && (止 || Math.cos(s.描[n] - s.敵角) > (st.構[n] > 0.5 ? 0.26 : 0.5));
+      if (構的 && 止 && s.噛) { const 周期 = 1.7 + ((h >>> 5) % 97) / 97 * 1.1, u = (動時.刻 / 周期 + ((h >>> 12) % 89) / 89) % 1; 突 = u < 0.62 ? u / 0.62 : -1; }
     } else if (q.type === "yumi" || q.type === "teppo") {
       /* 放ち：組が放った刻（s.撃刻）から、一人ずつ半秒までずらして放つ。放ったあと八秒（盤の刻）は構えたまま次を待つ */
       const 経 = b.t - s.撃刻;
@@ -4436,7 +4490,7 @@ function 立体の兵(s, n, q, 頭か, 側, 前列, 尺2, b, 目, h, 癖, 段, �
       }
     }
   }
-  const 歩姿 = 足を進める(st, n, s.歩距[n], 歩速, 騎, 構的, ((h >>> 8) % 97) / 97, 駆);   // 駆 … 突撃している隊（駆ける姿）
+  const 歩姿 = 足を進める(st, n, s.歩距[n], 歩速, 騎, 構的, ((h >>> 8) % 97) / 97, 駆, 騎 || q.type !== "yari" ? 0 : 0.8);   // 駆 … 突撃している隊（駆ける姿）。〇.八秒 … 下ろした槍を上げるまでの間
   /* 陣笠は二つの癖（〇と一。つばの縁の色が違うだけ）を一つの絵にまとめる（絵の種類を減らす） */
   if (癖 === 1) 癖 = 0;
   const 側n = 側番[側];
@@ -4612,8 +4666,8 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
       const alive = Math.max(0, Math.min(50, Math.round(q.men)) - (s.借り || 0));
       const 撃 = (b.t - s.撃刻) / 1.5;
       const 場 = q.type === "kiba" ? 馬持場 : 持場;
-      /* 槍衾の構え（新絵状態を進める で決めた s.構）。噛み合えば突く。 */
-      const 構え = s.構, 頭 = 組頭の番(q, c, alive);
+      /* 槍衾の構え（新絵状態を進める で決めた s.槍先）。噛み合えば突く。 */
+      const 構え = s.槍先, 頭 = 組頭の番(q, c, alive);
       const 変わり = 変わり者(q, 頭);
       for (let n = 0; n < alive; n++) {
         if (!s.生[n]) continue;
@@ -4646,7 +4700,7 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
           /* 突き：合戦の刻で回す。盤を遅くすれば、槍もゆっくり繰り出される */
           const ph = (b.t * 0.55 + (q.seed || 0) + n * 0.17) % 1;
           fr = 骨度 > 0 ? 3 + ph * 3.999 : 3 + Math.min(3, (ph * 4) | 0);
-        } else if (構え && 場[n][2] < 2 && 歩速 < 14 * 尺2) {
+        } else if (構え && 場[n][2] < 2 && (歩速 < 14 * 尺2 || Math.cos(s.描[n] - s.敵角) > 0.5)) {
           fr = 3;                                    // 構え（突きの拍の頭。槍を水平に下ろして待つ）
         } else if (撃 >= 0 && 撃 < 1 && (q.type === "yumi" || q.type === "teppo")) {
           fr = 骨度 > 0 ? 3 + Math.min(3.999, 撃 * 4) : 3 + Math.min(3, (撃 * 4) | 0);
@@ -5044,10 +5098,10 @@ const 間引きの倍 = (飛) => (飛 <= 1 ? 1 : Math.pow(飛, 飛 > 4 ? 0.42 : 
 const 遠態 = new WeakMap();                       // 組 → 遠い組の歩み { x, y, t, 速, 距 }
 const 遠い歩み = (q, b) => { let e = 遠態.get(q); if (!e) 遠態.set(q, e = { x: q.x, y: q.y, t: b.t, 速: 0, 距: 0 });
   const dt = b.t - e.t; if (dt > 0.02 || dt < 0) { const d = Math.hypot(q.x - e.x, q.y - e.y); e.速 += ((dt > 0 ? d / dt : 0) - e.速) * Math.min(1, 0.2 + dt * 3); e.距 += Math.min(d, 60); e.x = q.x; e.y = q.y; e.t = b.t; } return e; };
-const 遠い姿 = (q, e, h, 騎, 尺2) => {
-  if (e.速 > 3 * 尺2) { const 走 = e.速 > 30 * 尺2 ? 1 : 0, 周 = (騎 ? [4, 9.6] : [3.7, 7.4])[走]; return 32 + 走 * 24 + ((((e.距 / 周 + (h % 97) / 97) % 1) * 24) | 0); }
+const 遠い姿 = (q, e, h, 騎, 尺2, 先) => {
+  if (e.速 > 3 * 尺2) { const 走 = e.速 > 30 * 尺2 ? 1 : 0, 周 = (騎 ? [4, 9.6] : [3.7, 7.4])[走], 歩姿 = 32 + 走 * 24 + ((((e.距 / 周 + (h % 97) / 97) % 1) * 24) | 0); return 先 && !騎 ? 構えて歩む姿(歩姿) : 歩姿; }
   if (騎) return (h >>> 4) & 3;
-  if (!q.engaged) return 0;
+  if (!q.engaged) return 先 ? 5 : 0;
   if (q.type !== "yari") return 5;
   const u = (動時.刻 / 2.2 + ((h >>> 12) % 89) / 89) % 1; return u < 0.62 ? 8 + Math.min(9, (u / 0.62 * 10) | 0) : 5; };
 const 名の鍵 = (c) => { let k = 7; for (const ch of String(c.name || "")) k = (Math.imul(k, 31) + ch.codePointAt(0)) | 0; return k >>> 0; };   // 立体の本陣 と同じ（馬の毛色が、近くと遠くで替わらないように）
@@ -5077,12 +5131,12 @@ export function 遠近の兵(b, nowSec, 目所, 範, 映る, 出) {
         /* 遠い組 */
         if (!映る(q.x, q.y, 60)) continue;
         const 飛 = 出.間引く ? 出.間引く(Math.hypot(q.x - 目所[0], q.y - 目所[1])) : 1, 倍 = 間引きの倍(飛), 騎隊 = q.type === "kiba", alive = Math.max(0, Math.min(50, Math.round(q.men))), 場 = 騎隊 ? 馬持場 : 持場;
-        const 頭 = 組頭の番(q, c, alive), 変わり = 変わり者(q, 頭), 歩 = 遠い歩み(q, b), th = q.facing || 0, fx = Math.cos(th), fy = Math.sin(th), 向 = th / 角 + 見向き(q.x, q.y), 種 = q.type === "yumi" ? 種番.yumi : q.type === "teppo" ? 種番.teppo : 騎隊 ? 種番.kiba : 種番.yari;
+        const 頭 = 組頭の番(q, c, alive), 変わり = 変わり者(q, 頭), 歩 = 遠い歩み(q, b), th = q.facing || 0, fx = Math.cos(th), fy = Math.sin(th), 向 = th / 角 + 見向き(q.x, q.y), 種 = q.type === "yumi" ? 種番.yumi : q.type === "teppo" ? 種番.teppo : 騎隊 ? 種番.kiba : 種番.yari, 先 = 種 === 種番.yari && 槍を向けるか(b, c, q, q.x, q.y, th, 歩);
         for (let n = 0; n < alive; n++) {
           if (飛 > 1 && n % 飛 && n !== 頭) continue;
           const 長 = n === 頭, h = 長 ? 組頭の種(q) : 兵の種(q, n), o = 場[n], 横 = 長 ? 0 : o[0], 深 = 長 ? o[1] + 組頭の奥 : o[1];
           const wx = q.x - fy * 横 - fx * 深 + (((h >>> 21) % 7) - 3) * 0.22, wy = q.y + fx * 横 - fy * 深 + (((h >>> 24) % 7) - 3) * 0.22, 騎 = 長 || 騎隊;
-          const 目 = ((Math.round(向 + (((h >>> 18) % 9) - 4) * 0.11) % 16) + 16) % 16, 癖0 = 長 ? 3 : 被り物の癖(h, n, 変わり), 姿 = 遠い姿(q, 歩, h, 騎, 尺2);
+          const 目 = ((Math.round(向 + (((h >>> 18) % 9) - 4) * 0.11) % 16) + 16) % 16, 癖0 = 長 ? 3 : 被り物の癖(h, n, 変わり), 姿 = 遠い姿(q, 歩, h, 騎, 尺2, 先 && 場[n][2] < 2);
           置く(wx, wy, 鍵を組む(側n, 長 ? 種番.頭 : 種, 癖0 === 1 ? 0 : 癖0, 騎 ? (h >>> 15) % 3 : (h >>> 15) & 1, 目, 姿, 段), (0.9 + ((h >>> 3) % 21) / 100) * 倍, (0.92 + ((h >>> 9) % 17) / 100) * 倍, !騎 && 指物を差すか(h) ? ((h >>> 13) % 64) / 64 : -1, 0, 0, 歩.速);
         }
         continue;

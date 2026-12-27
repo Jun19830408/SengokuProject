@@ -78,6 +78,10 @@ export { 新絵か, 姿の札, 姿八, 姿の骨, 新絵の野, 野を焼く, �
 /* 立体の兵（試し：tests/rittai.cjs） */
 export { 兵の種, 兵の見た目, 立体の兵の計 } from "../src/battle/shinga.js";
 export { 立体の寄り, 段の境, 段を選ぶ, 段の線, 線の下限, 一m as 立体の一m, 鍵を組む as 札の鍵を組む, 歩コマ, 動時, 動きの時を進める, 動き席, 足を進める, 枚の始め, 立体の計, 棚の具合, 立体の札を捨てる } from "../src/battle/rittai_fuda.js";
+/* 穂先を敵へ向ける（試し：tests/yarisaki.cjs）と、眺めの兵の絵の棚（試し：tests/hei_tana.cjs） */
+export { 槍を向けるか, 遠近の兵 } from "../src/battle/shinga.js";
+export { 徒の姿, 構えて歩む姿, 鍵の仕様, 席を移す } from "../src/battle/rittai_fuda.js";
+export { 兵の棚を作る } from "../src/battle/jitsu/hei.js";
 /* 野の道（試し：tests/kawa_watari.cjs） */
 export { 野の道 as 野を行く道, 道のり, 渡り場の輪 } from "../src/battle/route.js";
 /* 柵（試し：tests/saku.cjs） */
