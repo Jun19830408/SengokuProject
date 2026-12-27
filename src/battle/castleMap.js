@@ -498,6 +498,21 @@ function 広い盤に据える(m, ext, opt) {
   });
 }
 
+/* 盤を写す（ui/Shutsujin.jsx の見込み。写しの上で戦を走らせて数える）。実際の土地（map.実の地）は、席を選ぶ仕掛けや高さの図を
+   抱えていて structuredClone では写せない（写そうとすると誤りで止まる）。土地は戦のあいだ変わらないので、そこだけは写さず、同じものを指す */
+export function 盤を写す(b) {
+  const 縄 = b.map, 地 = 縄 && 縄.実の地;
+  if (!地) return structuredClone(b);
+  縄.実の地 = null;
+  try { const 写 = structuredClone(b); 写.map.実の地 = 地; return 写; } finally { 縄.実の地 = 地; }
+}
+/* 縄張り m を据えて f を走らせ、終われば元の縄張りへ戻す。盤の決まりは縄張りを一つだけ覚えていて（上の MAP）、門と矢倉の堅さもそこに付く。
+   写した盤を元の縄張りのまま進めると、ためしの戦が本番の城の門を破ってしまう（もとは、見込みを立てたあと門の破れた城で戦が始まっていた） */
+export function 縄張りを替えて(m, f) {
+  const 元 = MAP; MAP = m || null;
+  try { return f(); } finally { MAP = 元; }
+}
+
 /* ------------------------------------------------ 付城（GDD 9.3。core/tsukejiro.js）
 
    囲みのあいだに寄せ手が築いた砦。城山の南の縁の外、大手の麓の前に柵を回した陣を

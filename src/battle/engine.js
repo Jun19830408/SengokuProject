@@ -1082,6 +1082,7 @@ export function 夜を明かす(b) {
       c.facing = Math.atan2(外.y - p.y, 外.x - p.x); c.陣向き = c.facing;
     }
     c.tx = c.x; c.ty = c.y;
+    c.gx = null; c.gy = null;                  // 旗と名札の所は、戦の刻みで計り直す。残すと、朝の布陣で前の日の所に立ったままになる
     placeSquads(c, true);
   }
   for (const g of [...m.gates, ...(出 ? 出.gates : [])]) {

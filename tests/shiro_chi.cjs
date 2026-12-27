@@ -32,7 +32,7 @@ fs.writeFileSync(entry,
 + 'export { 背中を始める, 与平を進める, 背中を描く, 障りの内 } from "../src/hitori/senaka.js";\n'
 + 'export { 高さ図を据える, 高さ図を外す } from "../src/battle/naname.js";\n'
 + 'export { FIELD, fieldScale, terrainAt, passable, 坂の足, 実の場, setFieldKind, setFieldSeed, layoutField } from "../src/battle/field.js";\n'
-+ 'export { buildCastleMap, layoutCastleField, setBattleMap, 寄せ手の陣, 後詰の口, 前構えの所, 付城を据える, routeToCastleGate, 門の輪, gatePos, 寄せる道のり, 足で量る } from "../src/battle/castleMap.js";\n'
++ 'export { buildCastleMap, layoutCastleField, setBattleMap, 盤を写す, 縄張りを替えて, 寄せ手の陣, 後詰の口, 前構えの所, 付城を据える, routeToCastleGate, 門の輪, gatePos, 寄せる道のり, 足で量る } from "../src/battle/castleMap.js";\n'
 + 'export { makeCorps, placeSquads, corpsMen } from "../src/battle/corps.js";\n'
 + 'export { createBattle, stepBattle, 後詰の道の刻 } from "../src/battle/engine.js";\n'
 + 'export { 城方の隊を立てる } from "../src/battle/defense.js";\n'
@@ -154,12 +154,16 @@ for (const id of ['kiyosu', 'odani']) {
   const 縮 = 1500 / (castle.local + defGens.reduce((a, x) => a + (x.retinue || 0), 0)); castle.local = Math.round(castle.local * 縮); castle.rost = null; for (const g of defGens) { g.retinue = Math.round((g.retinue || 0) * 縮); g.rost = null; }
   A.setFieldKind('街道'); const m = A.layoutCastleField(A.buildCastleMap(castle), { 広く: true, 城id: id, 種: 7, 実: (m2, r, 開) => A.城の野を組む(m2, 元ら[id], r, 開) }); A.setBattleMap(m);
   const atk = Array.from({ length: 6 }, (_, i) => { const p = A.寄せ手の陣(m, i, 6), c = A.makeCorps('P', { id: `g${i}`, name: `将${i}`, lead: 64, valor: 62, wit: 58, gov: 55, retinue: 400, retTrain: 70, unity: 60 }, 400, 600, 72, 70, p.x, p.y, p.f, '#2F5D8C'); c.formation = '方陣'; A.placeSquads(c, true); c.auto = true; return c; });
-  const def = A.城方の隊を立てる(s, castle, m, { defGens, 割り付け: null, side: 'E', color: '#B0483C' }), b = A.createBattle(atk, def, 'P');
+  const def = A.城方の隊を立てる(s, castle, m, { defGens, 割り付け: null, side: 'E', color: '#B0483C' }), 元盤 = A.createBattle(atk, def, 'P'); let b = 元盤;
   b.mode = 'castle'; b.map = m; b.委ねた = true; b.phase = 'fight'; b.sortie = false; b.日の長さ = b.dusk = 99999; b.寄せの刻 = 0; b.日数 = 1; b.日 = 1; b.日の始め = 0;
-  let 見 = 0, 淵 = 0, 迷 = 0, 着 = null, 刻 = 0; const 外 = m.layers[0].gates;
-  while (b.phase === 'fight' && !b.result && b.t < 130) { A.stepBattle(b, 0.05); if (b.t - 刻 < 2) continue; 刻 = b.t; if (着 == null && 外.some((g) => g.hp < g.max * 0.98)) 着 = b.t; for (const c of b.corps) for (const q of c.squads) if (q.men > 0) { 見++; if (!Number.isFinite(q.x + q.y)) 迷++; else if (水か(A.terrainAt(q.x, q.y))) 淵++; } }
+  /* 清洲は、出陣前の見込み（ui/Shutsujin.jsx）と同じく、盤を写して、写しのほうで戦わせる。小谷は元の盤のまま */
+  const 盤の印 = () => JSON.stringify([元盤.t, 元盤.phase, 元盤.corps.map((c) => [c.x, c.y, c.morale, A.corpsMen(c)]), m.layers.map((l) => l.gates.map((g) => [g.hp, g.broken])), m.fac.map((f) => f.hp)]), 前の印 = 盤の印(), 写す = id === 'kiyosu'; if (写す) b = A.盤を写す(元盤);
+  let 見 = 0, 淵 = 0, 迷 = 0, 着 = null, 刻 = 0; const 外 = b.map.layers[0].gates;
+  A.縄張りを替えて(b.map, () => { while (b.phase === 'fight' && !b.result && b.t < 130) { A.stepBattle(b, 0.05); if (b.t - 刻 < 2) continue; 刻 = b.t; if (着 == null && 外.some((g) => g.hp < g.max * 0.98)) 着 = b.t; for (const c of b.corps) for (const q of c.squads) if (q.men > 0) { 見++; if (!Number.isFinite(q.x + q.y)) 迷++; else if (水か(A.terrainAt(q.x, q.y))) 淵++; } } });
   確(`${castle.name}：寄せ手は百三十秒のうちに外の門へ取り付き、兵は堀にも淵にも入らない`, 着 != null && 迷 === 0 && 淵 / 見 < 0.005, `取り付くまで ${着 == null ? '―' : Math.round(着)}秒・水の中 ${(淵 / 見 * 100).toFixed(2)}％`);
+  if (写す) 確(`${castle.name}：写した盤で戦わせても、元の盤の門・矢倉・隊は動かない（土地は同じものを指す）`, b !== 元盤 && b.map !== m && b.map.実の地 === m.実の地 && 盤の印() === 前の印);
 }
+{ const 文 = fs.readFileSync(path.join(ROOT, 'src/ui/Shutsujin.jsx'), 'utf8'); 確('出陣前の見込みは、盤を写し、写しの縄張りで進める', /const b2 = 盤を写す\(b\);/.test(文) && /縄張りを替えて\(b2\.map, /.test(文) && !/structuredClone\(/.test(文)); }
 A.setBattleMap(null); A.layoutField(3000, 3); 確('野戦に戻れば、城の土地は残らない', !A.実の場);
 
 console.log(`\nエラー: ${咎.length ? 咎.length + '件' : 'なし'}`);

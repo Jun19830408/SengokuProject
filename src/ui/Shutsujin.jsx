@@ -3,6 +3,7 @@ import { corpsMen } from "../battle/corps.js";
 import { stepBattle } from "../battle/engine.js";
 import { U } from "../core/util.js";
 import { inOwnZone } from "../battle/draw.js";
+import { 盤を写す, 縄張りを替えて } from "../battle/castleMap.js";
 import { 結えるか, 結える長さ, 結った長さ, 柵の費え, 一歩の費え, 隊の前に結う } from "../battle/saku.js";
 
 /* 持ち場を解く（GDD 12.6）。合戦画面のそれと同じ。
@@ -51,7 +52,7 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null }) {
 
   /* 委ねた形で走らせる盤を一つ拵える。写しなので、元の盤には触れない。 */
   const 写しを立てる = () => {
-    const b2 = structuredClone(b);
+    const b2 = 盤を写す(b);
     for (const c of b2.corps) if (c.side === "P") { c.auto = true; 持ち場を解く(c); }
     b2.委ねた = true;
     if (b2.phase === "deploy") b2.phase = "fight";
@@ -72,7 +73,7 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null }) {
     const 一区切り = () => {
       if (止めRef.current) return;
       const t0 = Date.now();
-      while (b2.phase === "fight" && 刻 < 限 && Date.now() - t0 < 24) { stepBattle(b2, 歩); 刻++; }
+      縄張りを替えて(b2.map, () => { while (b2.phase === "fight" && 刻 < 限 && Date.now() - t0 < 24) { stepBattle(b2, 歩); 刻++; } });
       if (b2.phase === "fight" && 刻 < 限) { setTimeout(一区切り, 0); return; }
       集.済++;
       if (b2.result === "E") 集.負++;

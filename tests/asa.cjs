@@ -156,7 +156,10 @@ console.log('■ 三、翌日の日暮れは、寄せる道のりのぶんだけ
   for (let k = 0; k < 40000 && b.phase === 'fight'; k++) { A.stepBattle(b, 0.05); if (k % 6 === 0) A.battleAI(b); }
   if (b.phase === 'night') {
     const t0 = b.t;
+    const 先 = atk[1]; 先.x += 600; 先.y -= 600; 先.gx = 先.x; 先.gy = 先.y;            // 日暮れまでに城へ寄せていた隊
     A.夜を明かす(b);
+    確('はじめの陣へ戻った隊の旗は、陣に立つ（前の日の所に残らない）',
+      b.corps.every((c) => Math.hypot((c.gx == null ? c.x : c.gx) - c.x, (c.gy == null ? c.y : c.gy) - c.y) < 60) && Math.hypot(先.x - 先.初陣.x, 先.y - 先.初陣.y) < 1);
     確('二日目の日暮れは、一日の長さに寄せる道のりの刻を足した先', Math.abs(b.dusk - (t0 + 100 + 40)) < 1e-6,
       `${Math.round(b.dusk - t0)}秒先（一日の長さ100・寄せの刻40）`);
   } else 確('一日目の日暮れに夜の段へ移る', false, `${b.phase}・${b.result || ''}`);
