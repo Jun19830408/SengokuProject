@@ -4,7 +4,7 @@ import { clamp, mix, sm, TAU, 画布 } from "./gl.js";
 import { 乱 } from "./sozai.js";
 import { 田を描く } from "./toji.js";
 import { 橋を拾う } from "./jitsu.js";
-import { 揺らぎ, 隔てを読む, 隔ての図, 面の向きを量る, 木を升に分ける, 水の帯, 家と橋を組む, 外の網 } from "./buhin.js";
+import { 揺らぎ, 隔てを読む, 隔てを書く, 隔ての図, 面の向きを量る, 木を升に分ける, 水の帯, 家と橋を組む, 外の網 } from "./buhin.js";
 
 const 屋根 = { 瓦: [0.16, 0.172, 0.188], 板: [0.27, 0.225, 0.175], 茅: (r) => [0.30 + r * 0.08, 0.245 + r * 0.065, 0.155 + r * 0.03] };
 
@@ -29,8 +29,9 @@ export function* 実の盤を量る段(実, 設 = {}) {
   隔ての図(ga, mk, 道ら, (v) => `rgb(${v},0,0)`); 隔ての図(gb, mk, 川ら, (v) => `rgb(${v},0,0)`);
   gb.globalCompositeOperation = "lighter"; for (const h of 実.家) { const x = h.x * mk, y = h.y * mk, R = 15 * mk, q = gb.createRadialGradient(x, y, R * 0.2, x, y, R); q.addColorStop(0, "rgba(0,0,255,0.55)"); q.addColorStop(1, "rgba(0,0,255,0)"); gb.fillStyle = q; gb.beginPath(); gb.arc(x, y, R, 0, TAU); gb.fill(); }
   gb.globalCompositeOperation = "lighten"; gb.lineCap = gb.lineJoin = "round"; for (const r of 川ら) if (r.河原) for (let s = 0; s < 12; s++) { gb.strokeStyle = `rgb(0,${Math.round((s + 1) / 12 * 255)},0)`; gb.lineWidth = (r.幅 + r.河原 - s * 5) * mk; gb.beginPath(); r.節.forEach(([x, y], i) => (i ? gb.lineTo(x * mk, y * mk) : gb.moveTo(x * mk, y * mk))); gb.stroke(); }
-  /* 海と湖（街道ごとの戦場にだけある）。岸の十歩ほどと水の底を、河原と同じ砂の地にする（乙の緑） */
-  if (実.水) { const { 水, s: ws, gw: ww, gh: wh } = 実, D = gb.getImageData(0, 0, mw, mh), a = D.data; for (let j = 0; j < mh; j++) { const y = clamp(j / mk / ws, 0, wh - 1.001), q = y | 0, v = y - q; for (let i = 0; i < mw; i++) { const x = clamp(i / mk / ws, 0, ww - 1.001), p = x | 0, o = q * ww + p; if (!(水[o] | 水[o + 1] | 水[o + ww] | 水[o + ww + 1])) continue; const u = x - p, f = ((水[o] * (1 - u) + 水[o + 1] * u) * (1 - v) + (水[o + ww] * (1 - u) + 水[o + ww + 1] * u) * v) / 255, m = (j * mw + i) * 4 + 1, k = 255 * sm(0.02, 0.5, f); if (k > a[m]) a[m] = k; } } gb.putImageData(D, 0, 0); }
+  /* 海と湖（街道ごとの戦場にだけある）。岸の十歩ほどを、河原と同じ砂の地にする（乙の緑）。水の内は、川と同じく岸からの隔たりを書く（乙の赤。
+     地の色と水面の縁・木の植え方が、これを読む。地の網は遠くで粗くなり、その形のまま縁を切ると、岸が角ばって見えるため） */
+  if (実.水) { const { 水, s: ws, gw: ww, gh: wh } = 実, D = gb.getImageData(0, 0, mw, mh), a = D.data; for (let j = 0; j < mh; j++) { const y = clamp(j / mk / ws, 0, wh - 1.001), q = y | 0, v = y - q; for (let i = 0; i < mw; i++) { const x = clamp(i / mk / ws, 0, ww - 1.001), p = x | 0, o = q * ww + p; if (!(水[o] | 水[o + 1] | 水[o + ww] | 水[o + ww + 1])) continue; const u = x - p, f = ((水[o] * (1 - u) + 水[o + 1] * u) * (1 - v) + (水[o + ww] * (1 - u) + 水[o + ww + 1] * u) * v) / 255, m = (j * mw + i) * 4 + 1, k = 255 * sm(0.02, 0.5, f), 岸か = 隔てを書く(-18 * Math.sin(Math.asin(clamp(2 * f - 1, -1, 1)) / 3)); if (k > a[m]) a[m] = k; if (岸か > a[m - 1]) a[m - 1] = 岸か; } } gb.putImageData(D, 0, 0); }
   const 甲絵 = ga.getImageData(0, 0, mw, mh), 甲素 = 甲絵.data, 乙素 = gb.getImageData(0, 0, mw, mh).data, 図番 = (x, y) => (clamp(Math.round(y * mk), 0, mh - 1) * mw + clamp(Math.round(x * mk), 0, mw - 1)) * 4;
   const 道隔 = (x, y) => 隔てを読む(甲素[図番(x, y)]), 水隔 = (x, y) => 隔てを読む(乙素[図番(x, y)]);
 
@@ -51,6 +52,8 @@ export function* 実の盤を量る段(実, 設 = {}) {
   const 外丈 = (x, y) => { const o = Math.hypot(Math.max(0, -x, x - FW), Math.max(0, -y, y - FH)); if (o <= 0) return 0; const k = sm(0, 160, o); return 実外(x, y) - 実外(clamp(x, 0, FW), clamp(y, 0, FH)) * (1 - k) - 内丈(x, y) * k; };
   const 丈 = (x, y) => 内丈(x, y) + 外丈(x, y);
   const 立丈 = (x, y) => { const h = 内丈(x, y); if (橋ら.length && 水隔(x, y) < 12) { const b = 橋の上(x, y); if (b) return Math.max(h, b.床 + 0.4); } return h; };   // 人の立つ高さ（橋の上は橋の床）
+  /* 描く網の高さ。海と湖の底だけ、深くする（遠くの粗い網が、水面の上へ角になって出ないように）。人や木の立つ高さ（丈）は、実の高さのまま */
+  const 網の高 = 実.水 ? Float32Array.from(高, (v, o) => (実.水[o] > 127 ? v - 7 * sm(0.5, 0.9, 実.水[o] / 255) : v)) : 高;
   let 低 = 1e9, 峯 = -1e9; for (const v of 高) { if (v < 低) 低 = v; if (v > 峯) 峯 = v; }
   const 法画 = 面の向きを量る(高, gw, gh, 刻み, [60, 260], 34, 実.野 ? 実.野.平 : null), 尾根か = (x, y) => 法画[(Math.min(gh - 1, Math.max(0, Math.round(y / 刻み))) * gw + Math.min(gw - 1, Math.max(0, Math.round(x / 刻み)))) * 4 + 3];
   刻む("面の向き"); yield "面の向き";
@@ -85,6 +88,7 @@ export function* 実の盤を量る段(実, 設 = {}) {
   /* 街道ごとの戦場では、盤の縁の細かい起伏と、粗い外の網とのあいだに隙間が出て、空の色が覗く。外の網の口を少し下げ、盤の下へ二十六歩もぐり込ませる */
   const 縁の丈 = 実.野 ? (x, y) => { const o = Math.max(-x, x - FW, -y, y - FH); return 丈(x, y) - (o < -1 ? 4.2 : o < 1 ? 0.9 : 0); } : 丈; if (実.野) 刻列.unshift(-26);
   const { 外v, 外i, 外区 } = 外の網(FW, FH, 縁の丈, 刻列, 設.外細 || 160, 8);
+  const 海 = !!(実.水外 && 実.田外); if (海) for (let o = 0; o < 実.水外.length; o++) 実.田外[o * 4 + 2] = 実.水外[o];      // 海と湖の印は、外の田の絵の青に載せる
   刻む("盤の外"); yield "盤の外";
-  return { FW, FH, 刻み, gw, gh, 高, 法画, 甲, 乙, mw, mh, 低, 峯, 丈, 内丈, 立丈, 外丈, 道隔, 水隔, 山森, 道ら, 川ら, 橋ら, 木v, 木升, 木数, 水v, 水i, 建v, 家数, 外v, 外i, 外区, 外画: { 画: 外画, 田: 実.田外 || null, ...(実.外線 ? { 線: 外線を描く(実.外線), 線角: 実.外線.角 } : {}), w: ow, h: oh, 四角: [-外余, -外余, (ow - 1) * og, (oh - 1) * og] }, 刻ら };
+  return { FW, FH, 刻み, gw, gh, 高: 網の高, 法画, 甲, 乙, mw, mh, 低, 峯, 丈, 内丈, 立丈, 外丈, 道隔, 水隔, 山森, 道ら, 川ら, 橋ら, 木v, 木升, 木数, 水v, 水i, 建v, 家数, 外v, 外i, 外区, 外画: { 画: 外画, 田: 実.田外 || null, 海, ...(実.外線 ? { 線: 外線を描く(実.外線), 線角: 実.外線.角 } : {}), w: ow, h: oh, 四角: [-外余, -外余, (ow - 1) * og, (oh - 1) * og] }, 刻ら };
 }

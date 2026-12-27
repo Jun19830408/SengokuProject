@@ -81,7 +81,7 @@ export function 実を起こす(元, 窓 = null) {
   const 森 = 森を(層.林, gw, gh, s, 0, 31), 森外 = 森を(層.林遠, ow, oh, g, 外余, 32); { const L = 層.林近, e = Math.floor(L.余 / g) * g, w = Math.floor((FW + 2 * e) / g) + 1, h = Math.floor((FH + 2 * e) / g) + 1, F = 森を(L, w, h, g, e, 33), 差 = (外余 - e) / g; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) 森外[(j + 差) * ow + i + 差] = F[j * w + i]; }
 
   /* ---- 海と湖。水面は、つながった水のかたまりごとに平ら。底は水面より下げ、岸の陸は水面より上げる ---- */
-  const 湖 = 水 ? 水を据える({ FW, FH, s, gw, gh, 内, g, ow, oh, 外余, 外, 森, 森外, 水 }, 層, 水を) : null;
+  const 湖 = 水 ? 水を据える({ FW, FH, s, gw, gh, 内, g, ow, oh, 外余, 外, 森, 森外, 水, 縁 }, 層, 水を) : null;
   const 盤内 = 均す(内, gw, gh, 1);
   const 実 = { 名: 元.名, FW, FH, s, gw, gh, 内: 盤内, g, ow, oh, 外余, 外, 森, 森外, 川, 道, 村: 水 ? 元.村.filter((v) => !水か(v.x, v.y)) : 元.村, 陣: 元.陣 || {}, ...(野 ? { 野道, 外線: { 角: [-窓.x0, -窓.y0, ...元広], 道: [...元.道, ...(元.野道 || [])].map((r) => ({ 幅: r.幅, 節: r.点 })), 川: 元.川.map((r) => ({ 幅: r.幅, 河原: r.河原 || 0, 節: r.点 })) }, 野: { ...野, 街道: 野.街道, x0: 窓.x0, y0: 窓.y0, ...野の印 } } : {}), ...(湖 || {}), ...(元.所 ? { 所: 元.所 } : {}), ...(元.始 ? { 始: 元.始, 終: 元.終 } : {}) };
   実.家 = 家を並べる(実); if (野) 外の村を置く(実, 元.外村); return 実;
@@ -91,7 +91,7 @@ export function 実を起こす(元, 窓 = null) {
    水面 … 水面の板 [x0, x1, y0, y1, 高さ] の並び（水の印を二升ふくらませた所を、行ごとの帯にまとめたもの。岸の下へもぐり込ませて、
    水際は地の高さで決める）。内・外・森・森外・水 は、ここで書き換える */
 function 水を据える(盤, 層, 水を) {
-  const { FW, FH, s, gw, gh, 内, g, ow, oh, 外余, 外, 森, 森外, 水 } = 盤, N = ow * oh;
+  const { FW, FH, s, gw, gh, 内, g, ow, oh, 外余, 外, 森, 森外, 水, 縁 } = 盤, N = ow * oh;
   const 水外 = 水を(層.水遠, ow, oh, g, 外余); { const L = 層.水近, e = Math.floor(L.余 / g) * g, w = Math.floor((FW + 2 * e) / g) + 1, h = Math.floor((FH + 2 * e) / g) + 1, F = 水を(L, w, h, g, e), 差 = (外余 - e) / g; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) 水外[(j + 差) * ow + i + 差] = F[j * w + i]; }
   /* 盤の内は、細かい印（水）に合わせる（外の升の芯が盤の内なら、そこの細かい印を写す） */
   const 内の升か = (o) => { const x = (o % ow) * g - 外余, y = ((o / ow) | 0) * g - 外余; return x >= 0 && y >= 0 && x <= FW && y <= FH ? Math.min(gh - 1, Math.round(y / s)) * gw + Math.min(gw - 1, Math.round(x / s)) : -1; };
@@ -108,9 +108,9 @@ function 水を据える(盤, 層, 水を) {
   const 水位外 = new Float32Array(N).fill(NaN); for (let o = 0; o < N; o++) if (広[o] >= 0) 水位外[o] = 高さ[広[o]];
   /* 外の底と岸 */
   for (let o = 0; o < N; o++) { if (広[o] < 0) continue; const w = 水位外[o]; if (水外[o] > 127) { 外[o] = w - 5; 森外[o] = 0; } else 外[o] = Math.max(外[o], w + 0.4); }
-  /* 内の底と岸。水面の高さの分からない水（外の印と食い違う細い入り江）は、陸に戻す */
+  /* 内の底と岸。水面の高さの分からない水（外の印と食い違う細い入り江）は、陸に戻す。川の溝は埋めない（海や湖へ注ぐ口で、流れが地に隠れるため） */
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const o = j * gw + i, q = clamp(Math.round((j * s + 外余) / g), 0, oh - 1) * ow + clamp(Math.round((i * s + 外余) / g), 0, ow - 1), w = 水位外[q];
-    if (w !== w) { 水[o] = Math.min(水[o], 100); continue; } const f = 水[o] / 255; if (f > 0.5) { 内[o] = w - 0.3 - 1.5 * sm(0.5, 0.95, f); 森[o] = 0; } else { 内[o] = Math.max(内[o], w + 0.3); if (f > 0.3) 森[o] = 0; } }
+    if (w !== w) { 水[o] = Math.min(水[o], 100); continue; } const f = 水[o] / 255; if (f > 0.5) { 内[o] = w - 0.3 - 1.5 * sm(0.5, 0.95, f); 森[o] = 0; } else { if (縁[o] > 3) 内[o] = Math.max(内[o], w + 0.3); if (f > 0.3) 森[o] = 0; } }
   /* 水面の板。行ごとに、つながった升を一枚にまとめる。盤の外の端に届く板は、霞に消える所まで延ばす */
   const 水面 = [], 遠 = 26000; for (let j = 0; j < oh; j++) for (let i = 0; i < ow; i++) { if (広[j * ow + i] < 0) continue; let e = i; const 番 = 広[j * ow + i]; while (e + 1 < ow && 広[j * ow + e + 1] === 番) e++;
     水面.push([i ? (i - 0.5) * g - 外余 : -遠, e < ow - 1 ? (e + 0.5) * g - 外余 : FW + 遠, j ? (j - 0.5) * g - 外余 : -遠, j < oh - 1 ? (j + 0.5) * g - 外余 : FH + 遠, 高さ[番]]); i = e; }

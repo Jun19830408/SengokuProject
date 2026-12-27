@@ -46,7 +46,8 @@ export function 平野を読む(元, 層) {
   const 済 = 控え.get(元); if (済) return 済; const 鍵 = 元;
   const { V: 板V, w, h, s, 刻 } = 層.板, N = w * h, { FW, FH } = 元, 種 = 種を(元.名), R = 乱(種 % 99991 + 7), 素 = Float32Array.from(板V, (v) => v * 刻), 均 = ならす(素, w, h, 1, 2), 傾 = new Float32Array(N), ox = 種 % 7919, oy = (種 >>> 9) % 6101;
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; 傾[o] = Math.hypot(均[i < w - 1 ? o + 1 : o] - 均[i ? o - 1 : o], 均[j < h - 1 ? o + w : o] - 均[j ? o - w : o]) / (2 * s); }
-  const 傾均 = ならす(傾, w, h, 2, 1), 平 = { V: Float32Array.from(傾均, (v) => 1 - sm(0.028, 0.075, v)), w, h, s }, 林を = (x, y) => 読む(層.林, x, y), 水を = (x, y) => (層.水 ? 読む(層.水, x, y) : 0);
+  /* 海と湖の上は、平らな所に数えない（起伏も草木も付けない）。岸から六十歩ほども、しだいに弱める */
+  const 林を = (x, y) => 読む(層.林, x, y), 水を = (x, y) => (層.水 ? 読む(層.水, x, y) : 0), 傾均 = ならす(傾, w, h, 2, 1), 水均 = 層.水 ? ならす(Float32Array.from({ length: N }, (_, o) => 水を((o % w) * s, ((o / w) | 0) * s)), w, h, 2, 1) : null, 平 = { V: Float32Array.from(傾均, (v, o) => (1 - sm(0.028, 0.075, v)) * (水均 ? 1 - sm(0.02, 0.45, 水均[o]) : 1)), w, h, s };
   /* まわりの平らな所の高さ（広く均したもの）。平らな所のわずかな高低を、これとの差で強める */
   const 広 = (() => { const a = ならす(平.V.map((p, o) => p * 均[o]), w, h, 16, 2), b = ならす(平.V, w, h, 16, 2); return { V: a.map((v, o) => (b[o] > 0.02 ? v / b[o] : 均[o])), w, h, s }; })();
 

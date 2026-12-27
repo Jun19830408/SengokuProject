@@ -6,7 +6,7 @@ import { 乱 } from "./sozai.js";
 export const 揺らぎ = (種, n = 64) => { const R = 乱(種), G = new Float32Array(n * n).map(() => R()), 輪 = (a) => (a % n + n) % n; return (x, y) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b), i0 = 輪(i), i1 = i0 + 1 === n ? 0 : i0 + 1, j0 = 輪(j), 上 = j0 * n, 下 = j0 + 1 === n ? 0 : 上 + n; return mix(mix(G[上 + i0], G[上 + i1], u), mix(G[下 + i0], G[下 + i1], u), v) - 0.5; }; };
 
 /* 線（道・川）の縁からの隔たりの図を引く。赤か緑の値 v から、隔たり ＝ 67 − v/255×96（歩。線の内は負） */
-export const 隔てを読む = (v) => 67 - v / 255 * 96;
+export const 隔てを読む = (v) => 67 - v / 255 * 96, 隔てを書く = (d) => Math.max(0, Math.min(255, (67 - d) / 96 * 255));
 export function 隔ての図(g, k, ら, 色) { g.globalCompositeOperation = "lighten"; g.lineCap = "round"; g.lineJoin = "round"; for (let s = 0; s < 32; s++) { const 余 = 64 - s * 3, v = Math.round((s + 1) / 32 * 255); g.strokeStyle = 色(v); for (const r of ら) { const w = r.幅 + 余 * 2; if (w <= 0) continue; g.lineWidth = Math.max(0.4, w * k); g.beginPath(); r.節.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k))); g.stroke(); } } }
 
 /* 面の向きと、周りより高いか低いか（谷は暗く、尾根は明るく）。幅 … 近い均しと遠い均しの半幅（歩）、割 … 近い均しとの差を割る数

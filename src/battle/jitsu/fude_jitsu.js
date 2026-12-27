@@ -82,6 +82,18 @@ v.y+=13.*smoothstep(.35,.85,textureLod(u_m1,p/u_f,0.).g)*smoothstep(.62*u_ki,1.3
 gl_Position=u_vp*vec4(v,1.);}`]],
   /* 近くを細かく焼いた一枚は、遠ざかるほど薄くする（遠くでは、梢の敷き詰めを焼き込んだ盤ぜんぶの一枚に替わる） */
   地面: [[`uniform sampler2D u_b0,`, `uniform float u_ki;uniform sampler2D u_b0,`], [`float k=smoothstep(0.,.05,min(e.x,e.y));`, `float k=smoothstep(0.,.05,min(e.x,e.y))*(1.-smoothstep(.75*u_ki,1.3*u_ki,distance(v,u_cam)));`]],
+  /* 海と湖の水面（幅の値が大きい板）。透かさずに塗り、縁を印で切る。盤の内は岸からの隔たり（乙の赤）、外は水の印（外の田の絵の青。chikei_jitsu.js） */
+  水面: [[`uniform sampler2D u_noise;uniform float u_t;void main(){`, `uniform sampler2D u_noise,u_m2;uniform float u_t;uniform vec2 u_f;
+#ifdef UMI
+uniform sampler2D u_wt;uniform vec4 u_wr;
+#endif
+void main(){`],
+    [`o=vec4(調(霞(c,v))*al,al);}`, `if(q.w>1e5){vec2 域=min(v.xz,u_f-v.xz);al=1.;if(min(域.x,域.y)>0.)al=1.-smoothstep(-.9,.9,67.-textureLod(u_m2,v.xz/u_f,0.).r*96.);
+#ifdef UMI
+else al=smoothstep(.46,.54,textureLod(u_wt,(v.xz-u_wr.xy)/u_wr.zw,0.).b);
+#endif
+}
+o=vec4(調(霞(c,v))*al,al);}`]],
   /* 盤の外。実際の標高から起こした面の向きと森の絵（外画）で塗る */
   外面: [[`uniform sampler2D u_h;`, `uniform sampler2D u_wo;uniform vec4 u_wr;
 uniform sampler2D u_h;`], [`m.gb=mix(m.gb,vec2(1.,0.),smoothstep(120.,900.,ol));`, `m.gb=mix(m.gb,vec2(texture(u_wo,(p-u_wr.xy)/u_wr.zw).b,0.),smoothstep(0.,60.,ol));`],

@@ -73,7 +73,7 @@ c=mix(c,vec3(.108,.128,.050),境);return mix(g,c,smoothstep(.34,.60,k)*.92);}
 `;
 export const 当時の筆を作る = (季, 里 = false) => { const 出 = { ...筆元.実の筆 }, 直す = (a, b) => { let n = 0; for (const k of Object.keys(出)) if (typeof 出[k] === "string" && 出[k].includes(a)) { 出[k] = 出[k].split(a).join(b); n++; } if (!n) throw new Error("筆の直す所が無い: " + a.slice(0, 60)); };
   直す(`0.,村`, 里 ? `clamp((1.-m.a)*2.,0.,1.),村` : `clamp((1.-m.a)*2.,0.,1.),村`);
-  /* 街道ごとの戦場（里）は、畑も塗り、盤の外の田と畑は、外の印（u_wt。hirano.js 盤の外の草木）から塗る */
+  /* 街道ごとの戦場（里）は、畑も塗り、盤の外の田と畑は、外の印（u_wt。赤と緑。hirano.js 盤の外の草木）から塗る。青は、海と湖の印（chikei_jitsu.js） */
   直す(`g=mix(g,g*vec3(.50,.62,.58)+vec3(.004,.010,.008),w.z);`, 里 ? `{vec2 of=max(vec2(0.),max(-p,p-u_f));float 内=1.-smoothstep(0.,30.,length(of)),田k=w.z,畑k=clamp((1.-textureLod(u_m1,p/u_f,0.).a)*2.,0.,1.);
 #ifdef SOTO
 vec4 外田=textureLod(u_wt,(p-u_wr.xy)/u_wr.zw,0.);田k=mix(外田.r,田k,内);畑k=mix(外田.g,畑k,内);
@@ -89,7 +89,8 @@ g=田の色(p,g,田k);g=畑の色(p,g,畑k);}` : `g=田の色(p,g,w.z);`);
     直す(`smoothstep(.25,.75,k.z));o=vec4(調(霞(g,v)),1.);`, `smoothstep(.25,.75,k.z)*smoothstep(500.,1500.,D));o=vec4(調(霞(g,v)),1.);`);
     直す(`vec4 k=度(p),w=岸(p);mat2 r1`, `vec4 k=度(p),w=岸(p);
 #ifdef SOTO
-{vec4 線=textureLod(u_wl,(p-u_wq.xy)/u_wq.zw,0.);線.rgb*=smoothstep(0.,14.,length(max(vec2(0.),max(-p,p-u_f))));k.x=max(k.x,smoothstep(.42,.96,線.r)*.68);w.y=max(w.y,smoothstep(.18,.62,線.g));w.x=max(w.x,smoothstep(.15,.7,線.b)*(1.-w.y)*.9);}
+{vec4 線=textureLod(u_wl,(p-u_wq.xy)/u_wq.zw,0.);線.rgb*=smoothstep(0.,14.,length(max(vec2(0.),max(-p,p-u_f))));k.x=max(k.x,smoothstep(.42,.96,線.r)*.68);w.y=max(w.y,smoothstep(.18,.62,線.g));w.x=max(w.x,smoothstep(.15,.7,線.b)*(1.-w.y)*.9);
+float 海=textureLod(u_wt,(p-u_wr.xy)/u_wr.zw,0.).b*smoothstep(0.,14.,length(max(vec2(0.),max(-p,p-u_f))));w.y=max(w.y,smoothstep(.46,.54,海));w.x=max(w.x,smoothstep(.16,.40,海)*(1.-w.y)*.9);}
 #endif
 mat2 r1`); }
   else 直す(`vec4 地の色(vec2 p,vec3 n,float 凹,`, `vec3 田の色(vec2 p,vec3 g,float k){if(k<.02)return g;vec2 z=textureLod(u_noise,p/2300.+.23,3.5).rg-.5,y=textureLod(u_noise,p/760.+.61,4.5).ba-.5;vec2 q=mat2(.978,.208,-.208,.978)*p+z*420.+y*70.;float 行=floor(q.y/15.),幅=24.+26.*fract(sin(行*311.7)*9631.3),x=q.x/幅+7.*fract(sin(行*127.1)*43758.5),列=floor(x);vec2 f=vec2(fract(x)*幅,fract(q.y/15.)*15.);float 縁=min(min(f.x,幅-f.x),min(f.y,15.-f.y)),r=fract(sin(dot(vec2(列,行),vec2(12.9898,78.233)))*43758.5453),r2=fract(r*17.31);
