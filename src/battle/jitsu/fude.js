@@ -149,14 +149,16 @@ float al=(1.-smoothstep(.93,1.03,abs(q.y)+(n1.g-.5)*.10))*mix(.93,.70,q.z);o=vec
 export const 空頂 = `layout(location=0) in vec2 a;out vec2 v;void main(){v=a;gl_Position=vec4(a,.99999,1.);}`;
 export const 空面 = 光 + `in vec2 v;out vec4 o;uniform vec3 u_F,u_R,u_U;uniform vec2 u_tn;uniform sampler2D u_noise;uniform float u_t;void main(){vec3 d=normalize(u_F+u_R*v.x*u_tn.x+u_U*v.y*u_tn.y);float h=max(d.y,0.);vec3 c=空色(d);vec2 q=d.xz/(max(d.y,0.)+.10)+vec2(u_t*.0009,u_t*.0004);float n=textureLod(u_noise,q*.055,0.).r*.6+textureLod(u_noise,q*.13+.3,0.).g*.4;c=mix(c,vec3(1.05),smoothstep(.50,.80,n)*.7*smoothstep(.0,.10,h));o=vec4(調(c*1.25),1.);}`;
 
-/* 兵・長柄・矢・煙。二点 A・B を結ぶ札（A 根、B 先） */
+/* 兵・長柄・矢・煙。二点 A・B を結ぶ札（A 根、B 先）。
+   細い札（種三。長柄・竿・矢）は、幅十四点の絵を画面の二、三画素へ縮めて貼るので、一点だけ読むと、画素ごとに柄の芯・縁・外のどれに当たるかが替わり、
+   斜めの長柄が点線のように途切れ、動くたびに切れ目が流れてちらついて見えた。画素の幅の中を、柄の幅の向きに三点読んで均す */
 export const 札頂 = 光 + `layout(location=0) in vec2 c;layout(location=1) in vec4 a;layout(location=2) in vec4 b;layout(location=3) in vec4 w;layout(location=4) in vec4 z;layout(location=5) in vec2 k;uniform mat4 u_vp;uniform float u_px;out vec3 t;out vec4 g;flat out vec4 h;flat out float 種;out float 日当;
 void main(){float y=c.y*.5+.5;vec3 P=mix(a.xyz,b.xyz,y),d=u_cam-P;float D=length(d);d/=max(D,.01);vec3 S=cross(normalize(b.xyz-a.xyz),d);S/=max(length(S),.05);float hw=a.w,m=b.w*D/u_px,al=1.;種=k.y;if(k.y>2.5&&hw<m){al=hw/m;hw=m;}P+=S*c.x*hw;t=vec3(mix(w.x,w.z,c.x*.5+.5),mix(w.w,w.y,y),k.x);g=vec4(z.rgb,z.a*al);h=霞の度(mix(a.xyz,b.xyz,.5));日当=k.y>.5&&k.y<2.5?1.:影(a.xyz+vec3(0.,3.2,0.),1.);
 vec4 e=u_vp*vec4(P,1.),f=u_vp*vec4(P+d*min(2.4,D*.05),1.);gl_Position=vec4(e.xy,f.z/f.w*e.w,e.w);}`;
-export const 札面 = 光 + `in vec3 t;in vec4 g;flat in vec4 h;flat in float 種;in float 日当;out vec4 o;uniform sampler2DArray u_t;void main(){vec4 a=texture(u_t,t);
+export const 札面 = 光 + `in vec3 t;in vec4 g;flat in vec4 h;flat in float 種;in float 日当;out vec4 o;uniform sampler2DArray u_t;void main(){vec4 a=texture(u_t,t);vec3 q=vec3(fwidth(t.x)/3.,0.,0.);if(種>2.5)a=(a+texture(u_t,t+q)+texture(u_t,t-q))/3.;
 if(種>.5&&種<1.5){float al=a.a*g.a;if(al<.004)discard;vec3 c=g.rgb*g.rgb*(SUNC*.17+SKYC*.55);o=vec4(調(mix(c*1.5,h.xyz,h.w))*al,al);return;}
 if(種>1.5&&種<2.5){float al=a.a*g.a;o=vec4(a.rgb*g.a*(1.-h.w*.7),al*.35);return;}
-a*=g.a;if(a.a<.02)discard;vec3 c=a.rgb/pow(a.a,1.7)*mix(vec3(.40,.50,.66),vec3(1.42,1.32,1.16),日当);c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,.74);/* 旗の側の色（g。白なら何もしない）へ寄せる */c=mix(c,dot(c,vec3(.3,.59,.11))*g.rgb*g.rgb*1.3,min(.85,(1.-min(g.r,min(g.g,g.b)))*1.6));o=vec4(調(mix(c,h.xyz,h.w))*a.a,a.a);}`;
+a*=g.a;if(a.a<.02)discard;vec3 c=a.rgb/pow(a.a,種>2.5?1.:1.7)*mix(vec3(.40,.50,.66),vec3(1.42,1.32,1.16),日当);c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,.74);/* 旗の側の色（g。白なら何もしない）へ寄せる */c=mix(c,dot(c,vec3(.3,.59,.11))*g.rgb*g.rgb*1.3,min(.85,(1.-min(g.r,min(g.g,g.b)))*1.6));o=vec4(調(mix(c,h.xyz,h.w))*a.a,a.a);}`;
 /* 兵の足もとの影 */
 export const 影札頂 = 光 + `layout(location=0) in vec2 c;layout(location=1) in vec4 a;layout(location=2) in vec4 b;layout(location=3) in vec4 w;layout(location=4) in vec2 k;uniform mat4 u_vp;out vec3 t;out float s;void main(){vec2 q=c*.5+.5;vec3 P=vec3(mix(a.x,a.z,q.x),mix(mix(b.x,b.y,q.x),mix(b.z,b.w,q.x),q.y)+.12,mix(a.y,a.w,q.y));t=vec3(mix(w.xy,w.zw,q),k.x);vec3 M=vec3((a.x+a.z)*.5,(b.x+b.w)*.5+.5,(a.y+a.w)*.5);s=k.y/255.*影(M,.8)*(1.-霞の度(M).w);vec3 d=normalize(u_cam-P);vec4 e=u_vp*vec4(P,1.),f=u_vp*vec4(P+d*1.2,1.);gl_Position=vec4(e.xy,f.z/f.w*e.w,e.w);}`;
 export const 影札面 = `in vec3 t;in float s;out vec4 o;uniform sampler2DArray u_t;void main(){float a=texture(u_t,t).a*.60*s;if(a<.01)discard;o=vec4(vec3(.02,.03,.035)*a,a);}`;

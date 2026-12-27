@@ -21,7 +21,10 @@
      八、出る     … 堀の向こうへの道は、見通せても堀を突っ切らず橋を渡る（旗印も堀に入らない）。
                     堀の中を押した下知は岸で止まる。堀の中に置かれた組は岸へ上がる。崩れた隊は
                     堀を越えて逃げられる（堀の内に取り残されない）
-     九、速さ     … 席の寄せ直しと回り道の判じは軽い */
+     九、速さ     … 席の寄せ直しと回り道の判じは軽い
+     十、兵の絵   … 組の芯は岸にいても、列の後ろや脇の兵が水の上に描かれていた（城攻めの眺めを作り替えて目に付いた）。
+                    一人ずつの立ち所も、岸か橋の上に収まる。一列には重ねない。崩れて堀を越える組は寄せない。
+                    四〜六の戦でも、描く兵が堀の中に立たない（battle/castleMap.js 堀と兵の絵・battle/shinga.js） */
 const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
@@ -30,12 +33,13 @@ const ROOT = path.join(__dirname, '..');
 const entry = path.join(ROOT, 'build', 'hori-entry.js');
 fs.mkdirSync(path.join(ROOT, 'build'), { recursive: true });
 fs.writeFileSync(entry,
-  'export { buildCastleMap, layoutCastleField, setBattleMap, 寄せ手の陣, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る, 堀を跨ぐか, 堀の岸へ, 城の中の道, 出城の内か } from "../src/battle/castleMap.js";\n'
+  'export { buildCastleMap, layoutCastleField, setBattleMap, 寄せ手の陣, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る, 堀を跨ぐか, 堀の岸へ, 城の中の道, 出城の内か, 堀のきわか, 堀の兵の所, 堀の兵の道, 堀から出す } from "../src/battle/castleMap.js";\n'
 + 'export { makeCorps, placeSquads, corpsMen, issueOrder, 門へ向かわせる, 城の中を動かす } from "../src/battle/corps.js";\n'
 + 'export { battleAI } from "../src/battle/ai.js";\n'
 + 'export { createBattle, stepBattle } from "../src/battle/engine.js";\n'
 + 'export { FIELD, terrainAt, passable, fieldScale, setFieldKind } from "../src/battle/field.js";\n'
 + 'export { 持ち場を並べる } from "../src/battle/defense.js";\n'
++ 'export { 新絵状態を進める, 組の見た目 } from "../src/battle/shinga.js";\n'
 + 'export { 守りの割り付け } from "../src/core/garrison.js";\n');
 const out = path.join(ROOT, 'build', 'hori.cjs');
 esbuild.buildSync({ entryPoints: [entry], bundle: true, format: 'cjs', outfile: out, loader: { '.jsx': 'jsx' }, logLevel: 'error' });
@@ -210,11 +214,28 @@ function 攻める(名, 出城あり, 賽, 秒) {
   const b = A.createBattle(atk, def2, 'P');
   b.mode = 'castle'; b.map = m; b.phase = 'fight'; b.dusk = 99999;
   const 輪 = A.堀の輪ら(m), 出門 = m.出城 ? m.出城.gates[0] : null;
-  let 見 = 0, 寄の堀 = 0, 城の堀 = 0, 出城の堀 = 0, 橋の上 = 0, 土橋の上 = 0, 峰 = 0, 底 = 0, 将の堀 = 0;
+  let 見 = 0, 寄の堀 = 0, 城の堀 = 0, 出城の堀 = 0, 橋の上 = 0, 土橋の上 = 0, 峰 = 0, 底 = 0, 将の堀 = 0, 兵見 = 0, 兵の堀 = 0, 兵の峰 = 0, 兵の近 = 0, 近の組 = 0;
   const 取付いた = new Set();
   for (let k = 0; b.t < 秒; k++) {
     A.stepBattle(b, 0.03);
     if (k % 8 === 0) A.battleAI(b);
+    /* 描く兵の立ち所（十）。門に取り付くころの七十秒を、一人ずつ見る */
+    if (b.t >= 60 && b.t < 130 && k % 2 === 0) {
+      A.新絵状態を進める(b, b.t / 0.6, null);
+      if (k % 34 === 0) {
+        let 今兵 = 0;
+        for (const c of b.corps) {
+          if (c.dead || c.destroyed || c.routed) continue;
+          for (const q of c.squads) {
+            if (!(q.men > 0) || 帯の水(輪[0], q.x, q.y) || (輪[1] && 帯の水(輪[1], q.x, q.y))) continue;
+            const s = A.組の見た目(q); if (!s || !s.初) continue;
+            const 立 = []; for (let n = 0; n < 50; n++) if (s.生[n]) { 兵見++; 立.push([s.sx[n], s.sy[n]]); if (帯の水(輪[0], s.sx[n], s.sy[n]) || (輪[1] && 帯の水(輪[1], s.sx[n], s.sy[n]))) 今兵++; }
+            if (立.length >= 20 && A.堀のきわか(m, q.x, q.y, 8)) { let 計 = 0; for (const p of 立) { let d = 1e9; for (const r of 立) if (r !== p) d = Math.min(d, Math.hypot(p[0] - r[0], p[1] - r[1])); 計 += d; } 兵の近 += 計 / 立.length; 近の組++; }
+          }
+        }
+        兵の堀 += 今兵; 兵の峰 = Math.max(兵の峰, 今兵);
+      }
+    }
     for (const g of m.gates) if (g.layer === 0 && g.slot) 取付いた.add(g.key);
     if (k % 33 === 0) {
       見++; let 今 = 0;
@@ -238,10 +259,15 @@ function 攻める(名, 出城あり, 賽, 秒) {
     }
     if (b.result) break;
   }
-  return { m, b, 見, 寄の堀, 城の堀, 出城の堀, 橋の上, 土橋の上, 峰, 底, 将の堀, 取付いた,
+  return { m, b, 兵見, 兵の堀, 兵の峰, 兵の近: 兵の近 / Math.max(1, 近の組), 近の組, 見, 寄の堀, 城の堀, 出城の堀, 橋の上, 土橋の上, 峰, 底, 将の堀, 取付いた,
     叩いた: m.gates.filter((g) => g.layer === 0 && (g.broken || g.hp < g.max * 0.98)).length,
     出門を叩いた: !!出門 && (出門.broken || 出門.hp < 出門.max * 0.98) };
 }
+/* 十の後ろ半分。描く兵のうち、堀の中に立つ者（押し合いで踏み出した刹那の数人は許す。もとは延べで兵の百人に一人、多い時で二百人を超えた） */
+const 兵の絵を確かめる = (r) => {
+  確('描く兵も堀の上に立たない', r.兵見 > 50000 && r.兵の堀 <= r.兵見 * 0.0002 && r.兵の峰 <= 6, `延べ ${r.兵の堀}人／${r.兵見}人（いちばん多い時 ${r.兵の峰}人）`);
+  確('堀のきわの組の兵は、一列に重ならずに立つ', r.近の組 > 20 && r.兵の近 > 1.2, `隣との間 平均 ${r.兵の近.toFixed(2)}歩（${r.近の組}組）`);
+};
 for (const [番, 名, 題] of [['四', '清洲', '水堀（清洲城）'], ['五', '郡山', '空堀（吉田郡山城）']]) {
   console.log(`■ ${番}、${題}`);
   const r = 攻める(名, false, 0x4321, 240);
@@ -250,6 +276,7 @@ for (const [番, 名, 題] of [['四', '清洲', '水堀（清洲城）'], ['五
   確('将と馬廻（絵に描く将の居所）も堀の上に立たない', r.将の堀 === 0, `延べ ${r.将の堀}度`);
   確('組は橋を渡る', r.橋の上 > 0, `橋の上に延べ ${r.橋の上}組`);
   確('外の門の二つ以上に取り付き、門を叩く', r.取付いた.size >= 2 && r.叩いた >= 2, `取り付いた門 ${r.取付いた.size}・叩いた門 ${r.叩いた}`);
+  兵の絵を確かめる(r);
 }
 console.log('■ 六、出城');
 {
@@ -259,6 +286,34 @@ console.log('■ 六、出城');
   確('土橋を渡って出城の門を叩く', r.土橋の上 > 0 && r.出門を叩いた, `土橋の上に延べ ${r.土橋の上}組`);
   /* 出城の射の規則（engine.js「空堀の底」）は変えていない。土橋の前に詰めた隊には今までどおり掛かる */
   確('出城の門に詰めた隊は、今までどおり出城の重い矢玉を受ける（規則は据え置き）', r.底 > 0, `掛かった延べ ${r.底}隊`);
+  兵の絵を確かめる(r);
+}
+
+console.log('■ 十、兵の絵');
+for (const [名, 出城, 題] of [['清洲', false, '水堀'], ['郡山', true, '空堀・出城']]) {
+  const m = 組む(名, 出城);
+  for (const [i, R] of A.堀の輪ら(m).entries()) {
+    const B = R.橋.find((b) => b.face === 'S'), 芯u = (B.u0 + B.u1) / 2, 幅 = (B.u1 - B.u0) / 2, 印 = `${題}${i ? '（出城の堀）' : ''}`;
+    /* 組の芯から二十歩の内の兵を、格子にして全部引く */
+    const 引く = (p) => { const 出 = []; for (let a = -18; a <= 18; a += 1.5) for (let c = -18; c <= 18; c += 1.5) { const x = p.x + a, y = p.y + c, r = A.堀の兵の所(m, p.x, p.y, x, y); 出.push([r ? r[0] : x, r ? r[1] : y, !!r, x, y]); } return 出; };
+    const 所 = { 内の岸: 面の点(R, 'S', 芯u + 幅 + 60, R.内h - 3), 外の岸: 面の点(R, 'S', 芯u + 幅 + 60, R.外h + 3), 橋の上: 面の点(R, 'S', 芯u + 幅 - 4, (R.内h + R.外h) / 2) };
+    for (const [名2, p] of Object.entries(所)) {
+      const L = 引く(p), 寄 = L.filter((v) => v[2]), 水 = L.filter((v) => 帯の水(R, v[0], v[1])).length, 元の水 = L.filter((v) => 帯の水(R, v[3], v[4])).length;
+      const 向こう = 名2 === '橋の上' ? 0 : L.filter((v) => 側(R, v[0], v[1]) === (名2 === '内の岸' ? 2 : 0)).length;
+      確(`${印}：${名2}の組の兵は、岸か橋の上に収まる`, 元の水 > 20 && 水 === 0 && 向こう === 0, `水に掛かる持ち場 ${元の水}か所 → ${水}か所`);
+      const 並 = 寄.map((v) => Math.round((名2 === '橋の上' ? v[0] : v[1]) * 2));
+      確(`${印}：${名2}へ寄せた兵は、一線に重ならない`, new Set(並).size >= 5, `際からの隔たり ${new Set(並).size}とおり`);
+    }
+    const 水の芯 = 面の点(R, 'S', 芯u + 幅 + 60, (R.内h + R.外h) / 2);
+    確(`${印}：堀の中を行く組（崩れて越える隊）の兵は寄せない`, 引く(水の芯).every((v) => !v[2]));
+    const 遠 = 面の点(R, i ? 'S' : 'N', 芯u + 幅 + 60, R.外h + 60);   // 城の堀は、出城の無い北で見る
+    確(`${印}：堀から離れた組は、早見で外れる`, !A.堀のきわか(m, 遠.x, 遠.y, 30) && A.堀のきわか(m, 所.外の岸.x, 所.外の岸.y, 30));
+    /* 遅れた兵：外の岸に残った兵は、内の組へ橋を回って追う。水へ踏み出した兵は際へ戻る */
+    const 残 = 面の点(R, 'S', 芯u + 幅 + 12, R.外h + 4), 先 = A.堀の兵の道(m, 残.x, 残.y, 所.内の岸.x, 所.内の岸.y);
+    確(`${印}：岸を隔てて遅れた兵は、橋の口へ向かう`, !!先 && 先.x - R.cx >= B.u0 && 先.x - R.cx <= B.u1, 先 ? `(${Math.round(先.x - R.cx - 芯u)}, ${Math.round(先.y - R.cy - R.外h)})` : 'まっすぐ');
+    const 踏 = 面の点(R, 'S', 芯u + 幅 + 60, R.内h + 2), 戻 = A.堀から出す(m, 踏.x, 踏.y), 深 = A.堀から出す(m, 水の芯.x, 水の芯.y);
+    確(`${印}：水へ二歩踏み出した兵は際へ戻し、深い所の兵は動かさない`, !!戻 && !帯の水(R, 戻[0], 戻[1]) && Math.hypot(戻[0] - 踏.x, 戻[1] - 踏.y) < 4 && 深 === null);
+  }
 }
 
 /* 一隊だけを動かす戦。矢倉は黙らせ、城方は本丸の芯に小さな隊を一つ置く（歩みだけを見る） */
