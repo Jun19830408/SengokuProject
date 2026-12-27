@@ -17,6 +17,7 @@ import { 実の地図を描く } from "../battle/jitsu/hira.js";
 import { 足もとを作る } from "../battle/jitsu/ashimoto.js";
 import { U, clamp, fmt } from "../core/util.js";
 import { FormationPicker } from "./panels.jsx";
+import { 二本の指, 捻り始め, 捻りを読む, 捻った向き, 地を指へ, 向きを正す, 次の四方, 手前の方角, 四方の捻り } from "./hineri.js";
 import { 伏せ場を探す, 伏兵に置ける, 伏兵の策士, 退かせる, 内応させる, 内応の門を開く } from "../battle/corps.js";
 import { 合戦の問いに答える, 指図の縛り, 筋書きの覚え } from "../battle/kassen.js";
 import { 朝の受け持ちを決める } from "../battle/defense.js";
@@ -53,7 +54,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
      上に重ねる。斜めに焼くときに切り立った面の肌を取り違えぬよう、野と区の面をそれぞれ控える */
   const 区Ref = useRef(null), 斜め区Ref = useRef(null), 野の面Ref = useRef(null), 区の面Ref = useRef(null);
   const [視点, set視点] = useState(() => 視点を読む());
-  /* 盤の向き（naname.js 向き）。九十度ずつ回して、山の向こう側も見えるようにする。
+  /* 盤の向き（naname.js 向き）。九十度ずつ回して、山の向こう側も見えるようにする。遠近のある眺めでは、
+     二本の指で捻ればどの角へも回る（ui/hineri.js）ので、向きRef は四方のあいだの値も取る。
      合戦ごとに南からの眺めで始める。
      useRef(向きを据える(0, …)) と書くと、据える方は描き直しのたびに呼ばれ、盤の向きが
      次のコマまで南へ戻っていた（その間に画面を触ると、回した眺めでは命じた先がずれる）。
@@ -606,10 +608,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
         if (跡Ref.current && !(遠 && 遠.段 === "済" && !身分)) 跡を焼き足す(跡Ref.current.getContext("2d"), b, Math.min(0.5, 画布の倍()));
         /* 斜めの地。高さの図がある野だけ焼き直す（溶暗の最中は待つ） */
         let 斜め地 = null;
-        向きを据える(向きRef.current, FIELD.w, FIELD.h);     // 野の寸法は戦ごとに違うので、毎コマ据え直す
+        const 四方 = 向きを据える(向きRef.current, FIELD.w, FIELD.h);     // 野の寸法は戦ごとに違うので、毎コマ据え直す
         if (縦の縮み() < 1 && 高さ図があるか()) {
           const 焼2 = 焼きRef.current;
-          const 版 = `${地版Ref.current}:${斜め.入 ? 1 : 0}:${向きRef.current}`;
+          const 版 = `${地版Ref.current}:${斜め.入 ? 1 : 0}:${四方}`;
           if ((!斜め地Ref.current || 斜め地Ref.current.版 !== 版) && !(焼2 && 焼2.済)) {
             const 焼t0 = performance.now();
             const 今 = 今の面();
@@ -784,7 +786,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
       return n >= 12 ? [r / n, g / n, bl / n] : null;
     } catch (e) { return null; }
   };
-  const 盤の写し = () => { const cam = camRef.current; return { x: cam.x, y: cam.y, s: cam.s, 向き: 向きRef.current, 傾き: 遠Ref.current && 遠Ref.current.段 === "済" && 遠Ref.current.目 ? Math.sin(遠Ref.current.目.形.俯 * Math.PI / 180) : 縦の縮み(), 地色: 盤の地色() }; };
+  const 盤の写し = () => { const cam = camRef.current; return { x: cam.x, y: cam.y, s: cam.s, 向き: 遠を使う() ? 向きRef.current : Math.round(向きRef.current) % 4, 傾き: 遠Ref.current && 遠Ref.current.段 === "済" && 遠Ref.current.目 ? Math.sin(遠Ref.current.目.形.俯 * Math.PI / 180) : 縦の縮み(), 地色: 盤の地色() }; };
   /* 地の眺めを据える。一人働きなら与平（物頭なら預かる隊の組）で、与平の態は合戦のあいだ一つを保つ
      （盤へ戻ってまた降りても、居所・体力・勲功はそのまま。盤のあいだ与平は止まっている）。
      ふだんの合戦なら、盤の真ん中にいちばん近い組を、そのつど選んで見物する */
@@ -865,16 +867,21 @@ export function BattleScreen({ ctx, land, onEnd }) {
     if (降りた && bRef.current.phase === "fight") { 開戦待ちRef.current = true; set開戦待ち(true); setSpeed(0); }
     else 効果を鳴らす("法螺貝");
   }, []); // eslint-disable-line
-  const zoomAt = (k, clientX, clientY) => {
+  /* 回 … 二本の指の捻りで眺めを回す角、元 … 動く前の指（ui/hineri.js）。捻っているあいだは、動く前の指の真ん中にあった地が、
+     いまの指の真ん中へ付いて来るように回す */
+  const zoomAt = (k, clientX, clientY, 回 = 0, 元 = null) => {
     const cam = camRef.current;
     /* 降りている途中と地にいるあいだは、寄せれば降り、引けば昇る */
     if (降りRef.current) { 降りを動かす(Math.log(k) / Math.log(降りの倍)); return; }
     const 限り = 寄りの限り();
     const 余り = k > 1 && cam.s * k > 限り && 降りられるか() ? Math.log((cam.s * k) / 限り) / Math.log(降りの倍) : 0;
-    const before = clientX == null ? null : toField(clientX, clientY);
+    const 回す = !!回 && !!遠を使う();
+    const before = clientX == null ? null : 回す ? toField(元.x, 元.y) : toField(clientX, clientY);
+    if (回す) 向きRef.current = 捻った向き(向きRef.current, 回);
     cam.s = clamp(cam.s * k, 縮みの限り(), 限り); 触ったRef.current = true;
     const 遠 = 遠を使う();
-    if (遠) { if (before && !before.空) 遠.合わせる(cam, before, ...画の点(clientX, clientY), 遠.目.D * 2); }      // 指の下の所を、指の下に保つ
+    if (遠 && 回す) 地を指へ(遠, cam, before, ...画の点(clientX, clientY), Math.hypot(clientX - 元.x, clientY - 元.y), 回, k);
+    else if (遠) { if (before && !before.空) 遠.合わせる(cam, before, ...画の点(clientX, clientY), 遠.目.D * 2); }      // 指の下の所を、指の下に保つ
     else if (before) {
       const after = toField(clientX, clientY);
       cam.x += before.x - after.x; cam.y += before.y - after.y;
@@ -949,7 +956,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     };
     /* 湿地の見本を撮るための取っ手。沼を一つ足して地を焼き直す（撮る道具だけが使う。足した沼は理の地形にも効きうる） */
     window.__沼を足す = (x, y, r) => { MARSH.push({ x, y, r, seed: 7 }); paintTerrain(); return MARSH.length; };
-    window.__向き = (r) => { 向きRef.current = 向きを据える(r, FIELD.w, FIELD.h); force((n) => (n + 1) % 1000); return 向きRef.current; };
+    window.__向き = (r) => { 向きRef.current = 向きを正す(r); 向きを据える(r, FIELD.w, FIELD.h); force((n) => (n + 1) % 1000); return 向きRef.current; };
     window.__カメラ = (x, y, 倍) => {
       const cam = camRef.current;
       ({ x: cam.x, y: cam.y } = 真ん中に据える(x, y)); cam.s = clamp(倍, 縮みの限り(), 寄りの限り());
@@ -1057,7 +1064,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const onDown = (e) => {
     if (e.touches && e.touches.length === 2) {
       const [a, c2] = [e.touches[0], e.touches[1]];
-      gesture.current = { mode: "pinch", d: Math.hypot(a.clientX - c2.clientX, a.clientY - c2.clientY) };
+      gesture.current = { mode: "pinch", ...捻り始め(二本の指(a, c2)) };
       return;
     }
     const p = pointerOf(e);
@@ -1080,10 +1087,12 @@ export function BattleScreen({ ctx, land, onEnd }) {
     if (!g) return;
     if (降りRef.current && g.mode !== "pinch") return;   // 降りているあいだは盤を動かさない
     if (g.mode === "pinch" && e.touches && e.touches.length === 2) {
-      const [a, c2] = [e.touches[0], e.touches[1]];
-      const d = Math.hypot(a.clientX - c2.clientX, a.clientY - c2.clientY);
-      if (g.d > 0) zoomAt(d / g.d, (a.clientX + c2.clientX) / 2, (a.clientY + c2.clientY) / 2);
-      g.d = d;
+      /* 隔たりで拡げ縮め、傾きで回す（ui/hineri.js） */
+      const { 倍, 回, 元 } = 捻りを読む(g, 二本の指(e.touches[0], e.touches[1]));
+      if (回 && !降りRef.current && !遠を使う()) {      // 平らな地図は四方からしか描けないので、六十度捻るごとに隣の向きへ
+        g.余 += 回; if (Math.abs(g.余) > 四方の捻り) { 向きRef.current = 向きを据える(Math.round(向きRef.current) + Math.sign(g.余), FIELD.w, FIELD.h); g.余 = 0; }
+      }
+      zoomAt(倍, g.指.x, g.指.y, 回, 元);
       return;
     }
     const p = pointerOf(e);
@@ -2624,12 +2633,12 @@ export function BattleScreen({ ctx, land, onEnd }) {
                 if (!paintCastle()) paintTerrain();
                 force((n) => (n + 1) % 1000);
               }}><b>{視点 ? "◇" : "□"}</b>{視点 ? "斜め" : "真上"}</div>
-              {/* 盤を九十度ずつ回す。真ん中に映る所はそのまま。名は手前（画面の下）に来る方角で、
+              {/* 盤を九十度ずつ回す（二本の指で捻って斜めに回してあれば、次の四方へ揃える）。真ん中に映る所はそのまま。名は手前（画面の下）に来る方角で、
                   向き一は東が手前（東から西を見る）、向き三は西が手前（battle/naname.js 視）。城攻めの盤は、下が南とは限らないので、実際の方角に直して言う */}
               <div className="mbtn" onClick={() => {
-                向きRef.current = 向きを据える(向きRef.current + 1, FIELD.w, FIELD.h);
+                向きRef.current = 向きを据える(次の四方(向きRef.current), FIELD.w, FIELD.h);
                 force((n) => (n + 1) % 1000);
-              }}><b>↻</b>{囲みの方の名(["南", "東", "北", "西"][向きRef.current], b.map || null)}から</div>
+              }}><b>↻</b>{手前の方角(向きRef.current, (b.map && b.map.回) || 0)}から</div>
             </div>
             {/* 背中越しの視点（一人働きの試し）。選んだ隊（無ければ敵にいちばん近い味方の隊）の組の後ろに与平を立て、
                 その背中越しに描く。もう一度押せば盤へ戻る。盤にしか効かない左の釦の列は、背中越しのあいだは隠す。

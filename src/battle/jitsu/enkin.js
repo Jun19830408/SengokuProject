@@ -47,7 +47,7 @@ export function 遠近を作る(場, 宿) {
   /* ---- カメラ ---- */
   /* 上下の画角。横長の画面は四十二度。縦長の画面では左右が狭くなりすぎないように広げる */
   const 画角を = (w, h) => clamp(2 * Math.atan(Math.tan(20 * rad) / (w / h)) / rad, 42, 62);
-  /* cam … { x, y, s }（盤の歩と、真ん中の一歩が何点か）、r … 盤の向き（〇 南から、一 東から、二 北から、三 西から）、上 … 真上から見るか */
+  /* cam … { x, y, s }（盤の歩と、真ん中の一歩が何点か）、r … 盤の向き（〇 南から、一 東から、二 北から、三 西から。あいだの値も取る。ui/hineri.js）、上 … 真上から見るか */
   const 据える = (cam, W, H, r, 上) => {
     cam.x = clamp(cam.x, 0, FW); cam.y = clamp(cam.y, 0, FH);
     const 画角 = 画角を(W, H), 焦 = H / 2 / Math.tan(画角 * rad / 2), D = 焦 / cam.s, 向 = -90 - 90 * r, ca = Math.cos(向 * rad), sa = Math.sin(向 * rad), 半 = clamp(D * 0.12, 10, 400);
@@ -75,7 +75,9 @@ export function 遠近を作る(場, 宿) {
   const 収める = (x0, y0, x1, y1, W, H, r, 上, 余 = 0.96, 隠 = 0, 頂 = 0) => { const 見H = Math.max(H * 0.35, H - 隠 - 頂); const 前 = 目, 点 = []; for (const x of [x0, (x0 + x1) / 2, x1]) for (const y of [y0, (y0 + y1) / 2, y1]) 点.push([x, y]); const 仮 = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: 1 };
     const 測る = (s) => { 仮.s = s; let 割 = 9; for (let k = 0; k < 4; k++) { 据える(仮, W, H, r, 上); let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const [x, y] of 点) { const p = 写す(x, y); if (!p) return 9; if (p[0] < a0) a0 = p[0]; if (p[0] > a1) a1 = p[0]; if (p[1] < b0) b0 = p[1]; if (p[1] > b1) b1 = p[1]; } 割 = Math.max((a1 - a0) / W, (b1 - b0) / 見H); const mx = (a0 + a1) / 2, my = (b0 + b1 + H - 見H) / 2 - 頂, d = 線の向き(mx, my), e = 目.線.目; if (d[1] > -0.02 || 割 > 6) break; const t = (目.z - e[1]) / d[1]; 仮.x = clamp(e[0] + d[0] * t, 0, FW); 仮.y = clamp(e[2] + d[2] * t, 0, FH); } return 割; };
     let lo = Math.log(0.008), hi = Math.log(8), 良 = { x: 仮.x, y: 仮.y, s: 0.008 }; for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2; if (測る(Math.exp(m)) > 余) hi = m; else { lo = m; 良 = { x: 仮.x, y: 仮.y, s: Math.exp(m) }; } } 目 = 前; return 良; };
-  const 縮み控え = new Map(); const 縮みの限り = (W, H, r, 上) => { const k = `${W}:${H}:${r}:${上 ? 1 : 0}`; if (!縮み控え.has(k)) 縮み控え.set(k, 収める(0, 0, FW, FH, W, H, r, 上, 0.98).s * 0.9); return 縮み控え.get(k); };
+  const 縮み控え = new Map(), 四方の限り = (W, H, r, 上) => { const k = `${W}:${H}:${r}:${上 ? 1 : 0}`; if (!縮み控え.has(k)) 縮み控え.set(k, 収める(0, 0, FW, FH, W, H, r, 上, 0.98).s * 0.9); return 縮み控え.get(k); };
+  /* 四方のあいだの向きでは、両隣の限りをなだらかに繋ぐ（回しながら量り直さない） */
+  const 縮みの限り = (W, H, r, 上) => { const a = Math.floor(r + 1e-6), f = Math.max(0, r - a), s = 四方の限り(W, H, a % 4, 上); return f < 1e-4 ? s : s * Math.pow(四方の限り(W, H, (a + 1) % 4, 上) / s, f); };
   /* その所（地から四歩の高さ）が、山や丘の陰になっていないか */
   const 見えるか = (x, y) => { const e = 目.線.目, z = 立(x, y) + 4; for (let k = 1; k < 30; k++) { const t = Math.pow(k / 30, 1.7), h = z + (e[1] - z) * t; if (盤 && h > 盤.峯 + 4) return true; if (丈(x + (e[0] - x) * t, y + (e[2] - y) * t) > h + 2) return false; } return true; };
 

@@ -169,7 +169,8 @@ export const 画の浮き = (x, y) => (傾けるか() ? 地の丈(x, y, true) * 
    視の所は、回した盤を真上から見たときの所（横 vx・縦 vy）である。 */
 let 向き = 0;
 let 野 = { w: 1, h: 1 };
-export function 向きを据える(r, w, h) { 向き = ((r % 4) + 4) % 4; 野 = { w, h }; return 向き; }
+/* 遠近のある眺めは、二本の指で捻ってどの角へも回せる（ui/hineri.js）。平らな地図は四方からしか描けないので、いちばん近い四方に据える */
+export function 向きを据える(r, w, h) { 向き = ((Math.round(r) % 4) + 4) % 4; 野 = { w, h }; return 向き; }
 export const 今の向き = () => 向き;
 export const 向きの角 = () => 向き * Math.PI / 2;
 // 回した盤の寸法
