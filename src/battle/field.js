@@ -851,6 +851,8 @@ export const hasRiver = () => RIVER.bot > RIVER.top + 4;
    代で網を張り直すので、橋が無くなれば自ずと浅瀬を選ぶ。
    寄せ手は夜のうちに仮橋を架け直す（engine.js 夜を明かす）。仮橋は元の橋の八割の幅 */
 export function 橋を落とす() {
+  /* 実際の土地の城攻めの盤では、寄せ手の道が越える川の橋（battle/jitsu/ba.js）。落ちれば、そこも歩いて渡る */
+  if (実の場) { const 落 = 実の場.橋を落とす ? 実の場.橋を落とす() : null; if (!落) return false; RIVER.落ちた橋 = 落; RIVER.仮橋 = false; 代++; return true; }
   if (!hasRiver() || RIVER.落ちた橋 || !(RIVER.bridge[1] > RIVER.bridge[0])) return false;
   RIVER.落ちた橋 = RIVER.bridge.slice();
   RIVER.bridge = [0, 0]; RIVER.仮橋 = false;
@@ -859,6 +861,7 @@ export function 橋を落とす() {
 }
 export function 仮橋を架ける() {
   if (!RIVER.落ちた橋) return false;
+  if (実の場) { 実の場.仮橋を架ける(); RIVER.落ちた橋 = null; RIVER.仮橋 = true; 代++; return true; }
   const [a, z] = RIVER.落ちた橋, c = (a + z) / 2, w = (z - a) * 0.8;
   RIVER.bridge = [Math.round(c - w / 2), Math.round(c + w / 2)];
   RIVER.落ちた橋 = null; RIVER.仮橋 = true;

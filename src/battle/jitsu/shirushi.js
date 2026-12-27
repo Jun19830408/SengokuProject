@@ -67,6 +67,13 @@ export function 印の筆を作る(G, 盤, 日) {
     const 内 = s.内 || [0, 0]; for (let i = 0; i < n; i++) { const [x, y] = 芯((i + 0.5) / n), z = 丈(x, y); if (寄 > 0.4 && i % 2 === 0 && (内[0] || 内[1])) { const cx = x + 内[0] * 5, cy = y + 内[1] * 5; 棒([cx, 丈(cx, cy), cy], [x, z + H * 0.72, y], 杭の幅 * 0.7, 1.2, 丸太の陰); }
       棒([x, z, y], [x, z + H, y], 杭の幅, 2.2, 丸太); const 頭 = mix(0.66, 0.84, 寄); 線(木線, [x, z + H * 頭, y], [x, z + H, y], 杭の幅, 2.2, 柵の頭[側], 1, 1, 0.26, 0); if (寄 > 0.05) 影を(x, y, H, 0.30, 1.1); } };
 
+  /* 布陣の帯。隊を置ける四角 z（盤の歩）の地を薄い青で覆い、野の側の境に破線を引く（battle/draw.js 自陣の帯を描く と同じ色）。面を組むのは、四角が変わったときだけ */
+  const 帯面 = 束を作る(gl, 20, 6144); let 帯鍵 = "", 帯出 = false;
+  const 布陣の帯 = (z, 尺) => { const 鍵 = [z.x, z.y, z.w, z.h].map(Math.round).join(); 帯出 = true;
+    if (鍵 !== 帯鍵) { 帯鍵 = 鍵; 帯面.数 = 0; const n = Math.max(1, Math.ceil(z.w / 75)), m = Math.max(1, Math.ceil(z.h / 75)); let 前 = null; for (let j = 0; j <= m; j++) { const 列 = []; for (let i = 0; i <= n; i++) { const x = z.x + z.w * i / n, y = z.y + z.h * j / m; 列.push([x, 丈(x, y) + 0.6, y]); } if (前) for (let i = 0; i < n; i++) for (const p of [前[i], 前[i + 1], 列[i + 1], 前[i], 列[i + 1], 列[i]]) 点を(帯面, p[0], p[1], p[2], [47, 93, 140], 0.16); 前 = 列; } 帯面.送る(gl.STATIC_DRAW); }
+    const [x0, y0, x1, y1] = z.vertical ? [z.x, z.bottom ? z.y : z.y + z.h, z.x + z.w, z.bottom ? z.y : z.y + z.h] : [z.bottom ? z.x : z.x + z.w, z.y, z.bottom ? z.x : z.x + z.w, z.y + z.h];
+    地に引く(x0, y0, x1, y1, 0, 4, [246, 249, 255], 0.5, 40); 地に引く(x0, y0, x1, y1, 0, 2, [34, 72, 122], 0.95, 40, [Math.max(12, 9 / 尺), Math.max(8, 6 / 尺)]); };
+
   let 痕済 = 0, 痕元 = null;
   const 痕を足す = (b) => { const L = b.跡; if (!L) return; if (痕元 !== b) { 痕元 = b; 痕済 = 0; 痕.数 = 0; } const 前 = 痕.数; if (痕済 > L.length) { 痕済 = 0; 痕.数 = 0; }
     const 丸を = (x, y, r, 色, 濃) => { const p = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c]) => [x + a * r, 丈(x + a * r, y + c * r) + 0.1, y + c * r, a, c]); for (const i of [0, 1, 2, 0, 2, 3]) 点を(痕, p[i][0], p[i][1], p[i][2], 色, 濃, p[i][3], p[i][4]); };
@@ -74,7 +81,7 @@ export function 印の筆を作る(G, 盤, 日) {
     if (痕.数 !== 前 || !痕送) { 痕.送る(); 痕送 = true; } }; let 痕送 = false;
 
   return {
-    始める() { 地線.数 = 縁線.数 = 木線.数 = 地面.数 = 0; }, 枠, 輪, 地に引く,
+    始める() { 地線.数 = 縁線.数 = 木線.数 = 地面.数 = 0; 帯出 = false; }, 枠, 輪, 地に引く, 布陣の帯,
     柵を立てる(b, 目線, 焦) { const L = 柵の一覧(); if (!L.length) return; 柵の内を決める(b); const 余弦 = Math.cos(目線.俯 * Math.PI / 180); for (const s of L) 柵の一枚(s, 目線.目, 焦, 余弦); },
     杭を立てる(x, y, 側, 尺, 余弦) { const z = 丈(x, y), H = Math.max(8, 18 / (尺 * Math.max(0.42, 余弦))); 線(縁線, [x, z, y], [x, z + H, y], 1.8, 5, 柵の縁[側], 1, 0, 0.15, 1); 線(木線, [x, z, y], [x, z + H * 0.8, y], 1.5, 3.4, 丸太, 1, 1, 0.22, 0); 線(木線, [x, z + H * 0.8, y], [x, z + H, y], 1.5, 3.4, 柵の頭[側], 1, 1, 0.24, 0); },
     木屑(x, y, 高, 長, 角, 濃) { const z = 丈(x, y) + Math.max(0.2, 高), c = Math.cos(角) * 長, s = Math.sin(角) * 長; 線(木線, [x - c, z - s * 0.5, y - s], [x + c, z + s * 0.5, y + s], 0.7, 1.2, [150, 116, 74], 濃, 0, 0.2, 0); },
@@ -83,7 +90,7 @@ export function 印の筆を作る(G, 盤, 日) {
       const 面を = (S, 寄, 濃) => { if (!S.数) return; G.使う(P面, { ...共, u_b: 寄, u_a: 濃 }); gl.bindBuffer(gl.ARRAY_BUFFER, S.B); G.頂([[0, 3, gl.FLOAT, false, 0, 20], [1, 4, gl.UNSIGNED_BYTE, true, 12, 20], [2, 2, gl.BYTE, true, 16, 20]]); gl.drawArrays(gl.TRIANGLES, 0, S.数); };
       const 線を = (S, 濃) => { if (!S.数) return; G.使う(P線, { ...共, u_s: [目線.W / 2, 目線.H / 2], u_ls: [L[0] / l, L[1] / l], u_px: 目線.焦, u_dpr: dpr, u_a: 濃 }); gl.bindBuffer(gl.ARRAY_BUFFER, B角); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0); gl.vertexAttribDivisor(0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, S.B); [[1, 3, gl.FLOAT, false, 0], [2, 3, gl.FLOAT, false, 12], [3, 2, gl.FLOAT, false, 24], [4, 4, gl.UNSIGNED_BYTE, true, 32], [5, 4, gl.UNSIGNED_BYTE, true, 36]].forEach(([i, n, 型, 正, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, 型, 正, 40, o); gl.vertexAttribDivisor(i, 1); }); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, S.数); };
       G.頂([]); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-      面を(痕, 0.004, 1); 面を(地面, 0.012, 1); 線を(地線, 1); gl.depthMask(true); 線を(縁線, 1); 線を(木線, 1); gl.depthMask(false);
+      if (帯出) 面を(帯面, 0.012, 1); 面を(痕, 0.004, 1); 面を(地面, 0.012, 1); 線を(地線, 1); gl.depthMask(true); 線を(縁線, 1); 線を(木線, 1); gl.depthMask(false);
       if (透かす > 0.02) { gl.depthFunc(gl.GREATER); 面を(地面, 0.012, 0.6 * 透かす); 線を(地線, 0.55 * 透かす); 線を(縁線, 0.35 * 透かす); 線を(木線, 0.35 * 透かす); gl.depthFunc(gl.LEQUAL); }
       for (let i = 0; i < 6; i++) { gl.disableVertexAttribArray(i); gl.vertexAttribDivisor(i, 0); } G.頂([]); },
     計: () => ({ 地線: 地線.数, 縁線: 縁線.数, 木線: 木線.数, 地面: 地面.数, 痕: 痕.数 }),

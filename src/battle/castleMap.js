@@ -1,7 +1,8 @@
 import { ROW, SP } from "./corps.js";
-import { BLOCKED, FIELD, FIELD_SEED, ROAD, TERRAIN, fieldScale, genTerrain, passable, terrainAt, 尺を据える } from "./field.js";
+import { BLOCKED, FIELD, FIELD_SEED, ROAD, TERRAIN, fieldScale, genTerrain, passable, terrainAt, 坂の足, 尺を据える } from "./field.js";
 import { 野の道 } from "./route.js";
 import { U, clamp } from "../core/util.js";
+import { 城の回, 盤の方, 盤の隅 } from "../data/shiro_muki.js";
 
 /* ==========================================================================
    城郭図（GDD 9.3）。惣構・二の丸・本丸の三層と、門・櫓・堀・狭い曲輪で構成する。
@@ -152,8 +153,10 @@ export function buildCastleMap(castle) {
   const base = (110 + castle.def * 16) * 2;
   const gn0 = clamp((castle.def >= 64 ? 4 : castle.def >= 40 ? 3 : 2) + 癖.門, 1, 4);
   const FACE = ["S", "N", "E", "W"];
-  const GNAME = { S: "大手門", N: "搦手門", E: "東脇門", W: "西脇門" };
-  const INAME = { S: "表門", N: "裏門", E: "東門", W: "西門" };
+  /* 回 … 盤の下が、実際のどの方角か（data/shiro_muki.js）。脇門と矢倉は、実際の方角で呼ぶ */
+  const 回 = 城の回(castle.id);
+  const GNAME = { S: "大手門", N: "搦手門", E: `${盤の方(回, "E")}脇門`, W: `${盤の方(回, "W")}脇門` };
+  const INAME = { S: "表門", N: "裏門", E: `${盤の方(回, "E")}門`, W: `${盤の方(回, "W")}門` };
   // 本丸は一隊が数隊入れる広さ。曲輪の帯幅は一隊の奥行きより広く取る。
   /* 本丸の広さと曲輪の帯。構えによって細長さが変わる。
      山城は尾根に沿って細く長く、平城は広く四角い。 */
@@ -239,7 +242,7 @@ export function buildCastleMap(castle) {
        曲輪の隅に立ち、寄せ手を射るという役目はそのままである。 */
     const 引 = 24;
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      fac.push({ kind: "矢倉", name: `${l.name}矢倉${sy > 0 ? "南" : "北"}${sx > 0 ? "東" : "西"}`,
+      fac.push({ kind: "矢倉", name: `${l.name}矢倉${盤の隅(回, sy > 0 ? "S" : "N", sx > 0 ? "E" : "W")}`,
         x: l.ox + sx * Math.max(8, l.hw - 引), y: l.oy + sy * Math.max(8, l.hh - 引),
         r: 15, hp: 260 + castle.def * 3, max: 260 + castle.def * 3, layer: i, cool: 0 });
     }
@@ -291,13 +294,13 @@ export function buildCastleMap(castle) {
   const 出城 = castle.出城 ? 出城を組む(castle, layers, moat, t, U, k) : null;
   if (出城) {
     for (const sx of [-1, 1]) {
-      fac.push({ kind: "矢倉", name: `${出城.name}矢倉${sx > 0 ? "東" : "西"}`, 出城: true,
+      fac.push({ kind: "矢倉", name: `${出城.name}矢倉${盤の方(回, sx > 0 ? "E" : "W")}`, 出城: true,
         x: 出城.ox + sx * (出城.hw - 22), y: 出城.oy + 出城.hh - 22,
         r: 13, hp: 260 + castle.def * 3, max: 260 + castle.def * 3, layer: 0, cool: 0 });
     }
   }
   // 中心は戦場を決めたあとに据える（施設は相対座標で持っておく）
-  return { cx: 0, cy: 0, t, layers, moat, n, 普請, 出城,
+  return { cx: 0, cy: 0, t, layers, moat, n, 普請, 出城, 回,
     構: 構, 縄張, 横長, 坂: 構 === "山城" ? 1 : 構 === "平山城" ? 0.55 : 0,
     gates: layers.flatMap((l) => l.gates), fac, unit: U };
 }
@@ -431,6 +434,7 @@ export function layoutCastleField(m, opt = {}) {
   }
   for (const f of m.fac) { f.x += m.cx; f.y += m.cy; }   // 相対から絶対へ
   for (const f of m.普請 || []) { f.x += m.cx; f.y += m.cy; }
+  if (m.実の地) m.実の地.場.実.城.形.m = m;               // 絵の側（jitsu/shiroe.js）が、門・矢倉・付城・天守のいまの有り様を、この縄張りから読む
   return m;
 }
 
@@ -460,6 +464,21 @@ function 広い盤に据える(m, ext, opt) {
     const 遠 = Math.hypot(Math.abs(出.ox) + 出.hw + m.t + 出.堀, Math.abs(出.oy) + 出.hh + m.t + 出.堀);
     域r = Math.max(域r, Math.round((遠 + 70) / 0.88));
   }
+  const o = m.layers[0];
+  const 大手 = o.gates.find((g) => g.face === "S") || o.gates[0] || null, 出 = m.出城;
+  /* 堀の外の際。外の輪の門の土橋は、ここから城の側へ堀の幅だけ伸びる */
+  m.堀外 = { hw: ext.w, hh: ext.h };
+  const 芯を据える = (cx, cy) => {
+    m.cx = cx; m.cy = cy; m.域 = { x: cx, y: cy, r: 域r }; m.広い = true;
+    /* 城の区。城山の円を囲む矩形（盤の内に収める）。城の地と石垣は、この区だけを細かく焼く */
+    const x0 = Math.max(0, Math.floor(cx - 域r - 8)), y0 = Math.max(0, Math.floor(cy - 域r - 8));
+    const x1 = Math.min(FIELD.w, Math.ceil(cx + 域r + 8)), y1 = Math.min(FIELD.h, Math.ceil(cy + 域r + 8));
+    m.区 = { x0, y0, w: x1 - x0, h: y1 - y0 };
+  };
+  /* 城ごとの実際の土地に据える（battle/jitsu/shiroba.js 城の野を組む。画面が、取り寄せた元とともに opt.実 に渡す）。
+     盤の広さと、城の据え所は、土地の側が決める。m.実の地 … { 場, 芯, 口（寄せ手の街道が盤の下の縁を横切る x）, 置ける所 } */
+  m.実の地 = null;
+  if (opt.実) { m.実の地 = opt.実(m, 域r, gateOpenU); 芯を据える(...m.実の地.芯); return; }
   const W = Math.round(Math.max(9000, Math.min(広い盤の頭, 域r * 5.6)));
   const H = Math.round(W * 0.75);
   FIELD.w = W; FIELD.h = H;
@@ -468,18 +487,7 @@ function 広い盤に据える(m, ext, opt) {
      城の後ろ（北）にも、搦手へ回り込むだけの野を残す */
   const 種 = Math.abs(String(opt.城id || "x").split("").reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 17));
   const 振 = (種 % 1000) / 1000;
-  m.cx = Math.round(W * (0.3 + 振 * 0.4));
-  m.cy = Math.round(域r + Math.max(600, H * 0.08));
-  m.域 = { x: m.cx, y: m.cy, r: 域r };
-  m.広い = true;
-  /* 城の区。城山の円を囲む矩形（盤の内に収める）。城の地と石垣は、この区だけを細かく焼く */
-  { const x0 = Math.max(0, Math.floor(m.cx - 域r - 8)), y0 = Math.max(0, Math.floor(m.cy - 域r - 8));
-    const x1 = Math.min(W, Math.ceil(m.cx + 域r + 8)), y1 = Math.min(H, Math.ceil(m.cy + 域r + 8));
-    m.区 = { x0, y0, w: x1 - x0, h: y1 - y0 }; }
-  const o = m.layers[0];
-  const 大手 = o.gates.find((g) => g.face === "S") || o.gates[0] || null, 出 = m.出城;
-  /* 堀の外の際。外の輪の門の土橋は、ここから城の側へ堀の幅だけ伸びる */
-  m.堀外 = { hw: ext.w, hh: ext.h };
+  芯を据える(Math.round(W * (0.3 + 振 * 0.4)), Math.round(域r + Math.max(600, H * 0.08)));
   genTerrain(opt.種 != null ? opt.種 : FIELD_SEED, {
     城: { x: m.cx, y: m.cy, r: 域r, 堀: m.堀外,
       出城: 出 ? { x: m.cx + 出.ox, y: m.cy + 出.oy, hw: 出.hw + m.t + 出.堀, hh: 出.hh + m.t + 出.堀 } : null,
@@ -530,7 +538,9 @@ export function 付城を据える(m, n) {
         if (空き(cx, cy)) { 置 = { x: cx, y: cy }; break; }
       }
     }
-    if (置) 列.push({ ...置, hw, hh, t, 口: 120, name: 数 > 1 ? `付城（${k === 0 ? "西" : "東"}）` : "付城" });
+    /* 実際の土地では、寄せ手の陣と陸続きの、いちばん平らで近い所を選ぶ */
+    if (m.実の地) 置 = m.実の地.付城の所(x0 + 振, y0, hw + t, hh + t, 列.map((f) => [f.x, f.y]), (x, y) => !城の域か(x, y, m)) || 置;
+    if (置) 列.push({ ...置, hw, hh, t, 口: 120, name: 数 > 1 ? `付城（${盤の方(m.回, k === 0 ? "W" : "E")}）` : "付城" });
   }
   m.付城 = 列.length ? 列 : null;
   return m.付城;
@@ -585,6 +595,7 @@ export function 寄せ手の陣(m, i, n) {
     }
     return 置く(x, y);
   }
+  if (m.実の地) return m.実の地.寄せ手の席(m, i, n);
   const 入 = ROAD.節 && ROAD.節.length ? ROAD.節[0].x : W / 2;   // 街道の南の端
   const 間 = 290, 段間 = 220;
   const 列 = Math.max(1, Math.min(6, n - 1));
@@ -649,6 +660,7 @@ export function 盤の端まで(m, 角, 際 = 150) {
 }
 
 export function 後詰の口(m, 角, i, n, 敵ら = []) {
+  if (m.実の地) return m.実の地.後詰の席(m, 角, i, n, 敵ら, 盤の端まで(m, 角), (x, y) => !城の域か(x, y, m));
   const W = FIELD.w, H = FIELD.h;
   const ux = Math.cos(角), uy = Math.sin(角), vx = -uy, vy = ux;
   const 長 = 盤の端まで(m, 角);
@@ -695,6 +707,8 @@ export function 前構えの所(m, i, n) {
   const 良 = (x, y) => x > 60 && y > 60 && x < FIELD.w - 60 && y < FIELD.h - 60 && passable(x, y) && !避.has(terrainAt(x, y));
   const 置く = (x, y) => ({ x, y, f: Math.atan2(y - m.cy, x - m.cx) });
   const 前 = a.half + m.t + (g.masu || 0) + m.t + 150 * 尺;
+  /* 実際の土地では、同じ割り付けの所から、水・森・村と、ほかの隊を避けて、いちばん近い所へ */
+  if (m.実の地) return m.実の地.前構えの席(m, i, n, (j) => { const h = 門ら[j % k].g, q = Math.floor(j / k) - (列数 - 1) / 2, b = axisOf(外, h); return fromUV(m, b, gateOpenU(h) + q * 170 * 尺, b.half + m.t + (h.masu || 0) + m.t + 150 * 尺); });
   for (let 出 = 0; 出 <= 8; 出++) {
     for (const 寄 of [0, 1, -1, 2, -2]) {
       const p = fromUV(m, a, gateOpenU(g) + (席 * 170 + 寄 * 90) * 尺, 前 + 出 * 60 * 尺);
@@ -1124,7 +1138,10 @@ export function castleTerrainAt(x, y) {
      平城には坂がない。城下がそのまま城門の前まで続く。 */
   if (m.坂 > 0) {
     const b2 = o.hw + t + out + band;
-    if (!inRect(dx, dy, b2, o.hh + t + out + band)) return m.坂 >= 1 ? "sakamichi" : "surface";
+    if (!inRect(dx, dy, b2, o.hh + t + out + band)) {
+      if (m.実の地 && m.実の地.場.流れか(x, y)) return null;      // 城山の円の内を流れる川は、川のまま（野の地）
+      return m.坂 >= 1 ? "sakamichi" : "surface";
+    }
   }
   const inner = m.layers[m.layers.length - 1];
   if (inRect(dx - inner.ox, dy - inner.oy, inner.hw, inner.hh)) return "honmaru";
@@ -1187,7 +1204,7 @@ export function buildNav(m) {
       const t = terrainAt(X0 + i * CS + CS / 2, Y0 + j * CS + CS / 2);
       if (BLOCKED[t]) continue;
       ok[j * w + i] = 1;
-      if (t === "moat" || t === "karabori") 堀升[j * w + i] = 1;
+      if (t === "moat" || t === "karabori" || (m.実の地 && t === "deep")) 堀升[j * w + i] = 1;   // 実際の土地の盤の淵は、海と湖と大河。渡らない
       const 足 = (TERRAIN[t] || {}).speed;
       重[j * w + i] = 1 / clamp(足 == null ? 1 : 足, 0.25, 1);
     }
@@ -1664,6 +1681,31 @@ export function routeToCastleGate(m, g, cx, cy) {
   return [...道の頭を詰める(path, cx, cy), ...tail];
 }
 
+/* 道を歩く刻の重み。土地ごとの足と坂の足で割った長さ（平らな野なら、ほぼ歩数）。円があれば、その円に入る所まで */
+export function 足で量る(x, y, 道, 円 = null) {
+  let 重 = 0;
+  for (const q of 道) {
+    const dx = q.x - x, dy = q.y - y, L = Math.hypot(dx, dy), n = Math.max(1, Math.ceil(L / 24));
+    for (let k = 0; k < n; k++) {
+      const a = x + dx * (k + 0.5) / n, b = y + dy * (k + 0.5) / n;
+      if (円 && Math.hypot(a - 円.x, b - 円.y) < 円.r) return 重;
+      重 += L / n / Math.max(0.1, ((TERRAIN[terrainAt(a, b)] || {}).speed || 1) * (L > 1 ? 坂の足(a, b, dx / L, dy / L, 40) : 1));
+    }
+    x = q.x; y = q.y;
+  }
+  return 重;
+}
+
+/* 寄せ手が大手へ寄せる道のり（日没の刻を決めるため。ui/MapScreen.jsx・engine.js 後詰の道の刻）。
+   これまでの野では、南の端から城の芯までの真っすぐの長さで足りた。実際の土地の野では、山や川を回るので、
+   いちばん遠くから寄せる三隊の、足で量った道のりも見て、長いほうを取る */
+export function 寄せる道のり(m, 隊ら, 真っすぐ) {
+  const g = m.実の地 && m.layers[0].gates[0];
+  if (!g) return 真っすぐ;
+  const gp = gatePos(m, 門の輪(m, g), g), 遠 = [...隊ら].sort((a, b) => Math.hypot(b.x - gp.x, b.y - gp.y) - Math.hypot(a.x - gp.x, a.y - gp.y)).slice(0, 3);
+  return Math.max(真っすぐ, ...遠.map((c) => 足で量る(c.x, c.y, routeToCastleGate(m, g, c.x, c.y))));
+}
+
 /* 門をくぐる列の道（GDD 9.4。engine.js 門の列を見る）。
 
    城方が「門を開いて討って出る」とき、もとは門を開けていなかった。討って出た隊は門の脇の
@@ -1749,10 +1791,11 @@ export function 城の中の道(m, x0, y0, x1, y1) {
 /* 地図で押した所の門（寄せ手が手ずから「門を破る」を命じる的）。いま攻められる門（破れていない、
    外の門か外側の輪が破れた門。保っている出城の門も）のうち、押した所から 幅 の内でいちばん近いもの。
    門そのもの（塀の線）か、枡形の外の開き口の近くを押せば当たる */
+export const 押せる門 = (m) => (m ? [...(出城が保つ(m) ? m.出城.gates : []), ...m.gates]
+  .filter((g) => !g.broken && (g.出城 || gateReachable(m, g))) : []);
 export function 押した門(m, x, y, 幅) {
   if (!m) return null;
-  const 候 = [...(出城が保つ(m) ? m.出城.gates : []), ...m.gates]
-    .filter((g) => !g.broken && (g.出城 || gateReachable(m, g)));
+  const 候 = 押せる門(m);
   let 選 = null, 値 = 幅;
   for (const g of 候) {
     const l = 門の輪(m, g), a = axisOf(l, g);

@@ -56,6 +56,7 @@ import { 地のGLで描く, 地のGLが使えるか, 地の色, 地のGLの様�
 /* 城攻め・籠城（遊ぶ人の申し出の C）。城の造作を背中越しに立てる（hitori/shiro_senaka.js）。
    壁ぎわの兵は、盤の斜めの眺めと同じく自分の組の側にとどめる（battle/tachimono.js 城壁をよける） */
 import { 城の箱を集める, 堀の帯 } from "./shiro_senaka.js";
+import { 城の手, 壁を量る, 壁の仰, 腕の割, 腕の限り, 天井, 覆いを量る, 覆いの内か } from "./chi_shiro.js";
 import { 城壁をよける, 柵の内を決める } from "../battle/tachimono.js";
 import { 柵の一覧, 柵を挟む, 柵を踏めるか } from "../battle/saku.js";
 import { 兵を討つ, 将を討つ, 総大将か, 組の隊 } from "./tsunagi.js";
@@ -81,6 +82,8 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, u) => a + 
      障り … 家（盤の家々。壁の矩形）と木の幹（盤の木立。半径〇.二五m）。与平は通り抜けず、背中越しに描く兵も中へは
             入れない（いちばん近い外へ出す。絵だけで、盤の組は動かさない）。城の造作は これまでどおり 城で通れるか */
 let 起伏 = false;
+/* 城の門の梁と柱など、下をくぐれるもの（hitori/chi_shiro.js 覆いを量る）と、このコマの地の絵。覆いの無い盤では null */
+let 覆い = null, 地の画面 = null;
 const 地が重い = { 均: null, 数: 0, 断: false };
 /* 撮る道具・試しの覗き口：いま地を起伏つきで描いているか */
 const 描いた数 = { 木: 0, 家: 0, 葦: 0, 陰: 0, 地ms: 0, 全ms: 0 };
@@ -119,12 +122,14 @@ const 野が同じ = (印) => { const n = 野の印(); return !!印 && n.every((
 /* 実際の土地の盤の障り。木は二十万本を超えるので、写しのまわり 障りの広さ m の内だけを控え、芯が 障りの張り直し m 動いたら作り直す。
    家は実際の向きに建つので、角と向きを持たせる（回 … 盤の向きの余弦と正弦） */
 const 障りの広さ = 190, 障りの張り直し = 60, 障りの芯 = { x: 0, z: 0 };
-const 家の内か = (o, x, z, 余) => { const dx = x - o.cx, dz = z - o.cz, [c, s] = o.回, u = dx * c - dz * s, v = dx * s + dz * c; return Math.abs(u) < o.半x + 余 && Math.abs(v) < o.半z + 余 ? [u, v] : null; };
+const 家の内か = (o, x, z, 余) => { if (o.元 && !(o.元.hp > 0)) return null; const dx = x - o.cx, dz = z - o.cz, [c, s] = o.回, u = dx * c - dz * s, v = dx * s + dz * c; return Math.abs(u) < o.半x + 余 && Math.abs(v) < o.半z + 余 ? [u, v] : null; };
 function 実の障り(手) {
   const 盤 = 手.場.量った盤 || null; if (障り && 障り.手 === 手 && 障り.盤 === 盤 && Math.hypot(障りの芯.x - 障り.cx, 障りの芯.z - 障り.cz) < 障りの張り直し) return 障り;
   const 家升 = new Map(), 木升 = new Map(), 近 = new Set(), 鍵 = (i, j) => i * 100003 + j, 升 = (v) => Math.floor(v / 障りの升), 入れる = (M, k, o) => { const a = M.get(k); if (a) a.push(o); else M.set(k, [o]); };
   const 家 = 障り && 障り.手 === 手 ? 障り.家 : 手.家ら.map((h) => { const cx = h.x * 尺, cz = -h.y * 尺, 半x = h.hw * 尺, 半z = h.hh * 尺, c = Math.cos(h.向 || 0), s = Math.sin(h.向 || 0); return { cx, cz, 半x, 半z, 回: [c, s], x0: cx - 半x, x1: cx + 半x, z0: cz - 半z, z1: cz + 半z, 種: h.種 || "家", 角: [[-半x, -半z], [半x, -半z], [-半x, 半z], [半x, 半z]].map(([u, v]) => [cx + u * c + v * s, cz - u * s + v * c]) }; });
   for (const o of 家) { const xs = o.角.map((p) => p[0]), zs = o.角.map((p) => p[1]); if (Math.abs(o.cx - 障りの芯.x) > 障りの広さ + 90 || Math.abs(o.cz - 障りの芯.z) > 障りの広さ + 90) continue; for (let i = 升(Math.min(...xs) - 1); i <= 升(Math.max(...xs) + 1); i++) for (let j = 升(Math.min(...zs) - 1); j <= 升(Math.max(...zs) + 1); j++) { 入れる(家升, 鍵(i, j), o); 近.add(鍵(i, j)); } }
+  /* 城の建物（御殿・蔵・馬屋・井戸・天守・矢倉。矢倉は崩れれば通れる）。絵は WebGL の側が描く（hitori/chi_shiro.js）ので、当たりだけに入れる */
+  const 城 = 城の手(手); if (城) for (const q of 城.建) { const cx = q.x * 尺, cz = -q.y * 尺, 半x = q.hw * 尺, 半z = q.hh * 尺; if (Math.abs(cx - 障りの芯.x) > 障りの広さ + 90 || Math.abs(cz - 障りの芯.z) > 障りの広さ + 90) continue; const o = { cx, cz, 半x, 半z, 回: [1, 0], 元: q.元 || null }; for (let i = 升(cx - 半x - 1); i <= 升(cx + 半x + 1); i++) for (let j = 升(cz - 半z - 1); j <= 升(cz + 半z + 1); j++) { 入れる(家升, 鍵(i, j), o); 近.add(鍵(i, j)); } }
   for (const t of 手.木を(障りの芯.x / 尺, -障りの芯.z / 尺, 障りの広さ / 尺)) { const x = t.x * 尺, z = -t.y * 尺, i = 升(x), j = 升(z); 入れる(木升, 鍵(i, j), { x, z, m: t.高 * 尺, 種: t.種 }); if (t.種 !== 3) for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) 近.add(鍵(i + a, j + c)); }
   return (障り = { 手, 盤, 家升, 木升, 家, 近, cx: 障りの芯.x, cz: 障りの芯.z, 元木: { length: 盤 ? 盤.木v.length / 8 : 0 } });
 }
@@ -1388,8 +1393,9 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
   態.寄りで動ける = 寄り;
   障りのコマ++;                                              // 家と木の幹の控えは、このコマのうち一度だけ確かめる（上の 障りを据える）
   if (態.我) { 障りの芯.x = 態.我.x; 障りの芯.z = 態.我.z; }
-  /* 地を起伏つきで描くか（上の 起伏）。城の盤は、これまでどおり平らに描く（城の造作を平らな地に立てて描くので） */
-  起伏 = !b.map && !!地の画 && 高さ図があるか() && !地が重い.断 && 地のGLが使えるか()
+  /* 地を起伏つきで描くか（上の 起伏）。城の盤は、実際の土地の盤だけ（城の立つものも WebGL で描く。hitori/chi_shiro.js）。もとの平らな盤の城は、
+     これまでどおり平らに描く（城の造作を平らな地に立てて描くので） */
+  起伏 = (!b.map || !!(実の場 && 実の場.実.城 && 地の手())) && !!地の画 && 高さ図があるか() && !地が重い.断 && 地のGLが使えるか()
     && !(typeof window !== "undefined" && window.__地を平らに);         // 試し：地を平らに描かせる（立つものの重さだけを量るため）
   if (!見物 && (!態.組 || !(態.組.men > 0))) { const 選 = 与平の組を選ぶ(b, 態.隊 && 態.隊.id); if (選) { 態.組 = 選.組; 態.隊 = 選.隊; 態.名 = 選.隊.name; } }
   const q = 態.組, 我 = 態.我;
@@ -1439,7 +1445,11 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
     態.cam.a = a; 態.cam.x = 態.cam.芯x - fx * 引き3 + fz * 肩; 態.cam.z = 態.cam.芯z - fz * 引き3 - fx * 肩;
     態.cam.h = 高3 + 態.cam.芯y; 態.cam.俯 = 俯3;
   }
-  if (起伏 && 地の手()) 態.cam.h = Math.max(態.cam.h, 上の面(態.cam.x, 態.cam.z) + 0.9);              // うしろが高い坂では、写しが地にもぐらないように上げる
+  /* 城の中では、写しと自分のあいだに曲輪の段や塀が入ることが多い。入るときは写しを自分のほうへ寄せる（寄せるのは速く、戻すのはゆっくり） */
+  const 城手 = 起伏 ? 城の手(地の手()) : null;
+  if (城手) { 城手.見る(); const 胸 = [態.cam.芯x, 態.cam.芯y + 視の芯の高さ + 0.35, 態.cam.芯z], 素 = 腕の割(城手, 胸, [態.cam.x, 態.cam.h, 態.cam.z], 上の面), 割 = Math.max(腕の限り, 素), 前 = 態.cam.腕 == null ? 割 : 態.cam.腕, 腕k = 態.cam.腕 = 前 + (割 - 前) * (1 - Math.exp(-dt * (割 < 前 ? 16 : 2.5)));
+    態.cam.隠 = 腕k > 素 + 0.02 ? 1 : Math.max(0, (態.cam.隠 || 0) - dt * 5);    態.cam.x = lerp(胸[0], 態.cam.x, 腕k); 態.cam.h = lerp(胸[1], 態.cam.h, 腕k); 態.cam.z = lerp(胸[2], 態.cam.z, 腕k); 態.cam.h = Math.min(態.cam.h, 天井(城手, 態.cam.x, 態.cam.z)); }
+  if (起伏 && 地の手()) 態.cam.h = Math.max(態.cam.h, 上の面(態.cam.x, 態.cam.z) + (城手 ? 0.3 : 0.9));              // うしろが高い坂では、写しが地にもぐらないように上げる
   const 肩の写し = { x: 態.cam.x, z: 態.cam.z, a: 態.cam.a, h: 態.cam.h, 俯: 俯3, 地: 態.cam.芯y };
   const 写 = 途中 ? 降りの写し(肩の写し, 降り, w) : 肩の写し;
   /* 見る所（眺めを集める・見た目を進める）の芯と広さ。背中越しでは与平のまわり百十m、降りてくる途中は
@@ -1460,11 +1470,13 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
   const t = 態.t;
   筆 = ctx; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   写しを据える(写, w, h); C.芯x = 我.x; C.芯z = 我.z;
+  /* 寄せきっても写しと自分のあいだに残る塀や門には、自分のまわりだけ穴を開ける（画の所・半径と、これより手前だけに開ける奥行き） */
+  if (城手 && !見物 && !途中 && 態.cam.隠 > 0) { const [hx, hy, hz] = P(我.x, 足もと(我.x, 我.z)[0] + 1, 我.z), f = 奥(我.x, 我.z); if (hz > 0.4 && f > 0.4) C.穴 = { x: hx, y: hy, r: 1.25 * 態.cam.隠 * F / hz, 足: 足もと(我.x, 我.z)[0] + 0.35, 奥: hz - 0.45, 前: f - 0.45, 横: ((我.x - C.x) * C.rx + (我.z - C.z) * C.rz) / f, 幅: 1.25 * 態.cam.隠 / f }; }
   空と地を描く(ctx, 写.a);
   /* 起伏があれば、盤の地の画・高さ・水面で地を描いて重ねる（hitori/chi_gl.js）。街道と川はその中に入っている。
      描けなければ、このコマから平らな地に戻す */
   const 地t0 = typeof performance !== "undefined" ? performance.now() : 0;
-  if (起伏) { const 画 = 地のGLで描く(C, W, H, F, dpr, 地の画, 地版); if (画) ctx.drawImage(画, 0, 0, W, H); else 起伏 = false; }
+  if (起伏) { const 画 = 地のGLで描く(C, W, H, F, dpr, 地の画, 地版); if (画) ctx.drawImage(画, 0, 0, W, H); else 起伏 = false; 地の画面 = 画; }
   描いた数.地ms = (typeof performance !== "undefined" ? performance.now() : 0) - 地t0;
   /* 重すぎる端末（地を描くのに一コマ四十ms を超える刻が続く）では、この戦のあいだ平らな地に戻す（遊びを止めないため）。
      撮る道具の場（window.__地の重さを見ない）では戻さない */
@@ -1473,14 +1485,15 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
     if (地が重い.均 > 40) { if (++地が重い.数 > 60) 地が重い.断 = true; } else if (地が重い.均 < 30) 地が重い.数 = 0;
   }
   遠見 = 起伏 && !!地の手();
-  if (起伏) 陰を量る(); else 陰の帯 = null;
+  if (起伏) { 陰を量る(); if (城手) { 壁を量る(城手, C); 陰の帯.城 = true; } } else 陰の帯 = null;
+  覆い = 城手 && 起伏 ? 覆いを量る(城手, C, W, H, F) : null; if (覆い) 覆い.画 = 地の画面;
   草を描く(ctx);
   if (!起伏) {
     帯を描く(ctx, 野の川筋(), [92, 132, 160], 0.62);
     帯を描く(ctx, ROADS, [172, 152, 116], 1);
   }
-  /* 城攻め・籠城の盤なら、堀と橋を地に敷く（水堀は水の色、空堀は土の色） */
-  const 城 = b.map || null;
+  /* 城攻め・籠城の盤なら、堀と橋を地に敷く（水堀は水の色、空堀は土の色）。実際の土地の盤では、地と城の絵の側に入っている */
+  const 城 = 起伏 && 城手 ? null : b.map || null;
   if (城) { const 堀 = 堀の帯(城); 帯を描く(ctx, 堀.堀, 堀.空堀 ? [128, 108, 80] : [74, 104, 124], 0.92); 帯を描く(ctx, 堀.橋, [150, 124, 88], 1); }
   /* 持ち場の円（風雲モード・物頭未満。hitori/senaka.js 持ち場を見る）。地に点線の輪を描く。外にいれば赤く */
   if (!見物 && 態.身分 === "足軽" && 態.備え && 態.持ち場の円) 持ち場の輪を描く(ctx, 態.持ち場の円, !!(態.持ち場 && !態.持ち場.内));
@@ -1566,6 +1579,8 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
     /* 矢玉（鉄砲の火と弾の筋・煙・矢・騎馬の砂煙）を、盤の印から実の秒で描く（hitori/yadama.js）。起伏があれば、その所の地の高さに */
     const P地 = 起伏 ? (x, y, z) => P(x, y + 地(x, z), z) : P;
     矢玉を集める(b, 態, 物, { ctx: 物筆, P: P地, 奥, 霞, C, F }, 尺, nowSec, 態.止, 眺.兵);
+    /* くぐり門の梁と柱（下の 物を描く）。写しと与平のあいだに入って与平に重なるものは、出し直さない（与平が隠れないように） */
+    if (覆い) { const 我d = 奥(我.x, 我.z), 頭y = P(我.x, 我の基 + 2, 我.z)[1], 足y = P(我.x, 我の基, 我.z)[1]; for (const o of 覆い.ら) { if (!見物 && !途中 && o.d < 我d - 0.3 && o.形.some(([x]) => x > psx - 我幅) && o.形.some(([x]) => x < psx + 我幅) && o.形.some(([, y]) => y > 頭y) && o.形.some(([, y]) => y < 足y)) continue; 物.push({ d: o.d, 抜: o.形 }); } }
     物を描く(物筆, 物.sort((a, z) => z.d - a.d));
     /* 与平が組の中へ入ると、手前（写し側）の味方が与平に重なる。手前の味方を透かすだけでは、幾重にも
        重なって与平が見えなくなるので、そのときは与平（と足もとの輪）を上からもう一度、少し透かして描く */
@@ -1615,7 +1630,9 @@ function 空と地を描く(ctx, a) {
   /* 地。盤から降りてくる途中は、盤の地の色（C.地色）に C.混ぜ だけ寄せる */
   const 寄せ = (rgb) => { if (!C.地色 || !(C.混ぜ > 0)) return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; const k = C.混ぜ;
     return `rgb(${Math.round(rgb[0] + (C.地色[0] - rgb[0]) * k)},${Math.round(rgb[1] + (C.地色[1] - rgb[1]) * k)},${Math.round(rgb[2] + (C.地色[2] - rgb[2]) * k)})`; };
-  const gg = ctx.createLinearGradient(0, hz, 0, H); gg.addColorStop(0, 寄せ([167, 173, 149])); gg.addColorStop(0.2, 寄せ([140, 150, 104])); gg.addColorStop(1, 寄せ([106, 106, 67]));
+  /* 実際の土地の盤では、地の絵がほとんどを覆う。高い所（山の城）からは、盤のまわりの土地の果てが地平より低く見えるので、そのあいだを霞の色でつなぐ */
+  const gg = ctx.createLinearGradient(0, hz, 0, H); if (起伏 && 地の手()) { gg.addColorStop(0, 寄せ([210, 213, 208])); gg.addColorStop(0.05, 寄せ([198, 202, 200])); gg.addColorStop(0.19, 寄せ([198, 202, 200])); } else gg.addColorStop(0, 寄せ([167, 173, 149]));
+  gg.addColorStop(0.2, 寄せ([140, 150, 104])); gg.addColorStop(1, 寄せ([106, 106, 67]));
   ctx.fillStyle = gg; ctx.fillRect(0, hz, W, H - hz);
 }
 /* 草：地の升目ごとに一本（升目の番から決めるので、カメラが動いても地に据わったまま） */
@@ -1623,7 +1640,7 @@ const 草色 = [[186, 176, 98], [120, 138, 76], [90, 102, 58]];
 function 草を描く(ctx) {
   const 帯 = [[0.55, 15], [1.8, 42], [5.5, 120]];
   const 束 = [[], [], []], 手 = 起伏 ? 地の手() : null;
-  let 下 = 0;
+  let 下 = 0; const 城か = !!(陰の帯 && 陰の帯.城);
   for (const [升, 遠] of 帯) {
     const i0 = Math.floor((C.x - 遠) / 升), i1 = Math.floor((C.x + 遠) / 升), j0 = Math.floor((C.z - 遠) / 升), j1 = Math.floor((C.z + 遠) / 升);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -1633,10 +1650,11 @@ function 草を描く(ctx) {
       if (起伏) {
         g = 地(x, z);
         const w = 水(x, z); if (w != null && w > g + 0.02) continue;                 // 水の上には生やさない
-        if (手) { if (手.草か(x / 尺, -z / 尺) === false) continue; } else {
+        if (手) { if (手.草か(x / 尺, -z / 尺) === false || (城か && 壁に隠れる(x, z, g + 0.25))) continue; } else {
         const c = 地の色(x, z); if (c && !(c[1] > c[0] + 3 && c[1] >= c[2])) continue; }    // 盤の地の色が草でない所（街道・川原・集落の土）
       }
       const [sx, sy, zc] = P(x, g, z); if (sy > H + 4 || sx < -20 || sx > W + 20) continue;
+      if (覆い && 覆いの内か(覆い, sx, sy - 0.2 * F / zc, d)) continue;
       const hh = (0.14 + ((h >>> 20) & 255) / 255 * 0.3) * F / zc, lean = (((h >>> 28) & 15) / 15 - 0.5) * hh * 0.5;
       束[(h >>> 13) % 3].push(sx, sy, sx + lean, sy - hh, d);
     }
@@ -1851,7 +1869,19 @@ function 陰を量る() {
   }
   陰の帯 = { K, 最 };
 }
+/* 城の塀・門・櫓・御殿の陰（実際の土地の城攻め）。壁の所はきっかり分かっているので、上の地の陰（奥行きが一割二分ずつ飛ぶ）とは別に控える（hitori/chi_shiro.js 壁を量る） */
+const 壁に隠れる = (x, z, y) => { const dx = x - C.x, dz = z - C.z, f = dx * C.fx + dz * C.fz; return f > 0.5 && (y - C.h) / f < 壁の仰((dx * C.rx + dz * C.rz) / f, f); };
+function 壁の陰(x, z, 基, 丈) {
+  const dx = x - C.x, dz = z - C.z, f = dx * C.fx + dz * C.fz; if (f < 0.5) return null;
+  const 仰 = 壁の仰((dx * C.rx + dz * C.rz) / f, f); if (仰 <= (基 - C.h) / f + 0.002) return null; if (仰 >= (基 + 丈 - C.h) / f) return "隠";
+  return P(x, C.h + 仰 * f, z)[1];
+}
+/* 地の陰と壁の陰の、高いほう */
 function 地の陰(x, z, 基, 丈) {
+  const 壁 = 陰の帯 && 陰の帯.城 ? 壁の陰(x, z, 基, 丈) : null; if (壁 === "隠") return 壁;
+  const 線 = 地の起伏の陰(x, z, 基, 丈); return 線 == null ? 壁 : 線 === "隠" || 壁 == null ? 線 : Math.min(線, 壁);
+}
+function 地の起伏の陰(x, z, 基, 丈) {
   if (!陰の帯) return null;
   const L = Math.hypot(x - C.x, z - C.z); if (L < 6) return null;
   const [sx] = P(x, 基, z), i = clamp(Math.floor((sx / W) * 陰の筋), 0, 陰の筋 - 1);
@@ -2020,16 +2050,21 @@ function GLを断つ(e) {
 /* 遠い物から順に描く。層 を持つ者（薄めて描く兵）は、続けて並ぶ同じ濃さ（差〇.〇三のうち）の者を一枚の層にまとめて描き、
    ほかの物を描く前（と終わり）にまとめて重ねる */
 function 物を描く(ctx, 物ら) {
-  let 束 = null;
+  let 束 = null, 抜ら = [];
   const 流す = () => { if (束) { 層を重ねる(ctx, 束.濃, 束.囲み); 束 = null; } };
+  /* くぐり門の梁と柱（抜 … 画に映る形）。奥の物を描いたあとに、そこだけ地と城の絵を出し直す。GL筆は、物だけを別の絵に描いて重ねるので、そこを透けさせる */
+  const 出し直す = () => { if (!抜ら.length) return; ctx.save(); ctx.beginPath(); for (const 形 of 抜ら) { 形.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); } if (ctx.GL筆 === true) ctx.抜く(); else if (覆い && 覆い.画) { ctx.clip(); ctx.drawImage(覆い.画, 0, 0, W, H); } ctx.restore(); 抜ら = []; };
+  let 描いたか = false;
   for (const o of 物ら) {
+    if (o.抜) { if (描いたか) { 流す(); 抜ら.push(o.抜); } continue; }                            // まだ何も描いていなければ、出し直す物が無い
+    出し直す(); 描いたか = true;
     if (o.層 != null && 層筆) {
       if (束 && Math.abs(束.濃 - o.層) > 0.03) 流す();
       if (!束) 束 = { 濃: o.層, 囲み: 新しい囲み() };
       o.層f(束.囲み);
     } else { 流す(); o.f(); }
   }
-  流す();
+  流す(); 出し直す();
 }
 function 透けて描く(ctx, 姿, t, al) {
   const zc = P(姿.x, 姿.基 || 0, 姿.z)[2];

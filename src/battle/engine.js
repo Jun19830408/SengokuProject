@@ -1,5 +1,5 @@
 import { battleAI } from "./ai.js";
-import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る } from "./castleMap.js";
+import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 足で量る, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る } from "./castleMap.js";
 import { ROW, SP, corpsMax, corpsMen, notify, placeSquads, 前列を入れ替える, 支えの向き数, 支えの幅, 空 } from "./corps.js";
 import { 組の鍵 } from "../core/roster.js";
 import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 足もとの高さ, 坂の足, 実の場, 仮橋を架ける, 率いの刻比 } from "./field.js";
@@ -7,6 +7,7 @@ import { clamp, fmt } from "../core/util.js";
 import { 角を切るか, 細かく回る, 繕いの輪 } from "./route.js";
 import { 柵を踏めるか, 柵を挟む, 突撃を阻む, 柵越しの倍, 柵を斬る, 柵を整える, 柵を解く, 柵を置く } from "./saku.js";
 import { px, py } from "../data/geo.js";
+import { 盤の方 } from "../data/shiro_muki.js";
 import { delegated, issueOrder, 内の門へ退く, 退き場, 退き先, 退かせる, 引き取りを進める, 後詰を据える } from "./corps.js";
 
 /* 水馴れ（GDD 8.1）。
@@ -901,6 +902,8 @@ export const 陣を払う = 兵糧攻めに移る;      // もとの名（試験
      一方でも空けば … 崩れて士気が二十五を切った城兵は、空いた方へ落ち延びる
               （十秒ほど走ったのち盤を去る。戦のあとで将は同じ家の城へ移る） */
 export const 囲みの方ら = [["北", -Math.PI / 2], ["東", 0], ["南", Math.PI / 2], ["西", Math.PI]];
+/* 囲みの方の、実際の方角の名。盤の下が南とは限らない城がある（castleMap.js の 回。data/shiro_muki.js） */
+export const 囲みの方の名 = (n, m = MAP) => (m && m.回 ? 盤の方(m.回, { 北: "N", 東: "E", 南: "S", 西: "W" }[n]) : n);
 export function 囲みを測る(b, atkC) {
   const m = MAP, R = m.域 ? m.域.r * 1.35 : Infinity;
   const 押さえ = new Set();
@@ -936,9 +939,15 @@ export function 囲みを測る(b, atkC) {
    只中で孤立する
    後詰の隊は城の守りの決まり（持ち場・死兵・落ち延び・内の門へ退く）に乗らず、野戦の
    隊として寄せ手に当たる。崩れれば来た方の盤の端へ退く（corps.js 退き先）。 */
-/* 盤の端から城山の際まで歩く刻（秒）。日没の刻の決め方（寄せ手が南の端から寄せる道のり）と同じ尺 */
+/* 盤の端から城山の際まで歩く刻（秒）。日没の刻の決め方（寄せ手が南の端から寄せる道のり）と同じ尺。
+   実際の土地の野では、山や川を回る道を足で量って、真っすぐの長さより長ければそちらを取る（一度量ったら控える） */
 export function 後詰の道の刻(m, 角) {
-  const 道 = Math.max(0, 盤の端まで(m, 角) - (m.域 ? m.域.r : 0));
+  let 道 = Math.max(0, 盤の端まで(m, 角) - (m.域 ? m.域.r : 0));
+  if (m.実の地 && m.域) {
+    const 控 = m.後詰の道 || (m.後詰の道 = {}), k = 角.toFixed(3);
+    if (控[k] == null) { const p = 後詰の口(m, 角, 0, 1), g = m.layers[0].gates[0]; 控[k] = 足で量る(p.x, p.y, routeToCastleGate(m, g, p.x, p.y), m.域); }
+    道 = Math.max(道, 控[k]);
+  }
   return 道 / (34 * fieldScale()) * 2.2;
 }
 
@@ -1086,7 +1095,7 @@ export function 夜を明かす(b) {
     b.野を焼き直す = true;
     b.log.push({ t: b.t, text: "寄せ手は夜のうちに、落ちた橋に仮橋を架けた。" });
   }
-  m.nav = null; b.mapDirty = true;
+  m.nav = null; m.後詰の道 = null; b.mapDirty = true;
   b.日 = (b.日 || 1) + 1;
   b.日の始め = b.t;
   /* 寄せ手ははじめの陣から寄せ直すので、一日目と同じく寄せる道のりの刻を足す */
@@ -1539,7 +1548,7 @@ export function stepBattle(b, dt) {
               /* 実際の土地の野は広く、組の足も速い。押し勝つ隊の組が相手を追い、縄が将を引き、将が相手を押す、が一刻みごとに巡ると、
                  槍を合わせた二隊がそろって毎秒四十歩も流れた（関ヶ原で毛利秀元隊と徳川の後備が、六十秒で二千歩、盤の隅まで）。
                  押して地を得るのは、毎秒 押し進む足 まで */
-              if (実の場) { const 引 = Math.hypot(mx3, my3), 最 = 押し進む足 * dt; if (引 > 最) { mx3 *= 最 / 引; my3 *= 最 / 引; } }
+              if (実の場 && !城内(c.x, c.y)) { const 引 = Math.hypot(mx3, my3), 最 = 押し進む足 * dt; if (引 > 最) { mx3 *= 最 / 引; my3 *= 最 / 引; } }
             }
             /* 縄でも淵へは落ちない（上の 動かす と同じ理）。縦横に分けても淵なら、その刻は引かない */
             const 水中 = terrainAt(c.x, c.y) === "deep";
@@ -3951,9 +3960,9 @@ export function stepBattle(b, dt) {
               - Math.hypot(c.x - MAP.cx - Math.cos(p2[1]) * 500, c.y - MAP.cy - Math.sin(p2[1]) * 500))[0];
           const R = MAP.域 ? MAP.域.r * 1.2 : Math.max(FIELD.w, FIELD.h);
           c.落ち延び = { x: clamp(MAP.cx + Math.cos(方[1]) * R, 40, FIELD.w - 40), y: clamp(MAP.cy + Math.sin(方[1]) * R, 40, FIELD.h - 40),
-            方: 方[0], 刻: b.t };
+            方: 囲みの方の名(方[0]), 刻: b.t };
           c.sortie = true; c.holdGate = null; c.立て直し = null;
-          b.log.push({ t: b.t, text: `${c.name}隊は囲みの空いた${方[0]}から落ち延びようとしている。` });
+          b.log.push({ t: b.t, text: `${c.name}隊は囲みの空いた${c.落ち延び.方}から落ち延びようとしている。` });
         }
         if (MAP && c.落ち延び) {
           c.tx = c.落ち延び.x; c.ty = c.落ち延び.y;

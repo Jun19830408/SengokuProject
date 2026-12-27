@@ -166,7 +166,20 @@ export function 城壁をよける(m, qx, qy, x, y) {
     if (南北) { const s = py > cy ? 1 : -1; r = [px, cy + s * (組内 ? hh - 1.5 : hh + 1.2)]; }
     else { const s = px > cx ? 1 : -1; r = [cx + s * (組内 ? hw - 1.5 : hw + 1.2), py]; }
   }
-  return r;
+  return m.実の地 ? 塀の内に立てる(m, qx, qy, r ? r[0] : x, r ? r[1] : y) || r : r;
+}
+/* 実際の土地の盤の城は、壁の帯の中ほどに塀が立つ（battle/jitsu/shiroe.js）。内を守る組の兵が帯の中（塀や石垣の中）に立たないように、塀のすぐ内までに留める。
+   門の間口では、扉のきわまで（破れた門は、これまでどおり通す）。絵だけで、盤の組の居場所は動かさない */
+const 塀の内の際 = 1.5;
+function 塀の内に立てる(m, qx, qy, x, y) {
+  for (const l of (m.出城 ? [...m.layers, m.出城] : m.layers)) {
+    const cx = m.cx + (l.ox || 0), cy = m.cy + (l.oy || 0), dx = x - cx, dy = y - cy; if (Math.abs(qx - cx) >= l.hw + m.t || Math.abs(qy - cy) >= l.hh + m.t || Math.abs(dx) >= l.hw + m.t || Math.abs(dy) >= l.hh + m.t) continue;
+    const ex = Math.abs(dx) - (l.hw - 塀の内の際), ey = Math.abs(dy) - (l.hh - 塀の内の際); if (ex <= 0 && ey <= 0) continue;
+    const 口 = (面, u) => l.gates.find((g) => g.face === 面 && Math.abs(u - g.off) < g.w / 2 - 1), 横 = ex > 0 ? 口(dx > 0 ? "E" : "W", dy) : null, 縦 = ey > 0 ? 口(dy > 0 ? "S" : "N", dx) : null;
+    if ((横 && 横.broken) || (縦 && 縦.broken) || (l.出城 && ey > 0 && dy < 0 && Math.abs(dx - l.口.off) < l.口.w / 2 + 6)) continue;
+    return [ex > (横 ? 塀の内の際 + 3 : 0) ? cx + (dx > 0 ? 1 : -1) * (l.hw + (横 ? 3 : -塀の内の際)) : x, ey > (縦 ? 塀の内の際 + 3 : 0) ? cy + (dy > 0 ? 1 : -1) * (l.hh + (縦 ? 3 : -塀の内の際)) : y];
+  }
+  return null;
 }
 
 /* 視の矩の四隅を、足元 L・高さ h から画へ写した四角として塗る（地に置く物） */

@@ -42,7 +42,8 @@ const 点をならす = (P, r) => P.map((p, i) => { let a = 0, b = 0, c = 0; con
 const 近い点 = (P, x, y) => { let 良 = null; for (let i = 0; i + 1 < P.length; i++) { const [ax, ay] = P[i], dx = P[i + 1][0] - ax, dy = P[i + 1][1] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(x - ax - dx * t, y - ay - dy * t); if (!良 || d < 良.d) 良 = { d, x: ax + dx * t, y: ay + dy * t }; } return 良; };
 
 const 控え = new WeakMap();      // 元 → 読んだ平野
-export function 平野を読む(元, 層) {
+/* 城 … 城攻めの盤だけ（{ x, y, 域r, 隔て(x, y) … 堀の外の際からの隔たり }）。城山の円の内に村を置かず、小道を堀に近づけない */
+export function 平野を読む(元, 層, 城 = null) {
   const 済 = 控え.get(元); if (済) return 済; const 鍵 = 元;
   const { V: 板V, w, h, s, 刻 } = 層.板, N = w * h, { FW, FH } = 元, 種 = 種を(元.名), R = 乱(種 % 99991 + 7), 素 = Float32Array.from(板V, (v) => v * 刻), 均 = ならす(素, w, h, 1, 2), 傾 = new Float32Array(N), ox = 種 % 7919, oy = (種 >>> 9) % 6101;
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; 傾[o] = Math.hypot(均[i < w - 1 ? o + 1 : o] - 均[i ? o - 1 : o], 均[j < h - 1 ? o + w : o] - 均[j ? o - w : o]) / (2 * s); }
@@ -65,19 +66,19 @@ export function 平野を読む(元, 層) {
 
   /* ---- 村。千百歩四方の升ごとに一つまで。平らで、水と今の森を避け、川ぞい・街道のそば・まわりより少し高い所を選ぶ。両軍のぶつかる盤のまん中（四百三十歩の内）と、街道のすぐそばは空ける ---- */
   const 村 = 元.村.map((v) => ({ ...v })), 升 = 1100, 林均 = { V: ならす(Float32Array.from({ length: N }, (_, o) => 林を((o % w) * s, ((o / w) | 0) * s)), w, h, 2, 1), w, h, s }, 林いっぱい = 層.林.V.reduce((m, v) => Math.max(m, v), 0) || 1;
-  const 良さ = (x, y, r) => { if (Math.hypot(x - FW / 2, y - FH / 2) < 430 || 読む(道隔, x, y) < r + 46 || 読む(川隔, x, y) < r * 0.8 + 16) return -1; let p = 0, f = 0; for (let k = 0; k < 9; k++) { const a = k / 8 * 6.2832, q = k < 8 ? r * 1.05 : 0, X = x + Math.cos(a) * q, Y = y + Math.sin(a) * q, e = 読む(平, X, Y); if (水を(X, Y) > 0.02 || e < 0.35) return -1; p += e; f += 読む(林均, X, Y) / 林いっぱい; } if (p < 6.6 || f > 2.6) return -1; for (const v of 村) if (Math.hypot(v.x - x, v.y - y) < 600 + v.r) return -1;
+  const 良さ = (x, y, r) => { if ((城 ? Math.hypot(x - 城.x, y - 城.y) < 城.域r + r + 90 : Math.hypot(x - FW / 2, y - FH / 2) < 430) || 読む(道隔, x, y) < r + 46 || 読む(川隔, x, y) < r * 0.8 + 16) return -1; let p = 0, f = 0; for (let k = 0; k < 9; k++) { const a = k / 8 * 6.2832, q = k < 8 ? r * 1.05 : 0, X = x + Math.cos(a) * q, Y = y + Math.sin(a) * q, e = 読む(平, X, Y); if (水を(X, Y) > 0.02 || e < 0.35) return -1; p += e; f += 読む(林均, X, Y) / 林いっぱい; } if (p < 6.6 || f > 2.6) return -1; for (const v of 村) if (Math.hypot(v.x - x, v.y - y) < 600 + v.r) return -1;
     return p / 9 - f / 9 + 0.45 * (1 - sm(120, 420, 読む(川隔, x, y))) + 0.35 * (1 - sm(160, 650, 読む(道隔, x, y))) + 0.5 * clamp((読む({ V: 均, w, h, s }, x, y) - 読む(広, x, y)) / 2, -1, 1); };
   for (let j = 0; j * 升 < FH; j++) for (let i = 0; i * 升 < FW; i++) { let 良 = null; for (let k = 0; k < 16; k++) { const x = (i + 0.06 + R() * 0.88) * 升, y = (j + 0.06 + R() * 0.88) * 升, r = 82 + R() * 40; if (x < 140 || y < 140 || x > FW - 140 || y > FH - 140) continue; const v = 良さ(x, y, r) + R() * 0.25; if (v > 0.25 && (!良 || v > 良.v)) 良 = { v, x, y, r }; } if (良) 村.push({ 名: `村${村.length + 1}`, x: Math.round(良.x), y: Math.round(良.y), r: Math.round(良.r), 平: 1 }); }
   const 村隔 = (() => { const V = new Float32Array(N).fill(900); for (const v of 村) for (let j = Math.max(0, Math.ceil((v.y - 900 - v.r) / s)); j <= Math.min(h - 1, (v.y + 900 + v.r) / s); j++) for (let i = Math.max(0, Math.ceil((v.x - 900 - v.r) / s)); i <= Math.min(w - 1, (v.x + 900 + v.r) / s); i++) { const d = Math.hypot(i * s - v.x, j * s - v.y) - v.r, o = j * w + i; if (d < V[o]) V[o] = d; } return { V, w, h, s }; })();
 
   /* ---- 小道。街道から、傾き・森・川を避けて広がる道のりの木を作り、村からそれを街道までたどる（途中で、先に引いた小道に合わされば、そこで終わる） ---- */
-  const 野道 = 小道を引く({ 元, 村, 川, 平, 林均, 林いっぱい, 川隔, 水を, n1, ox, oy });
+  const 野道 = 小道を引く({ 元, 村, 川, 平, 林均, 林いっぱい, 川隔, 水を, n1, ox, oy, 城 });
   const 出 = { 種, ox, oy, 層: { 平, 広, 川隔, 道隔, 村隔 }, 川, 村, 野道, 街道: 元.道 }; 控え.set(鍵, 出); return 出;
 }
 
-function 小道を引く({ 元, 村, 川, 平, 林均, 林いっぱい, 水を, n1, ox, oy }) {
+function 小道を引く({ 元, 村, 川, 平, 林均, 林いっぱい, 水を, n1, ox, oy, 城 }) {
   const { FW, FH } = 元, g = 50, w = Math.floor(FW / g) + 1, h = Math.floor(FH / g) + 1, N = w * h, 重 = new Float32Array(N), 太 = 線の隔たり(川.filter((r) => r.幅 >= 40 || r.河原).map((r) => ({ 節: r.点, 半: r.幅 / 2 + 6 })), w, h, g, 60), 細 = 線の隔たり(川.filter((r) => r.幅 < 40 && !r.河原).map((r) => ({ 節: r.点, 半: r.幅 / 2 })), w, h, g, 60);
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i, x = i * g, y = j * g; 重[o] = 太.V[o] < 26 || 水を(x, y) > 0.02 ? 1e6 : 1 + (1 - 読む(平, x, y)) * 5 + 読む(林均, x, y) / 林いっぱい * 1.6 + (細.V[o] < 30 ? 1.4 : 0) + (n1((x + ox) / 330, (y + oy) / 330) + 0.5) * 1.5; }
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i, x = i * g, y = j * g; 重[o] = 太.V[o] < 26 || 水を(x, y) > 0.02 || (城 && 城.隔て(x, y) < 70) ? 1e6 : 1 + (1 - 読む(平, x, y)) * 5 + 読む(林均, x, y) / 林いっぱい * 1.6 + (細.V[o] < 30 ? 1.4 : 0) + (n1((x + ox) / 330, (y + oy) / 330) + 0.5) * 1.5; }
   /* 街道の升から広げる（重さの小さい順に取り出す山） */
   const 距 = new Float64Array(N).fill(1e9), 親 = new Int32Array(N).fill(-1), 山 = [], 入れる = (o, v) => { 山.push([v, o]); let i = 山.length - 1; while (i) { const p = (i - 1) >> 1; if (山[p][0] <= 山[i][0]) break; [山[p], 山[i]] = [山[i], 山[p]]; i = p; } }, 出す = () => { const t = 山[0], e = 山.pop(); if (山.length) { 山[0] = e; let i = 0; for (;;) { let m = i; const l = i * 2 + 1; if (l < 山.length && 山[l][0] < 山[m][0]) m = l; if (l + 1 < 山.length && 山[l + 1][0] < 山[m][0]) m = l + 1; if (m === i) break; [山[m], 山[i]] = [山[i], 山[m]]; i = m; } } return t; };
   for (const r of 元.道) for (const [x, y] of 刻み直す(r.点, 25)) { const i = Math.round(x / g), j = Math.round(y / g); if (i < 0 || j < 0 || i >= w || j >= h) continue; const o = j * w + i; if (距[o]) { 距[o] = 0; 入れる(o, 0); } }
@@ -120,7 +121,7 @@ export function 起伏を付ける(内, gw, gh, s, 野, x0, y0) {
 /* ---- 草木と田畑。toji.js 当時にする の途中（林と柴を置き換えたあと、田を量る前）で呼ぶ。実.森・実.柴 に書き足し、耕（田にする度）・畑 の印と、一本立ちの木（立木）を作る ---- */
 const 鳴 = (x, y, n) => { const v = Math.sin(x * 12.9898 + y * 78.233 + n * 37.719) * 43758.5453; return v - Math.floor(v); };
 export function 草木を置く(実) {
-  const { FW, FH, s, gw, gh, 森, 柴, 野 } = 実, { ox, oy, x0, y0, 平, 高 } = 野, N = gw * gh, 目 = 平野の目(野), { e, f, k } = 目, 耕 = new Uint8Array(N), 畑 = new Uint8Array(N), 立木 = [], 芯x = FW / 2, 芯y = FH / 2;
+  const { FW, FH, s, gw, gh, 森, 柴, 野 } = 実, { ox, oy, x0, y0, 平, 高 } = 野, N = gw * gh, 目 = 平野の目(野), { e, f, k } = 目, 耕 = new Uint8Array(N), 畑 = new Uint8Array(N), 立木 = [], 芯x = 実.城 ? 実.城.形.x : FW / 2, 芯y = 実.城 ? 実.城.形.y : FH / 2;
   const 倍 = 2, cw = Math.ceil((gw - 1) / 倍) + 2, ch = Math.ceil((gh - 1) / 倍) + 2, 粗 = new Float32Array(cw * ch * 4); for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) { const o = Math.min(gh - 1, j * 倍) * gw + Math.min(gw - 1, i * 倍); if (平[o] < 60) continue; 粗.set(目.草(i * 倍 * s + x0, j * 倍 * s + y0, sm(0.35, 0.8, 平[o] / 255), 高[o] / 255, Math.hypot(i * 倍 * s - 芯x, j * 倍 * s - 芯y)), (j * cw + i) * 4); }
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const o = j * gw + i; if (平[o] < 90) continue; const a = i / 倍 | 0, b = j / 倍 | 0, u = i / 倍 - a, v = j / 倍 - b, q = (b * cw + a) * 4, r = q + cw * 4, 補 = (k) => (粗[q + k] * (1 - u) + 粗[q + 4 + k] * u) * (1 - v) + (粗[r + k] * (1 - u) + 粗[r + 4 + k] * u) * v, 森前 = 森[o] / 255, 田度 = 補(0), 畑度 = 補(1), 林 = 補(2), 藪 = 補(3);
     森[o] = 255 * Math.max(森前, 林); 柴[o] = Math.max(柴[o], 255 * clamp(藪, 0, 1) * (1 - 林)); const 空 = 1 - Math.max(森前, 林); 耕[o] = 255 * 田度 * 空; 畑[o] = 255 * 畑度 * 空; if (耕[o] > 90 || 畑[o] > 90) 柴[o] = Math.min(柴[o], 20); }

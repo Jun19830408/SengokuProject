@@ -169,7 +169,8 @@ console.log('■ 出典');
   確('出陣前の画面に出す出典に、出どころの名がそろう', 名ら.every((n) => A.街道の場の出典.includes(n)), 名ら.filter((n) => !A.街道の場の出典.includes(n)).join('、'));
   確('説明書にも、同じ出どころの名がそろう', 名ら.every((n) => 説明書の文.includes(n)), 名ら.filter((n) => !説明書の文.includes(n)).join('、'));
   const 全体図 = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'MapScreen.jsx'), 'utf8');
-  確('実際の戦場の戦では、出陣前の問いに出典を渡す', /出典=\{battle\.実の戦場 \? 街道の場の出典 : null\}/.test(全体図));
+  確('実際の戦場の戦では、出陣前の問いに出典を渡す（城攻めは城攻めの文）', /出典=\{battle\.実の戦場 \? \(battle\.mode === "castle" \? 城の場の出典 : 街道の場の出典\) : null\}/.test(全体図)
+    && 名ら.every((n) => A.城の場の出典.includes(n)) && /三十七の城は推測/.test(A.城の場の出典) && !/街道の道筋から選んだ/.test(A.城の場の出典));
 }
 
 console.log('■ 七、背中越しの足もと');

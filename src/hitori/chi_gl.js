@@ -22,6 +22,7 @@
 import { FIELD, FORESTS, WOODS } from "../battle/field.js";
 import { 地の丈, 水面の丈, 高さ図があるか, 地の手 } from "../battle/naname.js";
 import { 木立を据える } from "../battle/mori.js";
+import { 城の筆を作る, 城の網を量る, 堀の板, 城を据える, 城を捨てる, 城を描く } from "./chi_shiro.js";
 
 const 尺 = 0.46;
 const 近の間 = 2, 近の半 = 160, 近の張り直し = 16;          // 近い網：二m ごと、芯から百六十m 四方。芯が十六m 動けば張り直す
@@ -385,6 +386,7 @@ export function 地のGLで描く(C, W, H, F, dpr, 画, 版) {
      水   … 近い網だけに張る（遠くの川は、盤の地図の色のまま）
      橋   … 橋桁・橋板・杭を組んで立てる
      霞   … 遠くの山が霞に溶けきらず、うすい影で残るようにする
+     城   … 城攻めの盤だけ。曲輪の縁に目をそろえた地の網と、石垣・塀・門・櫓・御殿（hitori/chi_shiro.js）
    網と木は、写しが動いたぶんだけ、少しずつ作り替える */
 const 実の霞 = "float t = 1.0 - (0.26 * exp(-v_d / 3500.0) + 0.74 * exp(-max(0.0, v_d - 8.0) / u_hz));";
 const 替 = (s, ...対) => { for (const [a, b] of 対) { if (!s.includes(a)) throw new Error("書き付けに無い筋：" + a); s = s.replace(a, b); } return s; };
@@ -400,7 +402,7 @@ function 実を据える(st) {
 uniform vec3 u_haze; uniform float u_hz; varying float v_d; varying float v_sh; varying float v_dep;
 void main() { vec3 c = mix(vec3(0.25, 0.20, 0.15), vec3(0.66, 0.56, 0.42), v_dep) * v_sh; ${実の霞} gl_FragColor = vec4(mix(c, u_haze, t), 1.0); }`;
   st.実 = { 地: 影を組む(gl, 頂2, 地2), 遠地: 影を組む(gl, 頂2, 替(地の書, [霞の筋, 実の霞])), 水: 影を組む(gl, 頂2, 替(水の書, [霞の筋, 実の霞])), 橋: 影を組む(gl, 頂2, 橋2),
-    木: 木の影を組む(gl, 替(木の頂, ["/ 3.0", "/ 4.0"]), 替(木の面, [霞の筋, 実の霞])), 木の絵: 木の絵を作る(gl, 4), 手: null, 網: {}, 橋網: null, 外膚: null, 細膚: null, 細の版: -1, 細の窓: null, 木束: null, 木の手: null };
+    木: 木の影を組む(gl, 替(木の頂, ["/ 3.0", "/ 4.0"]), 替(木の面, [霞の筋, 実の霞])), 木の絵: 木の絵を作る(gl, 4), 手: null, 網: {}, 橋網: null, 外膚: null, 細膚: null, 細の版: -1, 細の窓: null, 木束: null, 木の手: null, 城筆: null, 城: null };
   return st.実;
 }
 const 絵を貼る = (st, t, 画, 冪か) => { const gl = st.gl, r = t || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, r); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, 画); if (冪か) gl.generateMipmap(gl.TEXTURE_2D);
@@ -408,12 +410,14 @@ const 絵を貼る = (st, t, 画, 冪か) => { const gl = st.gl, r = t || gl.cre
   if (冪か && st.斜) gl.texParameterf(gl.TEXTURE_2D, st.斜.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(斜めの写り, gl.getParameter(st.斜.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1)); return r; };
 /* 頂（所・法線・値の七つ組）と番の並びを束ねる */
 const 束にする = (gl, v, i) => { const 地 = gl.createBuffer(), ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, 地); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, i, gl.STATIC_DRAW); return { 地, 水: null, ib, 数: i.length }; };
-/* 網。芯の升から nx×nz、間 s（m）。丈（歩→歩）で高さを引く。水 … 水面も張るか、抜く … 盤の内にすっかり入る升を張らない（盤の外の網） */
-function 実の網(gl, x0, z0, nx, nz, s, 丈, 水 = null, 抜く = null) {
-  const n = nx * nz, 高ら = new Float32Array((nx + 2) * (nz + 2)), w2 = nx + 2, 地v = new Float32Array(n * 7), 水v = 水 ? new Float32Array(n * 7) : null; let 有 = false;
+/* 網。芯の升から nx×nz、間 s（m）。丈（歩→歩）で高さを引く。水 … 水面も張るか、抜く … 張らない升（盤の外の網では盤の内、遠い網では城のところ）、
+   向き丈 … 面の向きを、別の高さから量るとき（城の曲輪の段の崖を、陰りに出さない） */
+function 実の網(gl, x0, z0, nx, nz, s, 丈, 水 = null, 抜く = null, 向き丈 = null) {
+  const n = nx * nz, 高ら = new Float32Array((nx + 2) * (nz + 2)), 向ら = 向き丈 ? new Float32Array(高ら.length) : 高ら, w2 = nx + 2, 地v = new Float32Array(n * 7), 水v = 水 ? new Float32Array(n * 7) : null; let 有 = false;
   for (let j = -1; j <= nz; j++) for (let i = -1; i <= nx; i++) 高ら[(j + 1) * w2 + i + 1] = 丈((x0 + i * s) / 尺, -(z0 + j * s) / 尺) * 尺;
+  if (向き丈) for (let j = -1; j <= nz; j++) for (let i = -1; i <= nx; i++) 向ら[(j + 1) * w2 + i + 1] = 向き丈((x0 + i * s) / 尺, -(z0 + j * s) / 尺) * 尺;
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-    const o = (j + 1) * w2 + i + 1, h = 高ら[o], ax = 高ら[o - 1] - 高ら[o + 1], az = 高ら[o - w2] - 高ら[o + w2], L = Math.hypot(ax, 2 * s, az), k = (j * nx + i) * 7, x = x0 + i * s, z = z0 + j * s;
+    const o = (j + 1) * w2 + i + 1, h = 高ら[o], ax = 向ら[o - 1] - 向ら[o + 1], az = 向ら[o - w2] - 向ら[o + w2], L = Math.hypot(ax, 2 * s, az), k = (j * nx + i) * 7, x = x0 + i * s, z = z0 + j * s;
     地v[k] = x; 地v[k + 1] = h; 地v[k + 2] = z; 地v[k + 3] = ax / L; 地v[k + 4] = 2 * s / L; 地v[k + 5] = az / L; 地v[k + 6] = h;
     if (水v) { const w = 水(x / 尺, -z / 尺); if (w != null) 有 = true; 水v[k] = x; 水v[k + 1] = w == null ? h - 1 : w * 尺; 水v[k + 2] = z; 水v[k + 4] = 1; 水v[k + 6] = h; }
   }
@@ -457,15 +461,18 @@ function 実の地を描く(st, 手, C, W, H, F, dpr, 画, 版) {
   const gl = st.gl, 実 = st.実 || 実を据える(st), 網 = 実.網, 刻む = (x, s) => Math.round(x / s) * s, 今ms = () => performance.now();
   let 倍 = Math.min(dpr, 1.5); if (W * H * 倍 * 倍 > 2.5e6) 倍 = Math.sqrt(2.5e6 / (W * H)); const pw = Math.max(1, Math.round(W * 倍)), ph = Math.max(1, Math.round(H * 倍)); if (st.cv.width !== pw || st.cv.height !== ph) { st.cv.width = pw; st.cv.height = ph; }
   if (st.膚の元 !== 画 || st.膚の版 !== 版) { 膚を貼る(st, 画, 斜めの写り); st.膚の元 = 画; st.膚の版 = 版; }
-  const Wm = 手.FW * 尺, Hm = 手.FH * 尺;
+  const Wm = 手.FW * 尺, Hm = 手.FH * 尺, 城か = !!手.場.実.城;
   if (実.手 !== 手) {
-    for (const k of Object.keys(網)) { 網を捨てる(gl, 網[k]); delete 網[k]; } 網を捨てる(gl, 実.橋網); 木束を捨てる(gl, 実.木束); 実.木束 = 実.木の手 = null; 実.細の版 = -1; 実.細の窓 = null; 実.手 = 手;
-    let s = 18; while ((Math.ceil(Wm / s) + 1) * (Math.ceil(Hm / s) + 1) > 65000) s++; 網.遠 = 実の網(gl, 0, -Math.ceil(Hm / s) * s, Math.ceil(Wm / s) + 1, Math.ceil(Hm / s) + 1, s, 手.粗い高);
+    for (const k of Object.keys(網)) { 網を捨てる(gl, 網[k]); delete 網[k]; } 網を捨てる(gl, 実.橋網); 城を捨てる(gl, 実.城); 実.城 = null; 木束を捨てる(gl, 実.木束); 実.木束 = 実.木の手 = null; 実.細の版 = -1; 実.細の窓 = null; 実.手 = 手;
+    let s = 18; while ((Math.ceil(Wm / s) + 1) * (Math.ceil(Hm / s) + 1) > 65000) s++;
+    /* 城攻めの盤：城のところは、曲輪の縁に目をそろえた網に替え、立つものを据える */
+    let 窓 = null; if (城か) { if (!実.城筆) 実.城筆 = 城の筆を作る(gl, 実の霞); const A = 城の網を量る(手, s), B = 堀の板(手); 窓 = A.窓; 網.城 = 束にする(gl, A.v, A.idx); 網.城.区 = A.区; if (B) 網.堀 = 束にする(gl, B.v, B.idx); 実.城 = 城を据える(gl, 手); }
+    網.遠 = 実の網(gl, 0, -Math.ceil(Hm / s) * s, Math.ceil(Wm / s) + 1, Math.ceil(Hm / s) + 1, s, 手.粗い高, null, 窓 && ((a, b, c, d) => a > 窓[0] - 1 && c < 窓[1] + 1 && b > 窓[2] - 1 && d < 窓[3] + 1));
     const 外 = 手.外の画(), 外x = 外.余 * 尺; let t = 60; while ((Math.ceil((Wm + 外x * 2) / t) + 1) * (Math.ceil((Hm + 外x * 2) / t) + 1) > 65000) t += 2;
     網.外 = 実の網(gl, -外x, -Hm - 外x, Math.ceil((Wm + 外x * 2) / t) + 1, Math.ceil((Hm + 外x * 2) / t) + 1, t, (x, y) => 手.粗い高(x, y) - (x > 0 && y > 0 && x < 手.FW && y < 手.FH ? 7 : 0), null, (a, b, c, d) => a > 0 && c < Wm && d < 0 && b > -Hm);
     実.外膚 = 絵を貼る(st, 実.外膚, 外.cv, false); 実.外 = { off: [外x, 外x], fd: [外.幅 * 尺, 外.丈 * 尺] }; 実.橋網 = 橋を組む(gl, 手);
   }
-  const mx = C.x + C.fx * 40, mz = C.z + C.fz * 40, 張る = (名, 間, 半, 直, x, z) => { const cx = 刻む(x, 間), cz = 刻む(z, 間), m = 網[名]; if (m && Math.hypot(cx - m.cx, cz - m.cz) <= 直) return; 網を捨てる(gl, m); const n = Math.round(半 * 2 / 間) + 1; 網[名] = { ...実の網(gl, cx - 半, cz - 半, n, n, 間, 手.高, 手.水), cx, cz }; };
+  const mx = C.x + C.fx * 40, mz = C.z + C.fz * 40, 張る = (名, 間, 半, 直, x, z) => { const cx = 刻む(x, 間), cz = 刻む(z, 間), m = 網[名]; if (m && Math.hypot(cx - m.cx, cz - m.cz) <= 直) return; 網を捨てる(gl, m); const n = Math.round(半 * 2 / 間) + 1; 網[名] = { ...実の網(gl, cx - 半, cz - 半, n, n, 間, 城か ? 手.描く高 : 手.高, 手.水, null, 城か ? 手.向きの高 : null), cx, cz }; };
   張る("近", 近の間, 近の半, 近の張り直し, mx, mz); 張る("足", 足の間, 足の半, 足の張り直し, C.x + C.fx * 22, C.z + C.fz * 22);
   /* まわりの細かい画と、遠くの木。画の無い所へ来たときは長めに、あとは一コマに少しずつ */
   const 芯X = (C.芯x ?? C.x) / 尺, 芯Y = -(C.芯z ?? C.z) / 尺, 前窓 = 実.細の窓, 画の内 = !!前窓 && 芯X > 前窓.x0 + 60 && 芯Y > 前窓.y0 + 60 && 芯X < 前窓.x0 + 前窓.w - 60 && 芯Y < 前窓.y0 + 前窓.h - 60;
@@ -484,7 +491,7 @@ function 実の地を描く(st, 手, C, W, H, F, dpr, 画, 版) {
     for (const k of m.区) if ((!選 || 選(k)) && 入る(k[0], k[1], k[2], k[3])) { if (数 && 始 + 数 === k[4]) 数 += k[5]; else { 出す(); 始 = k[4]; 数 = k[5]; } } 出す(); };
   /* 手前（足もと・近い網）から遠くへ描く。先に描いた所の奥は、色を引かずに済む。細かい画（窓）がすっかり覆う区は細かい画だけ、
      窓の縁に掛かる区は二枚を重ね（縁の一割でぼかす。地2 の 0.1）、ほかは盤の画だけで塗る */
-  const 近の穴 = [網.近, 近の半 - 近の間], 足の穴 = [網.足, 足の半 - 足の間], 三つ = [[網.足, null], [網.近, 足の穴], [網.遠, 近の穴]], Z = 実.遠地, 窓 = 実.細の窓;
+  const 近の穴 = [網.近, 近の半 - 近の間], 足の穴 = [網.足, 足の半 - 足の間], 三つ = [[網.足, null], [網.近, 足の穴], ...(網.城 ? [[網.城, 近の穴]] : []), [網.遠, 近の穴]], Z = 実.遠地, 窓 = 実.細の窓;
   const 窓に = (k, 縮) => { const a = 窓.x0 * 尺, b = 窓.y0 * 尺, w = 窓.w * 尺, h = 窓.h * 尺, mx = w * 0.1 + k[3], my = h * 0.1 + k[3], x = k[0], y = -k[2]; return 縮 ? x > a + mx && x < a + w - mx && y > b + my && y < b + h - my : x + k[3] > a && x - k[3] < a + w && y + k[3] > b && y - k[3] < b + h; };
   const 内 = (k) => 窓に(k, true), 縁 = (k) => 窓に(k, false) && !窓に(k, true), 外 = (k) => !窓 || !窓に(k, false);
   共(Z); gl.uniform1i(Z.u.u_tex, 0); gl.activeTexture(gl.TEXTURE0);
@@ -494,9 +501,10 @@ function 実の地を描く(st, 手, C, W, H, F, dpr, 画, 版) {
   gl.bindTexture(gl.TEXTURE_2D, st.膚); for (const [m, 穴] of 三つ) 網を描く(Z, m, m.地, 穴, 外);
   gl.bindTexture(gl.TEXTURE_2D, 実.外膚); gl.uniform2f(Z.u.u_fd, ...実.外.fd); gl.uniform2f(Z.u.u_off, ...実.外.off); 網を描く(Z, 網.外, 網.外.地, null);
   if (実.橋網) { 共(実.橋); 網を描く(実.橋, 実.橋網, 実.橋網.地, null); }
+  if (実.城) 城を描く(gl, 実.城筆, 実.城, { C, W, H, F, 倍, 縦: ph, 霞, 霞尺, L });
   if (実.木束) { const T = 実.木; gl.useProgram(T.p); gl.uniform3f(T.u.u_cam, C.x, C.h, C.z); gl.uniform4f(T.u.u_dir, C.fx, C.fz, C.rx, C.rz); gl.uniform2f(T.u.u_pc, C.cs, C.sn); gl.uniform2f(T.u.u_k, 2 * F / W, 2 * F / H); gl.uniform2f(T.u.u_nf, 0.3, 14000); gl.uniform3f(T.u.u_haze, ...霞); gl.uniform1f(T.u.u_hz, 霞尺); gl.uniform1f(T.u.u_near, 木の近); gl.bindTexture(gl.TEXTURE_2D, 実.木の絵); gl.uniform1i(T.u.u_tex, 0);
     for (const m of 実.木束.束ら) { if (!入る(...m.球)) continue; gl.bindBuffer(gl.ARRAY_BUFFER, m.地); for (const [i, n, o] of [[0, 3, 0], [1, 2, 12], [2, 2, 20], [3, 1, 28]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 32, o); } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ib); gl.drawElements(gl.TRIANGLES, m.数, gl.UNSIGNED_SHORT, 0); } gl.disableVertexAttribArray(3); }
-  共(実.水); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); if (網.近.水) 網を描く(実.水, 網.近, 網.近.水, 足の穴); if (網.足.水) 網を描く(実.水, 網.足, 網.足.水, null); gl.depthMask(true); gl.disable(gl.BLEND);
+  共(実.水); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); if (網.近.水) 網を描く(実.水, 網.近, 網.近.水, 足の穴); if (網.足.水) 網を描く(実.水, 網.足, 網.足.水, null); if (網.堀) 網を描く(実.水, 網.堀, 網.堀.地, 近の穴); gl.depthMask(true); gl.disable(gl.BLEND);
   return st.cv;
 }
 

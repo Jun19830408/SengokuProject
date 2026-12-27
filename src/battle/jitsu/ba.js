@@ -14,12 +14,17 @@
    設 … { 田: "ta"|"fukada"（水を落とした田か、水の張った深田か）, 深い川: [名]（淵のある川。ほかはどこでも渡れる）,
           峰: [{ 名, x, y, r, 山?, 札? }]（名札のための円）, 開け: [{ x, y, 向, 兵 }]（陣の所。木を伐り開く）, 名: { 川8: "連吾川" }（名の分かる川）,
           季: "秋"|"夏"（田と草の色。toji.js 当時の筆を作る）,
-          窓: { x0, y0, w, h }（街道ごとの戦場から切り出す窓。jitsu.js 窓に切る。合戦ごとに広さが違うので、起こした場は控えない） }
+          窓: { x0, y0, w, h }（街道ごとの戦場から切り出す窓。jitsu.js 窓に切る。合戦ごとに広さが違うので、起こした場は控えない）,
+           城: 城攻めの盤の縄張り（shirogata.js 城の形。所は、窓を切る前の元の盤で） }
+  城攻めの盤では、城山の円（battle/castleMap.js 域）の内の決まりは、これまでの城攻めのままとする：坂の足は一、高みの利は無し、見通しは
+  遮られない（山城の坂の遅さは、地の名 sakamichi・surface がすでに表している）。円の縁の外で、土地の決まりへなだらかに移る
    海と湖（街道ごとの戦場にだけある。実.水）の升は deep（深い水）とする。道が水を横切る所は、土橋として道のまま残る
 
    値はすべて仮。割合や境の値は、その土地の記録によるものではない */
 import { 実を起こす, 均す, 橋を拾う } from "./jitsu.js";
 import { 当時にする } from "./toji.js";
+import { 城を開く } from "./shirogata.js";
+import { sm, mix } from "./gl.js";
 import { 格種, 塗り手, TERRAIN } from "../field.js";
 
 const 番 = Object.fromEntries(格種.map((n, i) => [n, i]));
@@ -31,7 +36,7 @@ const 控え = new Map();              // 元 → 場（同じ合戦を何度始
 
 export function 場を起こす(元, 設 = {}) {
   const 前 = 設.窓 ? null : 控え.get(元); if (前) return 前;
-  const 実 = 陣を開く(当時にする(実を起こす(元, 設.窓 || null)), 設.開け || []), { FW, FH, s, gw, gh } = 実, 丈図 = 均す(実.内, gw, gh, 6);
+  const 起 = 当時にする(実を起こす(元, 設.窓 || null, 設.城 || null)), 実 = 陣を開く(起.城 ? 城を開く(起) : 起, 設.開け || []), { FW, FH, s, gw, gh } = 実, 丈図 = 均す(実.内, gw, gh, 6), 形 = 実.城 ? 実.城.形 : null;
   const 引く = (V, x, y) => { const a = x <= 0 ? 0 : x / s, b = y <= 0 ? 0 : y / s, i = a >= gw - 1.001 ? gw - 2 : a | 0, j = b >= gh - 1.001 ? gh - 2 : b | 0, u = Math.min(1, a - i), v = Math.min(1, b - j), o = j * gw + i; return (V[o] * (1 - u) + V[o + 1] * u) * (1 - v) + (V[o + gw] * (1 - u) + V[o + gw + 1] * u) * v; };
   const 丈 = (x, y) => 引く(丈図, x, y), 傾き = (x, y) => Math.hypot(丈(x + 20, y) - 丈(x - 20, y), 丈(x, y + 20) - 丈(x, y - 20)) / 40;
 
@@ -50,6 +55,7 @@ export function 場を起こす(元, 設 = {}) {
     塗.帯(点ら(r.節), r.幅 + 岸の帯, r.幅 < 10 ? 番.ogawa : 番.ford);
     if (深) 塗.帯(点ら(r.節), r.幅, 番.deep);
   }
+  if (形) for (const b of 橋ら) { const r = b.半 + 14; b.下 = []; for (let j = Math.max(0, Math.floor((b.cy - r) / 升)); j <= Math.min(h - 1, (b.cy + r) / 升); j++) for (let i = Math.max(0, Math.floor((b.cx - r) / 升)); i <= Math.min(w - 1, (b.cx + r) / 升); i++) b.下.push([j * w + i, d[j * w + i]]); }      // 橋を架ける前の地の名（下の 橋を落とす）
   for (const b of 橋ら) 塗.丸({ x: b.cx, y: b.cy, r: b.半 + 14 }, 番.bridge);
   if (実.水) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (引く(実.水, (i + 0.5) * 升, (j + 0.5) * 升) > 127) d[j * w + i] = 番.deep;
 
@@ -61,12 +67,28 @@ export function 場を起こす(元, 設 = {}) {
 
   /* ---- 足と高さ ---- */
   const 坂の割 = (g) => (g > 0 ? Math.max(0.16, Math.exp(-3.5 * g)) : g > -0.1 ? 1 : Math.max(0.2, Math.exp(3.5 * (g + 0.1))));
-  const 坂 = (x, y, ux, uy, 半 = 30) => 坂の割((丈(x + ux * 半, y + uy * 半) - 丈(x - ux * 半, y - uy * 半)) / (2 * 半));
+  const 土の坂 = (x, y, ux, uy, 半 = 30) => 坂の割((丈(x + ux * 半, y + uy * 半) - 丈(x - ux * 半, y - uy * 半)) / (2 * 半));
+  /* 城攻めの盤。城山の円の内なら、坂の足は一。規丈 … 規則の高さ（円の内は、同じ向きの円の縁の高さ。道さがしの網が使う）。
+     高 … 高みの利を測る高さ（円の内はどこも同じ。縁の外の三百歩で、土地の高さへ移る） */
+  const 芯隔 = 形 ? (x, y) => Math.hypot(x - 形.x, y - 形.y) : null, R = 形 ? 形.域r : 0;
+  const 坂 = !形 ? 土の坂 : (x, y, ux, uy, 半 = 30) => { const k = sm(R - 40, R + 60, 芯隔(x, y)); return k <= 0 ? 1 : mix(1, 土の坂(x, y, ux, uy, 半), k); };
+  const 規丈 = !形 ? 丈 : (x, y) => { const d = 芯隔(x, y); if (d >= R) return 丈(x, y); const a = d > 1 ? (x - 形.x) / d : 0, b = d > 1 ? (y - 形.y) / d : 1; return 丈(形.x + a * R, 形.y + b * R); };
+  const 縁の丈 = 形 ? (() => { let 和 = 0; for (let k = 0; k < 32; k++) { const a = k / 32 * 6.28319; 和 += 丈(形.x + Math.cos(a) * (R + 150), 形.y + Math.sin(a) * (R + 150)); } return 和 / 32; })() : 0;
+  const 高 = !形 ? 丈 : (x, y) => { const d = 芯隔(x, y); return d <= R ? 縁の丈 : mix(縁の丈, 丈(x, y), sm(R, R + 300, d)); };
   /* 見通し。目の高さ三mどうしを結ぶ線が、地に遮られるか */
-  const 遮るか = (x1, y1, x2, y2) => { const D = Math.hypot(x2 - x1, y2 - y1), n = Math.min(40, Math.ceil(D / 40)), a = 丈(x1, y1) + 3, b = 丈(x2, y2) + 3; for (let k = 1; k < n; k++) { const t = k / n; if (丈(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) > a + (b - a) * t) return true; } return false; };
+  const 遮るか = (x1, y1, x2, y2) => { if (形 && (芯隔(x1, y1) < R || 芯隔(x2, y2) < R)) return false; const D = Math.hypot(x2 - x1, y2 - y1), n = Math.min(40, Math.ceil(D / 40)), a = 丈(x1, y1) + 3, b = 丈(x2, y2) + 3; for (let k = 1; k < n; k++) { const t = k / n; if (丈(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) > a + (b - a) * t) return true; } return false; };
 
-  const 場 = { 元, 設, 実, 橋ら, 格: { ce: 升, w, h, d }, 丈, 傾き, 坂, 坂の割, 水際, 遮るか, 段: (x, y) => 丈(x, y) / 一段m, 足もと: (x, y) => 丈(x, y) / 足もと一段m,
+  const 場 = { 元, 設, 実, 橋ら, 格: { ce: 升, w, h, d }, 丈, 傾き, 坂, 坂の割, 水際, 遮るか, 段: (x, y) => 高(x, y) / 一段m, 足もと: (x, y) => 高(x, y) / 足もと一段m, 規丈,
+    /* その所の地の名（格の升）が、流れか、水か、橋か。城山の坂（battle/castleMap.js castleTerrainAt）が、川の通る所だけを土地に譲るために見る */
+    流れか: (x, y) => { const k = d[Math.max(0, Math.min(h - 1, (y / 升) | 0)) * w + Math.max(0, Math.min(w - 1, (x / 升) | 0))]; return k === 番.ogawa || k === 番.ford || k === 番.deep || k === 番.bridge; },
     引く, 網: (歩, 費) => 網を量る(場, 歩, 費), 並び: 並びを作る(実, 橋ら, 設) };
+  /* 城攻めの盤の橋（field.js 橋を落とす・仮橋を架ける）。城方が落とすのは、寄せ手の来る側で城にいちばん近い、街道の橋。落ちれば、そこも川を歩いて渡る。
+     夜のうちに寄せ手が仮橋を架けると、もとどおり橋になる。絵の側は 実.落橋（{ 橋, 仮 }）を見る */
+  if (形) {
+    場.橋を落とす = () => { const b = 橋ら.filter((q) => q.長 >= 2.2 && q.半 >= 6 && q.cy > 形.y && Math.abs(q.cx - 形.x) < 2800 && 芯隔(q.cx, q.cy) > R - 100).sort((p, q) => 芯隔(p.cx, p.cy) - 芯隔(q.cx, q.cy))[0]; if (!b || 実.落橋) return null;
+      b.上 = b.下.map(([k]) => [k, d[k]]); for (const [k, v] of b.下) if (d[k] === 番.bridge) d[k] = v; 橋ら.splice(橋ら.indexOf(b), 1); 実.落橋 = { 橋: b, 仮: false }; return [Math.round(b.cx - b.半), Math.round(b.cx + b.半)]; };
+    場.仮橋を架ける = () => { const L = 実.落橋; if (!L || L.仮) return; for (const [k, v] of L.橋.上) d[k] = v; 橋ら.push(L.橋); L.仮 = true; };
+  }
   if (!設.窓) 控え.set(元, 場);
   return 場;
 }
@@ -88,15 +110,15 @@ function 陣を開く(実, 開け) {
   return 実;
 }
 
-/* 道さがしの升。重 … 升の内の十六か所の「通りにくさ」の平均（道か橋が通る升は、道の重さ）、丈 … 升の芯の高さ */
+/* 道さがしの升。重 … 升の内の十六か所の「通りにくさ」の平均（道か橋が通る升は、道の重さ）、丈 … 升の芯の高さ、淵 … 十六か所のうち深い水の数 */
 function 網を量る(場, 歩, 費) {
-  const { 格, 実: { FW, FH } } = 場, w = Math.ceil(FW / 歩), h = Math.ceil(FH / 歩), 重 = new Float32Array(w * h), 高 = new Float32Array(w * h), 重さ = 格種.map((n) => 費(n));
+  const { 格, 実: { FW, FH } } = 場, w = Math.ceil(FW / 歩), h = Math.ceil(FH / 歩), 重 = new Float32Array(w * h), 高 = new Float32Array(w * h), 淵 = new Uint8Array(w * h), 重さ = 格種.map((n) => 費(n));
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    let 和 = 0, 道 = 0, 深 = false;
-    for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) { const k = 格.d[Math.min(格.h - 1, ((j + (b + 0.5) / 4) * 歩 / 格.ce) | 0) * 格.w + Math.min(格.w - 1, ((i + (a + 0.5) / 4) * 歩 / 格.ce) | 0)]; 和 += 重さ[k]; if (k === 番.road || k === 番.bridge) 道++; if (k === 番.deep) 深 = true; }
-    重[j * w + i] = 道 >= 4 && !深 ? 重さ[番.road] : 和 / 16; 高[j * w + i] = 場.丈((i + 0.5) * 歩, (j + 0.5) * 歩);
+    let 和 = 0, 道 = 0, 深 = 0;
+    for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) { const k = 格.d[Math.min(格.h - 1, ((j + (b + 0.5) / 4) * 歩 / 格.ce) | 0) * 格.w + Math.min(格.w - 1, ((i + (a + 0.5) / 4) * 歩 / 格.ce) | 0)]; 和 += 重さ[k]; if (k === 番.road || k === 番.bridge) 道++; if (k === 番.deep) 深++; }
+    重[j * w + i] = 道 >= 4 && !深 ? 重さ[番.road] : 和 / 16; 高[j * w + i] = 場.規丈((i + 0.5) * 歩, (j + 0.5) * 歩); 淵[j * w + i] = 深;
   }
-  return { w, h, 重, 高 };
+  return { w, h, 重, 高, 淵 };
 }
 
 /* 並び。円や折れ線でしか地物を見ない所（名札、伏せる所を探す目、背中越しの眺め）へ渡す、代わりの形 */

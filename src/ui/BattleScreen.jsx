@@ -1,12 +1,12 @@
 import { 木立を焼く } from "../battle/mori.js";
 import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
-import { MAP, axisOf, fromUV, gatePos, gateReachable, inLayer, 本丸への道, 門の輪, 出城が保つ, 出城の内か, 押した門, 攻め口を割り振る } from "../battle/castleMap.js";
+import { MAP, axisOf, fromUV, gatePos, gateReachable, inLayer, 本丸への道, 門の輪, 出城が保つ, 出城の内か, 押した門, 押せる門, 攻め口を割り振る } from "../battle/castleMap.js";
 import { corpsMen, detachOptions, issueOrder, makeDetachment, 転回させる, moveToGate, notify, outOfCommand, placeSquads, recallDetachment, reformTime, returnToGate, sallyOut, 手綱を取り戻す, 狙いの組, 狙う所, 門へ向かわせる, 城の中を動かす, 陸に置く } from "../battle/corps.js";
 import { drawBattle, drawCastleBuildings, drawCastleTerrain, drawFieldTerrain, inOwnZone, 跡を焼き足す } from "../battle/draw.js";
 import { 結えるか, 結える長さ, 結った長さ, 結える地か, 柵を足す, 柵の線を外す, 柵を整える, 柵の費え, 柵を締める, 一歩の費え, 隊の前に結う } from "../battle/saku.js";
 import { 野の川筋, 新絵か, 野を焼く, 城の地を焼く, 新絵の寄り限り, 新絵の画布上限, 城の画布上限, 城の地の画布上限, 城山の形 } from "../battle/shinga.js";
 import { 立体の札を捨てる } from "../battle/rittai_fuda.js";
-import { stepBattle, 夜を明かす, 兵糧攻めに移る, 寄せ手の夜の思案, 今の刻, 日の名, 兵糧の日, 引き鉦を打つ, この日の損 } from "../battle/engine.js";
+import { stepBattle, 夜を明かす, 兵糧攻めに移る, 寄せ手の夜の思案, 今の刻, 日の名, 兵糧の日, 引き鉦を打つ, この日の損, 囲みの方の名 } from "../battle/engine.js";
 import { 計略を仕掛ける, 計略の見込み, 計略の減り, 仕掛け手, 仕掛けた, 内応の者 } from "../battle/keiryaku.js";
 import { 鼓舞する, 鼓舞の残り, 鼓舞の見込み, 鼓舞の割, 鼓舞の大将か, 近くにも届くか, 鼓舞の回数 } from "../battle/kobu.js";
 import { 平らな盤にする, 真ん中に据える, 縦の縮み, 盤へ戻す, 斜めに焼く, 斜めに写す, 高さ図があるか, 視点を読む, 視点を替える as 斜めを替える, 斜め, 向きを据える, 視, 視から盤, 視の寸, 区の高さ図を外す, 今の面, 面を据える } from "../battle/naname.js";
@@ -270,7 +270,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   /* 夜を明かす（engine.js）。夜のうちに仮橋が架かれば、野の絵を焼き直す */
   const 夜を明かして焼く = (bb) => {
     夜を明かす(bb);
-    if (bb.野を焼き直す) { bb.野を焼き直す = false; paintTerrain(); }
+    if (bb.野を焼き直す) { bb.野を焼き直す = false; if (実の場) 実の場.足もとの手 = null; paintTerrain(); }
   };
   const paintTerrain = () => {
     const t = terrainRef.current || document.createElement("canvas");
@@ -281,8 +281,14 @@ export function BattleScreen({ ctx, land, onEnd }) {
     焼きRef.current = null; 城Ref.current = null;
     if (typeof window !== "undefined") window.__焼き済み = false;
     const 新 = 新絵か(ctx.b);
-    if (!広い盤()) { 区の高さ図を外す(); 区Ref.current = null; 斜め区Ref.current = null; }
-    if (ctx.mode === "castle" && ctx.b.map && 広い盤()) {
+    if (!広い盤() || 実か.current) { 区の高さ図を外す(); 区Ref.current = null; 斜め区Ref.current = null; }
+    if (実か.current && 実の場) {
+      /* 実際の土地の盤（合戦モード・街道の戦場・城攻め）の平らな地図。遠近のある眺めの支度が済むまでと、それを描けない機器で使う。
+         城攻めなら、塀と門と櫓は、これまでどおり別の画布に描いて重ねる */
+      足もとを作る(実の場);                                       // 背中越しの眺めが読む、地の高さ・水・橋・木（hira.js が高さの図に添える）
+      焼きRef.current = 焼きを仕込む(t, k, (g, kk) => 実の地図を描く(g, kk, 実の場), { 控え: 野の面Ref });
+      if (ctx.mode === "castle" && ctx.b.map) paintCastle();
+    } else if (ctx.mode === "castle" && ctx.b.map && 広い盤()) {
       /* 広い盤の城攻め。野は野戦と同じ寸法で焼き（城山も同じ式で盛る）、城のまわりの区を
          細かく焼いて重ねる。野の粗焼き → 区の粗焼き → 野の本焼き → 区の本焼き の順 */
       const m = ctx.b.map, 区 = m.区, 山 = 城山の形(m);
@@ -305,9 +311,6 @@ export function BattleScreen({ ctx, land, onEnd }) {
       } else {
         g2.setTransform(k, 0, 0, k, 0, 0); drawCastleTerrain(g2, ctx.b.map, k);
       }
-    } else if (実か.current && 実の場) {
-      足もとを作る(実の場);                                       // 背中越しの眺めが読む、地の高さ・水・橋・木（hira.js が高さの図に添える）
-      焼きRef.current = 焼きを仕込む(t, k, (g, kk) => 実の地図を描く(g, kk, 実の場), { 控え: 野の面Ref });
     } else if (新) {
       焼きRef.current = 焼きを仕込む(t, k, (g, kk) => 野を焼く(g, kk), { 控え: 野の面Ref });
     } else {
@@ -328,8 +331,18 @@ export function BattleScreen({ ctx, land, onEnd }) {
     跡Ref.current = a;
     if (ctx.b) { ctx.b.跡 = []; ctx.b.跡焼済 = 0; }
   };
-  /* 筋書きの一戦の、はじめに画に収める四角（盤の歩）。まだ戦わない隊（南宮山の毛利勢など）は数えない */
+  /* 実際の土地の城攻めで、画の上の釦の列（狭い画面では横一列）に隠れる丈（点）。城は盤の奥にあるので、そのまま収めると釦の下に入ってしまう。
+     釦が縦一列に並ぶ広い画面と、ほかの合戦では〇 */
+  const 釦の下 = () => { const w = wrapRef.current, e = w && ctx.b.map && 実の場 && 実の場.実.城 ? w.querySelector(".bctl") : null; if (!e) return 0; const p = e.getBoundingClientRect(), q = w.getBoundingClientRect(); return p.width > p.height * 1.5 ? clamp(p.bottom - q.top + 8, 0, q.height * 0.3) : 0; };
+  /* 筋書きの一戦の、はじめに画に収める四角（盤の歩）。まだ戦わない隊（南宮山の毛利勢など）は数えない。
+     実際の土地の城攻めでは、城の外堀と寄せ手の陣が収まる四角 */
   const 初めの四角 = () => {
+    if (!ctx.b.筋書き && ctx.b.map && 実か.current && 実の場 && 実の場.実.城) {
+      const { 形 } = 実の場.実.城, 攻 = ctx.b.corps.filter((c) => c.side === ctx.b.attacker && !c.dead), xs = [形.x - 形.外[0] - 120, 形.x + 形.外[0] + 120], ys = [形.y - 形.外[1] - 120, 形.y + 形.外[1] + 120];
+      for (const c of 攻) { xs.push(c.x - 160, c.x + 160); ys.push(c.y + 160); }
+      const 上 = Math.min(...ys), 下 = Math.max(...ys);                // 城の奥は、隊の札のぶんだけ広めに取る
+      return [Math.max(0, Math.min(...xs)), Math.max(0, 上 - (下 - 上) * 0.08), Math.min(FIELD.w, Math.max(...xs)), Math.min(FIELD.h, 下)];
+    }
     const 主 = ctx.b.筋書き ? ctx.b.corps.filter((c) => !c.日和見 && !c.控え && !c.縛り && !c.不戦) : [];
     if (!主.length) return null;
     const 余 = 700, xs = 主.map((c) => c.x), ys = 主.map((c) => c.y);
@@ -567,7 +580,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
         }
       }
       // 門が破れたら城の立つものを描き直す（地は変わらないので焼き直さない）
-      if (b.map) {
+      if (b.map && !(遠 && 遠.段 === "済")) {                  // 遠近のある眺めは、門の傷みと破れを自分で組み直す（battle/jitsu/shiroe.js 城の動くものを組む）
         /* 描き直しの頃合い。
 
            門の傷み帯は毎コマ上から描くので、画布を焼き直すのは
@@ -644,7 +657,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
         const 地 = 背中Ref.current, 降り2 = 降りRef.current, u = 降り2 ? 降り2.u : 1;
         if (遠 && 遠.段 === "支度") {
           遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入);
-          if (!触ったRef.current && !降りRef.current && 初めの四角()) { 触ったRef.current = "初め"; const 四角 = 初めの四角(); Object.assign(camRef.current, 遠.収める(...四角, W, H, 向きRef.current, !斜め.入, 0.96, 欄の下Ref.current.丈)); 遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入); }
+          if (!触ったRef.current && !降りRef.current && 初めの四角()) { 触ったRef.current = "初め"; const 四角 = 初めの四角(); Object.assign(camRef.current, 遠.収める(...四角, W, H, 向きRef.current, !斜め.入, 0.96, 欄の下Ref.current.丈, 釦の下())); 遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入); }
           遠.進める(b, 45);
         }
         const 盤を描く = () => {
@@ -726,7 +739,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   };
   const 画の点 = (clientX, clientY) => { const r = wrapRef.current.getBoundingClientRect(); return [clientX - r.left, clientY - r.top]; };
   const toField = (clientX, clientY) => {
-    const 遠 = 遠を使う(); if (遠) return 遠.地へ(...画の点(clientX, clientY));
+    const 遠 = 遠を使う(); if (遠) { const 点 = 画の点(clientX, clientY); return { ...遠.地へ(...点), 点 }; }
     const wrap = wrapRef.current, r = wrap.getBoundingClientRect();
     const cam = camRef.current;
     /* 斜めの眺めでは、画の縦から盤の縦へ戻す（地の持ち上げも解く） */
@@ -1011,7 +1024,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const fitAll = () => {
     const w = wrapRef.current;
     const cam = camRef.current;
-    if (遠を使う()) { Object.assign(cam, 遠Ref.current.収める(0, 0, FIELD.w, FIELD.h, w.clientWidth, w.clientHeight, 向きRef.current, !斜め.入, 0.98, 欄の下Ref.current.丈)); force((n) => (n + 1) % 1000); return; }
+    if (遠を使う()) { Object.assign(cam, 遠Ref.current.収める(0, 0, FIELD.w, FIELD.h, w.clientWidth, w.clientHeight, 向きRef.current, !斜め.入, 0.98, 欄の下Ref.current.丈, 釦の下())); force((n) => (n + 1) % 1000); return; }
     cam.x = FIELD.w / 2; cam.y = FIELD.h / 2;
     const 寸 = 視の寸();
     if (w) cam.s = clamp(Math.min(w.clientWidth / 寸.w, w.clientHeight / (寸.h * 縦の縮み())) * 0.98, 縮みの限り(), 寄りの限り());
@@ -1112,6 +1125,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
     if (咎 === "水") set咎め("渡れない水の上には、隊を置けない。");
     else if (咎 === "狭い") set咎め("水際に近く、隊が陸に並びきらない。");
   };
+  /* 押した所の門。遠近のある眺めでは、門の札か、画の上で門にいちばん近い所を押したかで選ぶ（f.点 … 押した画面の点。toField が添える） */
+  const 押した所の門 = (f) => { const 遠 = f.点 && 遠を使う(); return 遠 ? 遠.門を当てる(...f.点, 押せる門(b.map)) : 押した門(b.map, f.x, f.y, Math.max(60 * fieldScale(), 44 / Math.max(0.4, camRef.current.s))); };
   const orderTo = (c, f, foe, 門を見る = true) => {
     c.task = null;                       // 手動命令は分遣任務より優先する
     if (faceRef.current) {
@@ -1162,8 +1177,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
          塀の向こうを押したら、塀を回り込む道を引く（battle/corps.js 城の中を動かす）。遊ぶ側の申し出は
          「門を選んで攻撃させたりする場合、城の壁などにぶつかってしまいうまく対象の門にたどり着けない」
          であった。もとはどちらもまっすぐの「移動」で、塀に当たって止まった */
-      const 門 = isCastle && iAmAttacker && 門を見る
-        ? 押した門(b.map, f.x, f.y, Math.max(60 * fieldScale(), 44 / Math.max(0.4, camRef.current.s))) : null;
+      const 門 = isCastle && iAmAttacker && 門を見る ? 押した所の門(f) : null;
       if (門) { castleGo(c, "門を破る", 門); return; }
       c.siegeAuto = false; c.gate = null;
       if (isCastle) { 城の中を動かす(b, c, f.x, f.y, 下知); return; }
@@ -1214,13 +1228,12 @@ export function BattleScreen({ ctx, land, onEnd }) {
       const cy = live.reduce((a, c) => a + c.y, 0) / Math.max(1, live.length);
       const 的 = 札 ? { x: 札.x, y: 札.y } : f;
       /* 門を押したなら、どの隊もその門へ（順は門前の列で決まる） */
-      const 門 = !foe && isCastle && iAmAttacker
-        ? 押した門(b.map, f.x, f.y, Math.max(60 * fieldScale(), 44 / Math.max(0.4, camRef.current.s))) : null;
+      const 門 = !foe && isCastle && iAmAttacker ? 押した所の門(f) : null;
       if (門) { for (const c of live) if (!c.detach) castleGo(c, "門を破る", 門); return; }
       for (const c of live) orderTo(c, { x: 的.x + (c.x - cx), y: 的.y + (c.y - cy) }, foe, false);
       return;
     }
-    if (!selC || (f.空 && !札)) return;
+    if (!selC || (f.空 && !札 && !(isCastle && iAmAttacker && b.phase === "fight" && 押した所の門(f)))) return;
     orderTo(selC, 札 ? { x: 札.x, y: 札.y } : f, foe);
   };
 
@@ -2426,7 +2439,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
             <span className="kv" style={{ whiteSpace: "nowrap", color: b.死兵 ? "#B0483C" : U.dim }}
               title="四方を囲めば城兵は死兵となって最後まで戦い、一方を空けておけば崩れた城兵はそこから落ち延びる（囲師必闕）">
               {b.死兵 ? "死兵（四方を囲む）" : b.囲み.数 >= 4 ? "四方を囲む"
-                : `囲み${["零", "一", "二", "三"][b.囲み.数]}方（${b.囲み.空き.join("・")}が空く）`}
+                : `囲み${["零", "一", "二", "三"][b.囲み.数]}方（${b.囲み.空き.map((n) => 囲みの方の名(n, b.map)).join("・")}が空く）`}
             </span>
           ) : null}
           {/* 後詰（engine.js 後詰を入れる）。城方には着く見込みを出す。寄せ手には着くまで知らせない */}

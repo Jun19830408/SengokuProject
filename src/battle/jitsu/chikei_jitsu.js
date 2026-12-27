@@ -5,6 +5,8 @@ import { 乱 } from "./sozai.js";
 import { 田を描く } from "./toji.js";
 import { 橋を拾う } from "./jitsu.js";
 import { 揺らぎ, 隔てを読む, 隔てを書く, 隔ての図, 面の向きを量る, 木を升に分ける, 水の帯, 家と橋を組む, 外の網 } from "./buhin.js";
+import { 城の隔たり } from "./shirogata.js";
+import { 城の静かなものを組む, 城の動くものを組む, 曲輪を塗る, 水堀の面, 城の段を除く } from "./shiroe.js";
 
 const 屋根 = { 瓦: [0.16, 0.172, 0.188], 板: [0.27, 0.225, 0.175], 茅: (r) => [0.30 + r * 0.08, 0.245 + r * 0.065, 0.155 + r * 0.03] };
 
@@ -21,7 +23,7 @@ export function 実の盤を量る(実, 設) { const 手 = 実の盤を量る段
 export function* 実の盤を量る段(実, 設 = {}) {
   const { FW, FH } = 実, 木倍 = 設.木倍 || 2.3, 刻ら = {}; let t0 = performance.now(); const 刻む = (名) => { const t = performance.now(); 刻ら[名] = Math.round(t - t0); t0 = t; };
   const 道ら = 実.野道 ? [...実.道, ...実.野道] : 実.道, 川ら = 実.川.map((r) => (r.見幅 > r.幅 ? { ...r, 幅: r.見幅 } : r));      // 細い小川は、兵の大きさ（実の三.二倍）に合わせて少し太く描く
-  const 橋ら = 橋を拾う(実);
+  const 城 = 実.城 || null, 落 = 実.落橋 || null, 橋ら = 橋を拾う(実).filter((b) => !落 || Math.hypot(b.cx - 落.橋.cx, b.cy - 落.橋.cy) > 1);      // 城攻めの盤で落とされた橋は、動くもの（shiroe.js）の側で描く
 
   /* 図。甲 … 赤 道の縁、緑 森、青 踏まれた下草。乙 … 赤 川の縁、緑 河原、青 村の土 */
   const mw = 設.図 || 3072, mh = Math.round(mw * FH / FW), mk = mw / FW, 甲 = 画布(mw, mh), 乙 = 画布(mw, mh), ga = 甲.getContext("2d", { willReadFrequently: true }), gb = 乙.getContext("2d", { willReadFrequently: true });
@@ -29,6 +31,7 @@ export function* 実の盤を量る段(実, 設 = {}) {
   隔ての図(ga, mk, 道ら, (v) => `rgb(${v},0,0)`); 隔ての図(gb, mk, 川ら, (v) => `rgb(${v},0,0)`);
   gb.globalCompositeOperation = "lighter"; for (const h of 実.家) { const x = h.x * mk, y = h.y * mk, R = 15 * mk, q = gb.createRadialGradient(x, y, R * 0.2, x, y, R); q.addColorStop(0, "rgba(0,0,255,0.55)"); q.addColorStop(1, "rgba(0,0,255,0)"); gb.fillStyle = q; gb.beginPath(); gb.arc(x, y, R, 0, TAU); gb.fill(); }
   gb.globalCompositeOperation = "lighten"; gb.lineCap = gb.lineJoin = "round"; for (const r of 川ら) if (r.河原) for (let s = 0; s < 12; s++) { gb.strokeStyle = `rgb(0,${Math.round((s + 1) / 12 * 255)},0)`; gb.lineWidth = (r.幅 + r.河原 - s * 5) * mk; gb.beginPath(); r.節.forEach(([x, y], i) => (i ? gb.lineTo(x * mk, y * mk) : gb.moveTo(x * mk, y * mk))); gb.stroke(); }
+  if (城) 曲輪を塗る(gb, mk, 実);
   /* 海と湖（街道ごとの戦場にだけある）。岸の十歩ほどを、河原と同じ砂の地にする（乙の緑）。水の内は、川と同じく岸からの隔たりを書く（乙の赤。
      地の色と水面の縁・木の植え方が、これを読む。地の網は遠くで粗くなり、その形のまま縁を切ると、岸が角ばって見えるため） */
   if (実.水) { const { 水, s: ws, gw: ww, gh: wh } = 実, D = gb.getImageData(0, 0, mw, mh), a = D.data; for (let j = 0; j < mh; j++) { const y = clamp(j / mk / ws, 0, wh - 1.001), q = y | 0, v = y - q; for (let i = 0; i < mw; i++) { const x = clamp(i / mk / ws, 0, ww - 1.001), p = x | 0, o = q * ww + p; if (!(水[o] | 水[o + 1] | 水[o + ww] | 水[o + ww + 1])) continue; const u = x - p, f = ((水[o] * (1 - u) + 水[o + 1] * u) * (1 - v) + (水[o + ww] * (1 - u) + 水[o + ww + 1] * u) * v) / 255, m = (j * mw + i) * 4 + 1, k = 255 * sm(0.02, 0.5, f), 岸か = 隔てを書く(-18 * Math.sin(Math.asin(clamp(2 * f - 1, -1, 1)) / 3)); if (k > a[m]) a[m] = k; if (岸か > a[m - 1]) a[m - 1] = 岸か; } } gb.putImageData(D, 0, 0); }
@@ -51,11 +54,11 @@ export function* 実の盤を量る段(実, 設 = {}) {
   const 実外 = (x, y) => { const fx = clamp((x + 外余) / og, 0, ow - 1.001), fy = clamp((y + 外余) / og, 0, oh - 1.001), i = fx | 0, j = fy | 0, a = fx - i, b = fy - j, H = 実.外, h = (H[j * ow + i] * (1 - a) + H[j * ow + i + 1] * a) * (1 - b) + (H[(j + 1) * ow + i] * (1 - a) + H[(j + 1) * ow + i + 1] * a) * b, 先 = Math.max(-x - 外余, x - FW - 外余, -y - 外余, y - FH - 外余, 0); return h * (1 - 0.85 * sm(0, 5000, 先)); };
   const 外丈 = (x, y) => { const o = Math.hypot(Math.max(0, -x, x - FW), Math.max(0, -y, y - FH)); if (o <= 0) return 0; const k = sm(0, 160, o); return 実外(x, y) - 実外(clamp(x, 0, FW), clamp(y, 0, FH)) * (1 - k) - 内丈(x, y) * k; };
   const 丈 = (x, y) => 内丈(x, y) + 外丈(x, y);
-  const 立丈 = (x, y) => { const h = 内丈(x, y); if (橋ら.length && 水隔(x, y) < 12) { const b = 橋の上(x, y); if (b) return Math.max(h, b.床 + 0.4); } return h; };   // 人の立つ高さ（橋の上は橋の床）
+  const 立丈 = (x, y) => { if (城 && 城の隔たり(城.形, x - 城.形.x, y - 城.形.y) < 0) return 城.台丈(x, y) + 城.段(x, y, false, true); const h = 内丈(x, y); if (落 && 落.仮) { const b = 落.橋, dx = x - b.cx, dy = y - b.cy; if (Math.abs(dx * b.ux + dy * b.uy) <= b.長 && Math.abs(dx * b.nx + dy * b.ny) <= b.半 + 4) return Math.max(h, b.床 + 0.4); } if (橋ら.length && 水隔(x, y) < 12) { const b = 橋の上(x, y); if (b) return Math.max(h, b.床 + 0.4); } return h; };   // 人の立つ高さ（橋の上は橋の床）
   /* 描く網の高さ。海と湖の底だけ、深くする（遠くの粗い網が、水面の上へ角になって出ないように）。人や木の立つ高さ（丈）は、実の高さのまま */
   const 網の高 = 実.水 ? Float32Array.from(高, (v, o) => (実.水[o] > 127 ? v - 7 * sm(0.5, 0.9, 実.水[o] / 255) : v)) : 高;
   let 低 = 1e9, 峯 = -1e9; for (const v of 高) { if (v < 低) 低 = v; if (v > 峯) 峯 = v; }
-  const 法画 = 面の向きを量る(高, gw, gh, 刻み, [60, 260], 34, 実.野 ? 実.野.平 : null), 尾根か = (x, y) => 法画[(Math.min(gh - 1, Math.max(0, Math.round(y / 刻み))) * gw + Math.min(gw - 1, Math.max(0, Math.round(x / 刻み)))) * 4 + 3];
+  const 平高 = 城 ? 城の段を除く(実) : 高, 法画 = 面の向きを量る(平高, gw, gh, 刻み, [60, 260], 34, 実.野 ? 実.野.平 : null), 尾根か = (x, y) => 法画[(Math.min(gh - 1, Math.max(0, Math.round(y / 刻み))) * gw + Math.min(gw - 1, Math.max(0, Math.round(x / 刻み)))) * 4 + 3];
   刻む("面の向き"); yield "面の向き";
 
   /* 木。升目を崩して植える。今の山の林に寄せて、広葉樹を主に、杉・檜の群れと、尾根の松を混ぜる。丈は十数歩から二十数歩。森の縁と伐り開いた所には、若木と下草を置く */
@@ -74,11 +77,13 @@ export function* 実の盤を量る段(実, 設 = {}) {
   const { 木v, 木升 } = 木を升に分ける(木, FW, FH, (x, y) => (尾根か(x, y) > 168 ? 0.2 : 1));          // 尾根の木は、遠くでも残す（山の輪郭が毛羽立って見えるように）
   刻む("木"); yield "木";
 
-  let [水v, 水i] = 水の帯(川ら, null, () => 0.25); const { 建v, 家数 } = 家と橋を組む(実.外家 ? [...実.家, ...実.外家] : 実.家, 橋ら, 実.外家 ? 丈 : 内丈, 屋根);
+  let [水v, 水i] = 水の帯(川ら, null, () => 0.25), { 建v, 家数 } = 家と橋を組む(実.外家 ? [...実.家, ...実.外家] : 実.家, 橋ら, 実.外家 ? 丈 : 内丈, 屋根);
+  if (城) { const 静 = 城の静かなものを組む(実), V = new Float32Array(建v.length + 静.length); V.set(建v); V.set(静, 建v.length); 建v = V; }
   /* 海と湖の水面（jitsu.js 水を据える の板）。川の水面と同じ筆で描く。筆は二つめの値の大きさで縁を透かすので、縁に当たらない値を入れ、
      波の模様は盤の所（x・y）で引く */
-  if (実.水面 && 実.水面.length) { const 川頂 = 水v.length / 7, V = new Float32Array(水v.length + 実.水面.length * 28), I = new Uint32Array(水i.length + 実.水面.length * 6); V.set(水v); I.set(水i); let p = 水v.length, q = 水i.length, k = 川頂;
-    for (const [x0, x1, y0, y1, 高さ] of 実.水面) { for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) { V[p++] = x; V[p++] = 高さ - 0.05; V[p++] = y; V[p++] = x; V[p++] = y / 1e5; V[p++] = 0.1; V[p++] = 2e5; } I[q++] = k; I[q++] = k + 1; I[q++] = k + 2; I[q++] = k + 2; I[q++] = k + 1; I[q++] = k + 3; k += 4; }
+  const 板ら = [...(実.水面 || []), ...(城 ? 水堀の面(実).map((q) => [...q, true]) : [])];      // 城の水堀は、縁を岸の印で切らず、四角のまま張る（際は、掘り下げた地に隠れる）
+  if (板ら.length) { const 川頂 = 水v.length / 7, V = new Float32Array(水v.length + 板ら.length * 28), I = new Uint32Array(水i.length + 板ら.length * 6); V.set(水v); I.set(水i); let p = 水v.length, q = 水i.length, k = 川頂;
+    for (const [x0, x1, y0, y1, 高さ, 堀] of 板ら) { const 広 = 堀 ? 9e4 : 2e5; for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) { V[p++] = x; V[p++] = 高さ - 0.05; V[p++] = y; V[p++] = x; V[p++] = y * 2 / 広; V[p++] = 0.1; V[p++] = 広; } I[q++] = k; I[q++] = k + 1; I[q++] = k + 2; I[q++] = k + 2; I[q++] = k + 1; I[q++] = k + 3; k += 4; }
     水v = V; 水i = I; }
   刻む("水と家と橋"); yield "水と家と橋";
 
@@ -90,5 +95,5 @@ export function* 実の盤を量る段(実, 設 = {}) {
   const { 外v, 外i, 外区 } = 外の網(FW, FH, 縁の丈, 刻列, 設.外細 || 160, 8);
   const 海 = !!(実.水外 && 実.田外); if (海) for (let o = 0; o < 実.水外.length; o++) 実.田外[o * 4 + 2] = 実.水外[o];      // 海と湖の印は、外の田の絵の青に載せる
   刻む("盤の外"); yield "盤の外";
-  return { FW, FH, 刻み, gw, gh, 高: 網の高, 法画, 甲, 乙, mw, mh, 低, 峯, 丈, 内丈, 立丈, 外丈, 道隔, 水隔, 山森, 道ら, 川ら, 橋ら, 木v, 木升, 木数, 水v, 水i, 建v, 家数, 外v, 外i, 外区, 外画: { 画: 外画, 田: 実.田外 || null, 海, ...(実.外線 ? { 線: 外線を描く(実.外線), 線角: 実.外線.角 } : {}), w: ow, h: oh, 四角: [-外余, -外余, (ow - 1) * og, (oh - 1) * og] }, 刻ら };
+  return { FW, FH, 刻み, gw, gh, 高: 網の高, 法画, 甲, 乙, mw, mh, 低, 峯, 丈, 内丈, 立丈, 外丈, 道隔, 水隔, 山森, 道ら, 川ら, 橋ら, 木v, 木升, 木数, 水v, 水i, 建v, 家数, 動建: 城 ? 城の動くものを組む(実, 内丈) : null, 外v, 外i, 外区, 外画: { 画: 外画, 田: 実.田外 || null, 海, ...(実.外線 ? { 線: 外線を描く(実.外線), 線角: 実.外線.角 } : {}), w: ow, h: oh, 四角: [-外余, -外余, (ow - 1) * og, (oh - 1) * og] }, 刻ら };
 }

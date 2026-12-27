@@ -4,12 +4,12 @@ import * as 月送り from "../govern/month.js";
 import * as 合戦裁定 from "../govern/war.js";
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { flushSync } from "react-dom";
-import { SIEGE_CORPS_CAP, SIEGE_KIT, axisOf, buildCastleMap, fromUV, gateOpenU, layoutCastleField, setBattleMap, 寄せ口, 寄せ手の陣, 付城を据える, 後詰の口, 前構えの所 } from "../battle/castleMap.js";
+import { SIEGE_CORPS_CAP, SIEGE_KIT, axisOf, buildCastleMap, fromUV, gateOpenU, layoutCastleField, setBattleMap, 寄せ口, 寄せ手の陣, 寄せる道のり, 付城を据える, 後詰の口, 前構えの所 } from "../battle/castleMap.js";
 import { corpsMax, corpsMen, makeCorps, notify, placeSquads, 寄せ手の隊数, 盤に収める } from "../battle/corps.js";
 import { 城方の隊を立てる } from "../battle/defense.js";
 import { drawMon, sideHue } from "../battle/draw.js";
 import { createBattle, 城攻めの日数, 日の名 } from "../battle/engine.js";
-import { 盤に来る後詰 } from "../core/gotsume.js";
+import { 盤に来る後詰, 方の名 } from "../core/gotsume.js";
 import { 城方の後詰ら, 野戦の後の後詰 } from "../core/engun.js";
 import { 城の保ち, 囲みの食い } from "../core/kakomi.js";
 import { 付城の普請, 付城の締め, 付城を築けるか, 付城の手間, 付城の限り } from "../core/tsukejiro.js";
@@ -64,7 +64,8 @@ import { 移封する, 直参に招く } from "../core/ihou.js";
 import { 挑める家ら, 天下分け目を起こす, 分け目の沙汰, 取る城を見立てる } from "../core/wakeme.js";
 import { 分け目の盤を組む, 分け目の戦果 } from "../battle/wakemeikusa.js";
 import { 筋書きを解く } from "../battle/field.js";
-import { 街道の場の名, 持つ場, 場を取り寄せるべきか, 場を取り寄せる, 街道の野を組む, 街道の陣を決める, 陸続きか, 陸へ寄せる, 街道の場の出典 } from "../battle/jitsu/michiba.js";
+import { 街道の場の名, 持つ場, 場を取り寄せるべきか, 場を取り寄せる, 街道の野を組む, 街道の陣を決める, 陸続きか, 陸へ寄せる, 街道の場の出典, 城の場の出典 } from "../battle/jitsu/michiba.js";
+import { 城の場の名, 城の野を組む } from "../battle/jitsu/shiroba.js";
 import { Manual } from "./Manual.jsx";
 import { Ending } from "./Ending.jsx";
 import { ReinforceDialog, GateDeployDialog, HimeList, MarriageOffer, DiploOffer } from "./panels.jsx";
@@ -246,7 +247,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   const [raid, setRaid] = useState(null);        // 合戦前の奇襲の献策
   /* 街道ごとの実際の戦場（battle/jitsu/michiba.js）を取り寄せているあいだ（戦場の名）。取り寄せが済んだら、控えた startBattle を呼び直す */
   const [場の支度, set場の支度] = useState(null);
-  const 場の支度Ref = useRef(null), startBattleRef = useRef(null);
+  const 場の支度Ref = useRef(null), startBattleRef = useRef(null), startAssaultRef = useRef(null);
   const [breakVow, setBreakVow] = useState(null); // 約束を交わした相手へ兵を出すときの問い
   const [sally, setSally] = useState(null);      // 囲まれた城が討って出るかの問い
   const [攻めの許し願い, set攻めの許し願い] = useState(null);   // 主家へ攻めの許しを願う問い
@@ -1154,13 +1155,13 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   /* 風雲モード：上司が寄せ手か籠る側にいる城攻め（月送りが s.風雲の城攻め に積んだもの）を、城の盤で戦う。
      行き合いと着陣を先に捌いてから、一つずつ開く */
   useEffect(() => {
-    if (!g.風雲 || battle || !(g.風雲の城攻め || []).length) return;
+    if (!g.風雲 || battle || 場の支度Ref.current || !(g.風雲の城攻め || []).length) return;      // 戦場の支度の最中は、次を抜き取らない（済めば、また見る）
     if ((g.clashes || []).length || (g.pendingArrivals || []).length) return;
     const 先 = g.風雲の城攻め[0];
     setG((p) => ({ ...p, 風雲の城攻め: (p.風雲の城攻め || []).slice(1) }));
     const sg = g.sieges.find((x) => x.castleId === 先.castleId && x.armyId === 先.armyId);
     if (sg) startAssault(sg, null, null);
-  }, [g.風雲の城攻め, battle, g.clashes, g.pendingArrivals]); // eslint-disable-line
+  }, [g.風雲の城攻め, battle, g.clashes, g.pendingArrivals, 場の支度]); // eslint-disable-line
 
   /* 風雲モード：この着陣で、主人公の上司が野に立つか（上の着陣の道と同じ順に見る）。
        囲みを衝く後詰の戦 … 上司が後詰の軍か、囲む軍にいる
@@ -1292,7 +1293,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   };
 
   // 強攻＝城郭図の上での2D戦（GDD 9.3）
-  const startAssault = (sg, gateParty, kits) => {
+  const startAssault = (sg, gateParty, kits, 場の支度済み = false) => {
     const army = g.armies.find((x) => x.id === sg.armyId);
     const castle = g.castles.find((x) => x.id === sg.castleId);
     /* 風雲モード：上司が寄せ手か籠る側にいる城攻めは、見物でも盤を開く。主人公は足軽として出る（出陣前の問いは経ない） */
@@ -1300,12 +1301,25 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     const 風雲城攻め = !!風雲の城の選び;
     if (g.autoPlay && !風雲城攻め) return;
     if (!army || !castle) return;
+    /* 城ごとの実際の土地（battle/jitsu/shiroba.js）。遊ぶ人の申し出は「城攻めのマップは今までと変わりがありません。こちらも合戦モード同様、
+       リアルに作り変えていきたいです。」。街道の戦場（下の startBattle）と同じく、土地の元がまだ手もとに無ければ、取り寄せてから始め直す。
+       取り寄せられないとき（つながっていない・その城の元が無い）は、これまでどおりの野を敷く */
+    const 場名 = 城の場の名(castle.id);
+    if (!場の支度済み && (場を取り寄せるべきか(場名) || 持つ場(場名))) {
+      if (場の支度Ref.current) return;
+      場の支度Ref.current = 場名; set場の支度(場名);
+      Promise.all([場を取り寄せる(場名), new Promise((r) => setTimeout(r, 40))]).then(() => {
+        startAssaultRef.current(sg, gateParty, kits, true);
+      }).finally(() => { 場の支度Ref.current = null; set場の支度(null); });
+      return;
+    }
+    const 場の元 = 持つ場(場名);
     /* 城攻めの盤は、城のまわりに野を敷いた広い盤である（castleMap.js 広い盤に据える）。
        野の種と街道の質は、野戦と同じく寄せ手の来た道から決める */
     setFieldSeed(army.from, castle.id);
     { const r = roadBetween(army.from, castle.id); setFieldKind(r ? r[3] : "街道"); }
-    const map = layoutCastleField(buildCastleMap(castle), { 広く: true, 城id: castle.id });
-    map.天守 = 天守を見る(g, castle);                   // 史実に天守のある城、盤で大きな家の本拠になった城（data/tenshu.js）
+    const 縄 = buildCastleMap(castle); 縄.天守 = 天守を見る(g, castle);      // 史実に天守のある城、盤で大きな家の本拠になった城（data/tenshu.js）。据える前に決める（曲輪の木を、天守の所に植えないように）
+    const map = layoutCastleField(縄, { 広く: true, 城id: castle.id, 実: 場の元 ? (m, 域r, 開き口) => 城の野を組む(m, 場の元, 域r, 開き口) : null });
     setBattleMap(map);
     /* 城の前の川の橋（field.js 橋を落とす）。遊ぶ側の城なら囲みの札の印（「橋を落とす」）、
        采配の城は、寄せ手が城の兵の倍を超えていれば落とす（賽は振らない）。
@@ -1441,7 +1455,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     bb.日の長さ = Math.round(1080 * clamp(Math.pow((map.旧 ? map.旧.w : FIELD.w) / 1600, 0.62), 1, 3.2));
     /* 付城から寄せるなら、寄せる道のりは付城から城までである */
     const 寄せ始め = map.付城 && map.付城.length ? Math.max(...map.付城.map((f) => f.y)) : FIELD.h;
-    bb.dusk = bb.日の長さ + (map.広い ? Math.round((寄せ始め - map.cy) / (34 * fieldScale()) * 2.2) : 0);
+    bb.dusk = bb.日の長さ + (map.広い ? Math.round(寄せる道のり(map, atk, 寄せ始め - map.cy) / (34 * fieldScale()) * 2.2) : 0);
     /* 寄せる道のりの刻。翌日の強攻も、はじめの陣から寄せ直すので同じだけ足す（engine.js 夜を明かす） */
     bb.寄せの刻 = bb.dusk - bb.日の長さ;
     if (map.広い) {
@@ -1465,9 +1479,10 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     const aMen = atk.reduce((a, c) => a + corpsMen(c), 0);
     bb.sortie = playerIsAtk ? dMen > aMen * 0.85 : !!sg.sortie;
     bb.log.push({ t: 0, text: bb.sortie ? "守り手は城門を開いて討って出た。" : "守り手は曲輪に籠って寄せ手を待つ。" });
+    const 渡り方 = map.実の地 ? "流れを渡るか、ほかの橋へ回る" : "浅瀬へ回る";      // 実際の土地の川には、浅瀬の升が無い
     if (橋落) bb.log.push({ t: 0, text: 落ちたまま
-      ? "城の前の川の橋は、前の戦で落ちたまま架け直されていない。寄せ手は浅瀬へ回る。"
-      : "城の前の川に架かる橋は、城方が落としてある。寄せ手は浅瀬へ回る。" });
+      ? `城の前の川の橋は、前の戦で落ちたまま架け直されていない。寄せ手は${渡り方}。`
+      : `城の前の川に架かる橋は、城方が落としてある。寄せ手は${渡り方}。` });
     if (map.付城 && map.付城.length) bb.log.push({ t: 0, text: `寄せ手は${map.付城.length > 1 ? "二つの付城" : "付城"}から寄せる。` });
     if (map.出城) bb.log.push({ t: 0, text: `大手の前には${map.出城.name}が構えている。` });
     /* 後詰（core/gotsume.js）。城を救いに向かう軍のうち、ひと月の道のりの内にいる者は、
@@ -1478,8 +1493,11 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     if (前構えの控え.length) {
       bb.log.push({ t: 0, text: `城の前には${前構えの控え.map((r) => `${r.家}の後詰（${r.将}・${fmt(r.corps.reduce((a2, c) => a2 + corpsMen(c), 0))}人）`).join("・")}が構え、寄せ手を待ち構えている。` });
     }
+    /* 後詰の来る方。実際の土地の盤は、盤の下がいつも寄せ手の来た方とは限らず、城ごとに決まっている（map.回）ので、地図の上の向きの
+       まま、盤の回りのぶんだけ戻して据える。言い表すのは、実際の方角（門の名と同じ） */
+    const 回り = (map.回 || 0) * Math.PI / 2, 来る方 = (来) => { const 角 = map.実の地 && 来.実角 != null ? 来.実角 - 回り : 来.角; return { ...来, 角, 方: 方の名(角 + 回り) }; };
     if (map.広い) {
-      for (const 来 of 盤に来る後詰(g, castle, army, 城攻めの日数).slice(0, 2)) {
+      for (const 来 of 盤に来る後詰(g, castle, army, 城攻めの日数).slice(0, 2).map(来る方)) {
         const ra = 来.軍;
         const 将ら = (ra.gens || []).map((id) => g.generals.find((x) => x.id === id)).filter((x) => x && !x.captive);
         const 総 = Math.max(0, ra.local || 0) + 将ら.reduce((a2, x) => a2 + (x.retinue || 0), 0);
@@ -1540,6 +1558,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       出陣前: !風雲城攻め || 城の自ら,
       ...(風雲城攻め ? { 一人: { ...風雲の一人(g), 隊id: 風雲の城の選び.隊id, 陣借り: 風雲の城の選び.陣借り, ...(城の自ら ? { 身分: null, 自ら: true } : {}) } } : {}),
       b: bb, armyId: army.id, castleId: castle.id, playerIsAtk, mode: "castle",
+      実の戦場: !!map.実の地,                                        // 城ごとの実際の土地で戦う（出典を示し、戦のあとは盤を畳む。下の startBattle と同じ）
       reserveMen, reserveRost,
       pName: g.factions[playerIsAtk ? army.faction : castle.faction].name,
       eName: g.factions[playerIsAtk ? castle.faction : army.faction].name,
@@ -2037,7 +2056,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     });
   };
 
-  startBattleRef.current = startBattle;
+  startBattleRef.current = startBattle; startAssaultRef.current = startAssault;
   /* 街道での行き合い（GDD 9.1）。城の壁は関わらぬ。野で軍と軍が当たる。
      相手の軍を、その場かぎりの「守り手」に仕立てて盤へ載せる。 */
   const startClash = (mine, foe, cl) => {
@@ -3401,7 +3420,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
      なく、実際に委ねたときに動くその仕組みで、そのまま確かめる。 */
   if (battle && battle.出陣前) {
     return (
-      <出陣前の問い ctx={battle} 出典={battle.実の戦場 ? 街道の場の出典 : null}
+      <出陣前の問い ctx={battle} 出典={battle.実の戦場 ? (battle.mode === "castle" ? 城の場の出典 : 街道の場の出典) : null}
         onSelf={() => setBattle((x) => ({ ...x, 出陣前: false }))}
         onDelegate={(bb) => finishBattle(bb, battle)} />
     );
@@ -4675,7 +4694,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
           <div className="modal">
             <div className="card" style={{ maxWidth: 340, textAlign: "center" }}>
               <div className="mn" style={{ fontSize: 17 }}>戦場を支度しています</div>
-              <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.7, marginTop: 8 }}>街道の土地の形から、戦場を起こしています。</div>
+              <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.7, marginTop: 8 }}>{場の支度.startsWith("s_") ? "城のまわりの土地の形から、戦場を起こしています。" : "街道の土地の形から、戦場を起こしています。"}</div>
             </div>
           </div>
         )}

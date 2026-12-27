@@ -240,7 +240,7 @@ class 描き手 {
     this.塗りの所 = { p: gl.getAttribLocation(this.塗り, "a_p"), c: gl.getAttribLocation(this.塗り, "a_c"), r: gl.getUniformLocation(this.塗り, "u_r") };
     this.絵の所 = { p: gl.getAttribLocation(this.絵, "a_p"), t: gl.getAttribLocation(this.絵, "a_t"), r: gl.getUniformLocation(this.絵, "u_r"), s: gl.getUniformLocation(this.絵, "u_s"), a: gl.getUniformLocation(this.絵, "u_a") };
     this.vb = gl.createBuffer(); this.tb = gl.createBuffer();
-    this.束 = new 束(); this.的 = null; this.絵の控え = new WeakMap();
+    this.束 = new 束(); this.的 = null; this.抜き = false; this.絵の控え = new WeakMap();
     this.標本 = gl2 ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
     canvas.addEventListener && canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault && e.preventDefault(); this.失 = true; });
   }
@@ -263,7 +263,7 @@ class 描き手 {
     gl.bufferData(gl.ARRAY_BUFFER, b.f.subarray(0, b.n * 頂の幅), gl.STREAM_DRAW);
     gl.enableVertexAttribArray(s.p); gl.vertexAttribPointer(s.p, 2, gl.FLOAT, false, 頂の幅 * 4, 0);
     gl.enableVertexAttribArray(s.c); gl.vertexAttribPointer(s.c, 4, gl.UNSIGNED_BYTE, true, 頂の幅 * 4, 8);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.BLEND); gl.blendFunc(this.抜き ? gl.ZERO : gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 0, b.n);
     gl.disableVertexAttribArray(s.c);
     b.n = 0;
@@ -509,6 +509,11 @@ class 筆 {
       const s = 始[k], e = k + 1 < K ? 始[k + 1] : p.n;
       if (e - s >= 3) this.多角(p.x, p.y, s, e - s, 色);
     }
+  }
+  /* いまの道の内を、塗るかわりに透けさせる（下に敷いた絵を見せる）。背中越しで、くぐり門の梁と柱を奥の物の上に出すのに使う（hitori/senaka.js 物を描く） */
+  抜く() {
+    const 色 = this.fillStyle, 濃 = this.globalAlpha; this.手.的にする(this.的); this.手.流す();
+    this.fillStyle = "#000"; this.globalAlpha = 1; this.手.抜き = true; this.fill(); this.手.流す(); this.手.抜き = false; this.fillStyle = 色; this.globalAlpha = 濃;
   }
   /* 矩形の四隅を描き先の画素で this.四x・this.四y に置く */
   四隅(x, y, w, h) {

@@ -1,6 +1,6 @@
 import { FIELD, RIVER, RIVERS, TERRAIN, hasRiver, 地形の代, terrainAt, 実の場 } from "./field.js";
 import { 柵の一覧 } from "./saku.js";
-import { MAP } from "./castleMap.js";
+import { MAP, 城の域か } from "./castleMap.js";
 
 /* ==========================================================================
    野の道さがし（GDD 8.1 / 8.6）
@@ -91,6 +91,9 @@ function 重さを引く(g, 目) {
   if (!r) {
     r = 実の場.網(升, (t) => 費(t, 目));
     for (let k = 0; k < g.地.length; k++) if (g.地[k] === "deep" || g.地[k] === "saku" || g.地[k] === "sakuyabure") r.重[k] = 費(g.地[k], 目);
+    /* 城攻めの盤（実際の土地）。城山の内は、城の地の名（塀・堀・坂。castleMap.js castleTerrainAt）で量る。城山を抜ける道は、これまでどおり塀と堀で高くつく。
+       円の内まで入り込んだ海と湖の際の升は、淵の割だけ重くする（芯が陸でも、岸をなぞる道が水へ踏み込むため） */
+    if (MAP && MAP.実の地) for (let k = 0; k < g.地.length; k++) if (城の域か((k % g.w + 0.5) * 升, (((k / g.w) | 0) + 0.5) * 升)) r.重[k] = Math.max(費(g.地[k], 目), r.淵[k] ? 1 + 費("deep", 目) * r.淵[k] / 16 : 0);
     g.重ら.set(目, r);
   }
   return r;
@@ -212,7 +215,13 @@ export function 野の道(x0, y0, x1, y1, opt = {}) {
   道.push({ x: x1, y: y1, r: 40 }); 番ら.push(列.length - 1);
   /* 城の盤（城山の外の野を含む）では繕わない。城の盤の道は城の道と継いで使い（battle/castleMap.js 継いだ道）、繕いの
      回り道は淵だけを避けて塀や堀を見ないので、橋を落とした城で寄せ手が城山へ着けなくなった（tests/tsukejiro） */
-  return MAP ? 道 : 淵をかすめぬよう繕う(道, 番ら, 列, w, x0, y0, x1, y1);
+  return MAP ? (MAP.実の地 ? 曲がる升を挟む(道, 番ら, 列, w) : 道) : 淵をかすめぬよう繕う(道, 番ら, 列, w, x0, y0, x1, y1);
+}
+/* 城攻めの盤（実際の土地）。道は、曲がったあとの初めの升を地点にするので、地点どうしを真っすぐ結ぶと、曲がり角を一升ぶん切る。その筋が淵をかすめるときだけ、
+   曲がる升そのものを挟む（升の並びの上なので、塀や堀へは出ない） */
+function 曲がる升を挟む(道, 番ら, 列, w) {
+  const 出 = []; for (let k = 0; k < 道.length; k++) { const p = 道[k], q = 出[出.length - 1], n = 番ら[k] - 1; if (q && n > 0 && 淵をかすめる(q.x, q.y, p.x, p.y)) { const z = 列[n], x = (z % w) * 升 + 升 / 2, y = ((z / w) | 0) * 升 + 升 / 2; if (Math.hypot(x - q.x, y - q.y) > 1 && Math.hypot(x - p.x, y - p.y) > 1) 出.push({ x, y, r: 30 }); } 出.push(p); }
+  return 出;
 }
 
 /* 二点を結ぶ真っすぐな筋が淵（深い川）をかすめるか。両端は見ず、そのあいだを三歩ごとに見る。

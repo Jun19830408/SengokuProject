@@ -71,7 +71,24 @@ float 畝=.5+.5*sin((r3<.5?f.x:f.y)*1.9);c=mix(c*.79,c*1.05,畝);float 境=(1.-s
 #endif
 c=mix(c,vec3(.108,.128,.050),境);return mix(g,c,smoothstep(.34,.60,k)*.92);}
 `;
-export const 当時の筆を作る = (季, 里 = false) => { const 出 = { ...筆元.実の筆 }, 直す = (a, b) => { let n = 0; for (const k of Object.keys(出)) if (typeof 出[k] === "string" && 出[k].includes(a)) { 出[k] = 出[k].split(a).join(b); n++; } if (!n) throw new Error("筆の直す所が無い: " + a.slice(0, 60)); };
+/* 城の材（城攻めの盤だけ。shiroe.js）。五 石垣、六 土塁の草、七 板葺き・柿葺き、八 塀（白壁に腰の板と狭間）、九 櫓の壁（白壁・腰の板・格子窓）、十 板塀、十一 門の扉、十二 瓦。
+   k の小数は、足（〇）から頭（一）までの割。目地や窓の細かな線は、遠くではちらつくので、隔たりで薄める */
+export const 城の材 = `float 鳴(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}
+vec3 城の色(vec3 c,float k,vec3 v,vec3 m,vec4 a,vec4 b,vec4 e,float D){float f=clamp((fract(k)-.01)/.98,0.,1.),細=1.-smoothstep(150.,650.,D),u=abs(m.x)>abs(m.z)?v.z:v.x;
+if(k<6.){vec2 q=vec2(u/4.9,v.y/3.6)+vec2(a.b-.5,a.r-.5)*.5,I=floor(q),F=q-I;float A=9.,B=9.,z=0.,t=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(float(x),float(y)),o=I+g,r=g+vec2(鳴(o),鳴(o+17.3))*.72+.14-F;float d=max(abs(r.x),abs(r.y)*1.08)*.55+length(r)*.45;if(d<A){B=A;A=d;z=鳴(o+5.7);t=r.y;}else B=min(B,d);}
+vec3 s=c*mix(vec3(.62,.64,.68),vec3(1.38,1.28,1.10),z)*(.92-.34*t)*(.84+.32*a.g);s*=mix(1.,.22+.78*smoothstep(.015,.15,B-A),細);s=mix(c*(.80+.3*e.r)*(.88+.24*a.g),s,.35+.65*細);s*=.80+.24*f;return mix(s,s*vec3(.58,.70,.42),smoothstep(.48,.82,e.g)*.5*(1.-f*.6));}
+if(k<7.){vec2 q=vec2(u+v.x*.23,v.y*1.15+u*.06);vec4 A=texture(u_noise,q/41.),B=texture(u_noise,q.yx/vec2(97.,173.)+.37),C=texture(u_noise,q/13.+.11);vec3 草=mix(vec3(.150,.172,.062),vec3(.060,.088,.030),clamp(A.g*1.2-.10,0.,1.))*(.66+.68*C.b)*(.80+.40*B.r),土=vec3(.235,.185,.118)*(.70+.60*C.r);return c*mix(草,土,smoothstep(.56,.74,A.b*.42+B.g*.40+C.g*.18+(1.-f)*.07)*.75);}
+if(k<8.){float g=fract(v.y*1.55+(a.r-.5)*.35);c*=mix(.90,.66+.44*smoothstep(0.,.35,g),細)*(.76+.48*b.b)*(.90+.2*e.b);return mix(c,vec3(.115,.130,.055),smoothstep(.58,.84,e.g)*.40);}
+vec3 黒=vec3(.080,.064,.050)*(.65+.7*b.b)*mix(1.,.55+.45*smoothstep(0.,.10,abs(fract(u*.42)-.5)),細),白=c*(.90+.16*e.b);
+if(k<9.){vec3 s=mix(黒,白*mix(.84,1.,smoothstep(.40,.56,f)),smoothstep(.385,.405,f));float n=floor(u/8.),x=abs(fract(u/8.)-.5)*8.,丈=mod(n,2.)<.5?.10:.055;s=mix(s,vec3(.025),step(x,.42)*step(abs(f-.58),丈)*細);return s*mix(1.,.56,smoothstep(.90,.99,f));}
+if(k<10.){vec3 s=mix(黒,白,smoothstep(.47,.49,f));float x=abs(fract(u/7.6)-.5)*7.6,窓=step(x,1.75)*step(abs(f-.70),.12),格=step(.5,fract(u*1.15));s=mix(s,mix(vec3(.022),vec3(.17,.125,.08),格*細*.8),窓*mix(.55,1.,細));return s*mix(1.,.55,smoothstep(.88,.99,f));}
+if(k<11.){float n=floor(u/1.55),g=abs(fract(u/1.55)-.5);c*=(.70+.55*鳴(vec2(n,3.7)))*(.72+.5*b.b)*mix(1.,.40+.60*smoothstep(.5,.40,g),細);return c*(1.-.28*細*step(abs(abs(f-.5)-.28),.035));}
+if(k>=12.){float x=fract(u/2.15),山=smoothstep(.50,.06,abs(x-.5)),段=fract(f*9.+.2),p=fract(v.y*.9);c*=mix(.93,.50+.78*山,細)*mix(1.,.80+.24*smoothstep(0.,.25,p),細)*(.82+.36*b.b)*(.86+.28*e.b);return c*mix(1.,.72,smoothstep(.10,.0,f));}
+float g=abs(fract(u/2.1)-.5),帯=min(1.,step(abs(f-.18),.035)+step(abs(f-.50),.035)+step(abs(f-.82),.035));c*=(.74+.5*b.b)*mix(1.,.45+.55*smoothstep(.5,.42,g),細);c=mix(c,vec3(.050,.052,.056),帯*.8);return mix(c,vec3(.34,.33,.30),帯*step(abs(fract(u/1.5)-.5),.16)*細*.7);}
+`;
+export const 当時の筆を作る = (季, 里 = false, 城 = false) => { const 出 = { ...筆元.実の筆 }, 直す = (a, b) => { let n = 0; for (const k of Object.keys(出)) if (typeof 出[k] === "string" && 出[k].includes(a)) { 出[k] = 出[k].split(a).join(b); n++; } if (!n) throw new Error("筆の直す所が無い: " + a.slice(0, 60)); };
+  if (城) { 直す(`uniform sampler2D u_noise;void main(){vec3 m=normalize(n);vec2 q=vec2(v.x*abs(m.z)`, `uniform sampler2D u_noise;` + 城の材 + `void main(){vec3 m=normalize(n);vec2 q=vec2(v.x*abs(m.z)`); 直す(`}else c*=.90+.2*e.b;`, `}else if(k.a<4.5)c*=.90+.2*e.b;else c=城の色(c,k.a,v,m,a,b,e,D);`); }
+  if (城) 直す(`vec3 庭=so*vec3(.86,.88,.90);`, `vec3 庭=so*vec3(.64,.655,.67);`);      // 城の中の土は、踏み固めて少し暗い
   直す(`0.,村`, 里 ? `clamp((1.-m.a)*2.,0.,1.),村` : `clamp((1.-m.a)*2.,0.,1.),村`);
   /* 街道ごとの戦場（里）は、畑も塗り、盤の外の田と畑は、外の印（u_wt。赤と緑。hirano.js 盤の外の草木）から塗る。青は、海と湖の印（chikei_jitsu.js） */
   直す(`g=mix(g,g*vec3(.50,.62,.58)+vec3(.004,.010,.008),w.z);`, 里 ? `{vec2 of=max(vec2(0.),max(-p,p-u_f));float 内=1.-smoothstep(0.,30.,length(of)),田k=w.z,畑k=clamp((1.-textureLod(u_m1,p/u_f,0.).a)*2.,0.,1.);

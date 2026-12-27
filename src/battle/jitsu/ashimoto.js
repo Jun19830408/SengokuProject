@@ -12,15 +12,23 @@
      木を … ある所のまわりの木。遠近のある眺めが量った木（chikei_jitsu.js）があれば、同じ木を渡す
      画を進める … まわりの細かい地の画（hira.js の地図を、窓を切って描く）。歩くにつれて、少しずつ描き替える
      外の画 … 盤の外の山と野の色（粗い画）
+   城攻めの盤（実.城）では、さらに
+     描く高・向きの高 … 地の網のための高さ（石垣や土塁の裏で段を落とす）と、面の向きを量るための高さ（曲輪の段を除く）。ほかの盤では、どちらも 高 と同じ
+     城の丈 … 城の立つものの頂の高さ（盤のもとの高さ）を、背中越しの高さに直す
 
    川の深さは値は仮（歩いて渡れる川は股まで、小川は膝まで、淵のある川は背の立たない深さ） */
 import { clamp, mix, sm, 画布 } from "./gl.js";
 import { 実の地図を描く } from "./hira.js";
 import { 揺らぎ } from "./buhin.js";
+import { 城の隔たり, 矩の隔たり } from "./shirogata.js";
+import { 水堀の面, 曲輪の土 } from "./shiroe.js";
 
 const 桶の升 = 64, 及 = 30, 岸 = 9;
 const 画の幅 = 920, 画の素 = 1024, 画の遊び = 160;      // 細かい地の画は、九百二十歩四方を千二十四画素で。芯から百六十歩離れたら描き直す
 const 今ms = () => performance.now();
+/* 城の丈（曲輪の段・石垣・塀・門・堀の深さ）を、背中越しで縮める割。遠近のある眺めは兵を一メートル三.二歩（実の一.四七倍）に描き、城の丈もそれに
+   合わせてある。背中越しは兵を実の丈（〇.四六m で一歩）で描くので、同じ割だけ縮めて、人と城の釣り合いを二つの眺めでそろえる。値は仮 */
+export const 城の丈の割 = 1 / (0.46 * 3.2);
 
 export function 足もとを作る(場) {
   if (場.足もとの手) return 場.足もとの手;
@@ -50,8 +58,13 @@ export function 足もとを作る(場) {
   /* 橋。(x, y) が橋の筋にかかるなら、橋に沿う隔たり（芯から）を返す */
   const たもと = 24, 橋を = (x, y, 横余, 縦余) => { for (const b of 橋ら) { const dx = x - b.cx, dy = y - b.cy; if (Math.abs(dx) > 80 || Math.abs(dy) > 80 || Math.abs(dx * b.ux + dy * b.uy) > b.長 + 横余) continue; const a = Math.abs(dx * b.nx + dy * b.ny); if (a <= b.半 + 4 + 縦余) return { b, a, 横: Math.max(0, Math.abs(dx * b.ux + dy * b.uy) - b.長) }; } return null; };
   const 粗い高 = (x, y) => (外か(x, y) ? 外の高(x, y) : 場.引く(内, x, y) - 低);
+  /* 城。堀の外の際から十四歩の内は、細かな段の式で引く（盤の高さは八歩おきで、塀や堀の際が鈍るため）。土地の高さ（台丈）はそのままに、段だけを縮める */
+  const 城 = 実.城 || null, 城の内 = 城 ? (x, y) => 城の隔たり(城.形, x - 城.形.x, y - 城.形.y) < 14 : () => false, 城の高 = (x, y, 堀だけ, 立つ) => 城.台丈(x, y) + 城.段(x, y, 堀だけ, 立つ) * 城の丈の割 - 低;
+  const 城の丈 = (x, y, h) => { const 台 = 城.台丈(x, y); return 台 + (h - 台) * 城の丈の割 - 低; };
+  const 堀の位 = 城 && 城.水堀 ? 水堀の面(実)[0][4] - 低 : null, 堀の内 = (x, y) => { const X = x - 城.形.x, Y = y - 城.形.y; return 矩の隔たり(X, Y, 城.形.外[0], 城.形.外[1]) < 0 && 矩の隔たり(X, Y, 城.形.内[0], 城.形.内[1]) > 0; };
   const 高 = (x, y) => {
     if (外か(x, y)) return 外の高(x, y);
+    if (城の内(x, y)) return 城の高(x, y, false, true);
     let h = 場.引く(内, x, y) - 低;
     if (流れを(x, y)) { const { d, 位, 半, 深 } = 近; h = d < 0 ? 位 - 0.06 - 深 * Math.min(1, -d / Math.min(半, 5)) : Math.max(h, 位 + Math.min(1.3, d * 0.35) * (1 - sm(14, 及, d))); }
     const 掛 = 橋を(x, y, 6, たもと);
@@ -60,7 +73,8 @@ export function 足もとを作る(場) {
   };
   /* 海と湖（街道ごとの戦場）の水面。盤の内だけ。底は起こした高さ（jitsu.js 水を据える）のまま */
   const 湖の位 = (x, y) => { if (!実.水 || 場.引く(実.水, x, y) <= 127) return null; const w = 実.水位外[clamp(Math.round((y + 外余) / og), 0, oh - 1) * ow + clamp(Math.round((x + 外余) / og), 0, ow - 1)]; return w === w ? w - 低 : null; };
-  const 水 = (x, y) => { if (外か(x, y)) return null; if (流れを(x, y) && 近.d < 岸) return 近.位; return 湖の位(x, y); };
+  const 描く高 = (x, y) => (城の内(x, y) ? 城の高(x, y, false, false) : 高(x, y)), 向きの高 = (x, y) => (城の内(x, y) ? 城の高(x, y, true, false) : 高(x, y));
+  const 水 = (x, y) => { if (外か(x, y)) return null; if (城の内(x, y)) return 堀の位 != null && 堀の内(x, y) ? 堀の位 : null; if (流れを(x, y) && 近.d < 岸) return 近.位; return 湖の位(x, y); };
   const 橋床 = (x, y) => { const 掛 = 橋を(x, y, 0, 0); return 掛 ? 掛.b.床 + 0.4 - 低 : null; };
 
   /* (x, y) から縦横 r 歩の内の木。残 … 残す割（遠くの木を間引く）。種 … 〇 杉、一 松、二 広葉、三 若木と藪。高 … 木の丈（歩） */
@@ -89,7 +103,11 @@ export function 足もとを作る(場) {
     return 今;
   };
   /* 草を生やしてよい所か（草・枯れ草・草山・森の下草。土の道・川原・刈り跡・田には生やさない）。細かい画の外なら null */
-  const 草か = (x, y) => { if (!今) return null; const k = 画の素 / 画の幅, i = Math.floor((x - 今.窓.x0) * k), j = Math.floor((y - 今.窓.y0) * k); if (i < 0 || j < 0 || i >= 画の素 || j >= 画の素) return null; const o = (j * 画の素 + i) * 4, r = 今.素[o], g = 今.素[o + 1], b = 今.素[o + 2]; return g >= b && (g > r + 3 || (r - b > r * 0.28 && g > r * 0.94)); };
+  /* 城の内で、土の出ている所（本丸・門の前・出城）と、塀の足もと（石垣と土塁の裾・塀の裏の踏み固めた高まり）には生やさない */
+  const 土ら = 城 ? 曲輪の土(実).矩ら.filter((q) => q[4] > 0.6) : [], 塀ら = 城 ? [...城.形.層, ...(城.形.出城 ? [城.形.出城] : [])] : [];
+  if (城) for (const l of 城.形.層) for (const g of l.門) if (g.masu > 0) { const 横 = g.face === "S" || g.face === "N", s = g.face === "S" || g.face === "E" ? 1 : -1, 半 = 横 ? l.hh : l.hw, 奥 = (城.形.t * 2 + g.masu + 8) / 2, 幅 = g.w * 1.5 + 8, 芯 = 半 + 奥; 土ら.push(横 ? [城.形.x + l.x + g.off, 城.形.y + l.y + s * 芯, 幅, 奥] : [城.形.x + l.x + s * 芯, 城.形.y + l.y + g.off, 奥, 幅]); }     // 枡形の内と、その塀の裾
+  const 城の土か = (x, y) => 土ら.some(([a, b, hw, hh]) => Math.abs(x - a) < hw && Math.abs(y - b) < hh) || 塀ら.some((l) => { const d = 矩の隔たり(x - 城.形.x - l.x, y - 城.形.y - l.y, l.hw, l.hh); return d > -8 && d < 13.5; });
+  const 草か = (x, y) => { if (!今) return null; if (城 && 城の内(x, y) && 城の土か(x, y)) return false; const k = 画の素 / 画の幅, i = Math.floor((x - 今.窓.x0) * k), j = Math.floor((y - 今.窓.y0) * k); if (i < 0 || j < 0 || i >= 画の素 || j >= 画の素) return null; const o = (j * 画の素 + i) * 4, r = 今.素[o], g = 今.素[o + 1], b = 今.素[o + 2]; return g >= b && (g > r + 3 || (r - b > r * 0.28 && g > r * 0.94)); };
 
   /* 盤の外の色。森と草だけ（遠くて霞むので、粗くてよい） */
   let 外絵 = null;
@@ -98,5 +116,5 @@ export function 足もとを作る(場) {
     for (let j = 0; j < oh; j++) for (let i = 0; i < ow; i++) { const o = j * ow + i, f = sm(0.2, 0.6, 森外[o] / 255), e = 1 + n(i / 5, j / 5) * 0.12, dx = 外[o + (i < ow - 1 ? 1 : 0)] - 外[o - (i ? 1 : 0)], 照 = clamp(1 + dx / og * 0.45, 0.72, 1.2); for (let m = 0; m < 3; m++) im.data[o * 4 + m] = 実.水外 && 実.水外[o] > 127 ? [84, 118, 146][m] : mix(草[m], 林[m], f) * e * 照; im.data[o * 4 + 3] = 255; }
     g.putImageData(im, 0, 0); return (外絵 = { cv, 余: 外余, 幅: (ow - 1) * og, 丈: (oh - 1) * og });
   };
-  return (場.足もとの手 = { 場, FW, FH, 低, 高, 粗い高, 水, 橋床, 橋ら: 橋ら.map((b) => ({ ...b, 床: b.床 + 0.4 - 低 })), 家ら: 実.家, 木を, 画を進める, 草か, 外の画 });
+  return (場.足もとの手 = { 場, FW, FH, 低, 高, 描く高, 向きの高, 城の丈, 粗い高, 水, 橋床, 橋ら: 橋ら.map((b) => ({ ...b, 床: b.床 + 0.4 - 低 })), 家ら: 実.家, 木を, 画を進める, 草か, 外の画 });
 }
