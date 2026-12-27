@@ -26,6 +26,9 @@
      十三、海と湖の上に、林・藪・田畑・一本立ちの木・家が無い（平らな所に草木を足すとき、水面も平らな所に数えていた）。
          海や湖へ注ぐ川の口で、流れが地に埋もれない
      十二、布陣のとき、渡れない水の上に隊を置けない（battle/corps.js 陸に置く）。水際では陸へ寄せる
+    十四、道と川が、野の中でぷつりと途切れない。街道が川の上を縫って走らない。小道が、ほかの道のすぐ脇を並んで走らない。
+        遊ぶ人の申し出は「唐突に道が切れたり、…集落と不自然に道が繋がっていたりするので、修正してください」
+        「木とか山とか、川、集落など大丈夫でしょうか？？」であった
 
    見本の元は tests/ba/（近江の湖岸 観音寺〜坂本、相模の海沿い 小田原〜玉縄、土佐の海沿い 香宗我部〜安芸、肥後の海沿い
    八代〜出水、丹後の入り海 建部山〜宮津、尾張の平野 勝幡〜長島）。tools/chizu2/michi.cjs が作ったもの */
@@ -361,6 +364,24 @@ console.log('■ 十三、水の上の草木と、川の口');
     /* 川の芯の点で、地が水の位より高い所（橋の土手と、口の升ひとつ分は除く） */
     let 埋 = 0, 点 = 0; for (const r of 川) if (r.幅 >= 20) r.節.forEach(([x, y], n) => { if (x < s || y < s || x > V.FW - s || y > V.FH - s) return; 点++; if (内[Math.round(y / s) * gw + Math.round(x / s)] > r.位[n]) 埋++; });
     確(`${名}：川の流れが、口まで地に埋もれない`, 埋 <= 点 * 0.01, `芯の点${点} 埋もれ${埋}`);
+  }
+  A.筋書きを解く();
+}
+
+console.log('■ 十四、道と川のつながり');
+{
+  const 近い = (P, x, y) => { let d = 1e9, 向 = 0; for (let i = 0; i + 1 < P.length; i++) { const [ax, ay] = P[i], dx = P[i + 1][0] - ax, dy = P[i + 1][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), e = Math.hypot(x - ax - dx * t, y - ay - dy * t); if (e < d) { d = e; 向 = Math.atan2(dy, dx); } } return [d, 向]; };
+  const 揃う = (a, b, 差) => Math.abs(Math.sin(a - b)) < 差;
+  for (const [名, 元] of [['近江の湖岸', 湖], ['相模の海沿い', 海], ['尾張の平野', 元を読む('shobata--nagashima')], ['丹後の入り海', 元を読む('takebeyama--miyazu')], ['土佐の海沿い', 元を読む('kosokabe--aki')], ['肥後の海沿い', 元を読む('yatsushiro--izumi')]]) {
+    const V = 組む(元, 9000, 8).場.実, 川 = V.川, 街道 = V.道, 小道 = V.野道 || [], 皆 = [...街道, ...小道], 内か = (x, y, 余) => x > 余 && y > 余 && x < V.FW - 余 && y < V.FH - 余, 端ら = (r) => [r.節[0], r.節[r.節.length - 1]];
+    const 水辺 = (x, y) => [0, 1, 2, 3, 4, 5, 6, 7].filter((k) => { const X = x + Math.cos(k * Math.PI / 4) * 60, Y = y + Math.sin(k * Math.PI / 4) * 60; return 内か(X, Y, 1) && A.terrainAt(X, Y) === 'deep'; }).length >= 2;
+    const 川尻 = 川.filter((r) => { const [x, y] = 端ら(r)[1]; return 内か(x, y, 40) && !川.some((o) => o !== r && 近い(o.節, x, y)[0] < o.幅 / 2 + 24) && !水辺(x, y); }).length;
+    const 道尻 = 皆.reduce((n, r) => n + 端ら(r).filter(([x, y]) => 内か(x, y, 60) && !皆.some((o) => o !== r && 近い(o.節, x, y)[0] < (o.幅 + r.幅) / 2 + 5) && !V.村.some((v) => Math.hypot(v.x - x, v.y - y) < v.r + 40)).length, 0);
+    確(`${名}：川も道も、野の中でぷつりと終わらない`, 川尻 === 0 && 道尻 === 0, `川${川.length}本 尻${川尻}・道${皆.length}本 端${道尻}`);
+    /* 続けて走る長さ。乗る … 川の上（見た目の幅の内）で向きがそろう。並ぶ … 別の道と三十〜百五十歩で向きがそろう */
+    const 続く = (ら, 当たるか) => ら.reduce((最, r) => { let 続 = 0; for (let i = 0; i + 1 < r.節.length; i++) { const [ax, ay] = r.節[i], [bx, by] = r.節[i + 1], L = Math.hypot(bx - ax, by - ay), 向 = Math.atan2(by - ay, bx - ax), m = Math.max(1, Math.round(L / 8)); for (let k = 0; k < m; k++) { const x = ax + (bx - ax) * (k + 0.5) / m, y = ay + (by - ay) * (k + 0.5) / m; 続 = 内か(x, y, 0) && 当たるか(r, x, y, 向) ? 続 + L / m : 0; 最 = Math.max(最, 続); } } return 最; }, 0);
+    const 乗 = 続く(街道, (r, x, y, 向) => 川.some((s) => { const [d, q] = 近い(s.節, x, y); return d < (s.見幅 || s.幅) / 2 + r.幅 / 2 && 揃う(向, q, 0.56); })), 並 = 続く(小道, (r, x, y, 向) => 皆.some((o) => { if (o === r) return false; const [d, q] = 近い(o.節, x, y); return d > 30 && d < 150 && 揃う(向, q, 0.26); }));
+    確(`${名}：街道が川の上を縫わず、小道がほかの道と並んで走らない`, 乗 < 60 && 並 <= 300, `川の上 ${Math.round(乗)}歩・並び ${Math.round(並)}歩`);
   }
   A.筋書きを解く();
 }

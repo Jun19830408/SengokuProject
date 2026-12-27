@@ -95,7 +95,7 @@ export function 遠近を作る(場, 宿) {
     if (!盤) { 進み = "地形を量っています"; yield; const it = 実の盤を量る段(実); for (;;) { const r = it.next(); if (r.done) { 盤 = 場.量った盤 = r.value; break; } yield; } }
     進み = "描く道具を支度しています"; yield;
     cv = document.createElement("canvas"); cv.setAttribute("aria-hidden", "true"); Object.assign(cv.style, { position: "absolute", left: "0", top: "0", width: "100%", height: "100%", display: "block" }); 宿.appendChild(cv); 寸を合わせる(1);
-    const 元質 = 質ら[軽 ? "軽" : "標準"], 我 = cv, h = 描き手を作る(cv, 盤, { ...元質, 日方: 28, 日高: 36, 霞: 9000, 筆: 当時の筆を作る(設.季 || "秋", !!実.野, !!実.城), 間引き: 2, 木明: 0.92, 木遠: 1200, 木残: 0.03 });
+    const 元質 = 質ら[軽 ? "軽" : "標準"], 我 = cv, h = 描き手を作る(cv, 盤, { ...元質, 日方: 28, 日高: 36, 霞: 9000, 筆: 当時の筆を作る(設.季 || "秋", !!実.野, !!実.城), 間引き: 2, 木明: 0.92, 木遠: 1200, 木残: 0.03, 木広: 3 });
     if (!h) { 失う(); return; }
     /* 描く装置が止まったとき（記憶が足りない・ほかの頁に取られた）は、軽い描き方で支度からやり直す。二度目なら諦める */
     cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (捨てた || 我 !== cv) return; if (軽) { 失う(); return; } 軽 = true; 番.据える(Math.max(番.質, 軽い質)); 片付ける(); 段 = "支度"; 支度の手 = null; });

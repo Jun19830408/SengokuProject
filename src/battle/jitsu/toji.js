@@ -51,6 +51,13 @@ const 田の季 = {
 };
 /* 平野の田と畑（街道ごとの戦場だけ。hirano.js）。田は、九十六歩（およそ一町）四方の区切りごとに向きと割り方を変え、作柄は広い斑でまとめる。
    畑は、うねの筋のある小さな区画。どちらの形も見映えのための仮のもの */
+/* 盤の外の道と川の線（chikei_jitsu.js 外線を描く）。引いた眺めでは、画素およそ二つぶんの幅を持たせる（盤の内の 地面 と同じ） */
+const 外の線筆 = `#ifdef SEN
+uniform float u_px;vec4 線値;
+/* x … 道の土、y … 水、z … 河原、w … 線の縁からの隔たり（歩。太らせたあと） */
+vec4 外の線(vec2 p){vec3 d=24.-textureLod(u_wl,(p-u_wq.xy)/u_wq.zw,0.).rgb*32.;float 歩=distance(vec3(p.x,0.,p.y),u_cam)/u_px,広=clamp(歩*.62-1.4,0.,9.),境=max(2.,歩*.6);float 切=smoothstep(0.,14.,length(max(vec2(0.),max(-p,p-u_f))));vec3 q=1.-smoothstep(vec3(-境),vec3(境),d-vec3(広,広,広*.6)-vec3(1.5,0.,2.));return vec4(q*切,min(min(d.x,d.y),d.z)-広);}
+#endif
+`;
 const 里の田畑 = `float 乱数(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}
 vec3 田の色(vec2 p,vec3 g,float k){if(k<.02)return g;vec2 z=textureLod(u_noise,p/2300.+.23,3.5).rg-.5,y=textureLod(u_noise,p/700.+.61,4.5).ba-.5;vec2 q=mat2(.978,.208,-.208,.978)*p+z*210.+y*34.;vec2 B=floor(q/96.),b=q-B*96.;float h1=乱数(B),h2=fract(h1*37.7),h3=fract(h1*91.3);vec2 e=min(b,96.-b);float 外縁=min(e.x,e.y);if(h1<.5)b=b.yx;
 float 段=h2<.45?5.:h2<.8?6.:4.,h=96./段,行=floor(b.y/h),割=乱数(B+vec2(行,3.7)),列数=割<.34?1.:割<.80?2.:3.,幅=96./列数,列=floor(b.x/幅);vec2 f=vec2(b.x-列*幅,b.y-行*h);float 縁=min(min(f.x,幅-f.x),min(f.y,h-f.y)),r=乱数(B*7.+vec2(列,行)*3.1+.5),r2=fract(r*17.31);
@@ -95,19 +102,43 @@ export const 当時の筆を作る = (季, 里 = false, 城 = false) => { const 
 #ifdef SOTO
 vec4 外田=textureLod(u_wt,(p-u_wr.xy)/u_wr.zw,0.);田k=mix(外田.r,田k,内);畑k=mix(外田.g,畑k,内);
 #endif
-g=田の色(p,g,田k);g=畑の色(p,g,畑k);}` : `g=田の色(p,g,w.z);`);
+g=田の色(p,g,田k);g=畑の色(p,g,畑k);}` : `if(w.z>.02){float 外れ=length(max(vec2(0.),max(-p,p-u_f)));g=田の色(p,g,w.z*(1.-smoothstep(20.,230.,外れ+(textureLod(u_noise,p/310.,0.).r-.5)*min(外れ,160.))));}`);      // 関ヶ原と長篠は、縁の田の色が帯になって外へ延びないように、縁の先で切れ切れに消す
   /* 田。川筋に沿わない升目でも並びが揃いすぎないよう、広い斑で曲げた升に畦を引く。遠くから見る一枚では畦を太く薄くする */
-  /* 里の街道と小道は、草に埋もれて途切れないように、道の土をはっきり出す */
-  if (里) 直す(`float e=d+(a.r-.5)*6.+(b.g-.5)*5.;float 土=1.-smoothstep(-8.,6.,e);`, `float e=d+(a.r-.5)*5.+(b.g-.5)*4.;float 土=1.-smoothstep(-6.5,7.,e);`);
-  if (里) { 直す(`vec4 地の色(vec2 p,vec3 n,float 凹,`, 里の田畑 + `vec4 地の色(vec2 p,vec3 n,float 凹,`); 出.外面 = 出.外面.replace(`uniform vec4 u_wr;`, `uniform vec4 u_wr;uniform sampler2D u_wt,u_wl;uniform vec4 u_wq;`);
-    /* 盤の外の道と川（chikei_jitsu.js 外線を描く）。盤の内の道の絵は、縁から先へ真っすぐ延びてしまうので、縁ですぐ消す */
-    直す(`float q=1.-smoothstep(-10.,200.,ol);`, `float q=1.-smoothstep(0.,16.,ol);`);
+  /* 里の街道と小道は、草に埋もれて途切れないように、道の土をはっきり出す（幅の狭い小道も、芯の土は必ず残す） */
+  if (里) 直す(`float e=d+(a.r-.5)*6.+(b.g-.5)*5.;float 土=1.-smoothstep(-8.,6.,e);`, `float e=d+(a.r-.5)*5.+(b.g-.5)*4.;float 土=max(1.-smoothstep(-6.5,7.,e),(1.-smoothstep(.4,3.0,d+(a.r-.5)*3.4))*.70);`);
+  /* 盤の外の道と川。盤の内の道の絵は、縁から先へ真っすぐ延びてしまうので、縁ですぐ消す */
+  出.外面 = 出.外面.replace(`uniform vec4 u_wr;`, `uniform vec4 u_wr;uniform sampler2D u_wt,u_wl;uniform vec4 u_wq;`); 直す(`vec4 地の色(vec2 p,vec3 n,float 凹,`, 外の線筆 + `vec4 地の色(vec2 p,vec3 n,float 凹,`);
+  直す(`float q=1.-smoothstep(-10.,200.,ol);`, `float q=1.-smoothstep(0.,16.,ol);`);
+  直す(`vec4 k=度(p),w=岸(p);mat2 r1`, `vec4 k=度(p),w=岸(p);
+#ifdef SEN
+{vec4 線=線値=外の線(p);k.x=max(k.x,線.x*.68);w.y=max(w.y,線.y);w.x=max(w.x,線.z*(1.-w.y)*.9);}
+#endif
+mat2 r1`);
+  直す(`林=smoothstep(.25,.75,k.z);`, `林=smoothstep(.25,.75,k.z);
+#ifdef SEN
+林*=smoothstep(1.,9.,線値.w);
+#endif
+`);
+  if (里) { 直す(`vec4 地の色(vec2 p,vec3 n,float 凹,`, 里の田畑 + `vec4 地の色(vec2 p,vec3 n,float 凹,`);
+    /* 平地の微高地の縁（二、三歩の高さの短い斜面）は、引いた眺めでは黒い輪の筋に、中ほどの眺めでは黒いしみに見えるので、緩い傾きの陰りだけを弱める（盤ぜんぶの一枚では強く、近くの一枚では軽く）。山の斜面は元のまま */
+    直す(`void main(){vec4 f=面(p);vec3 n=normalize(f.xyz*2.-1.);`, `void main(){vec4 f=面(p);vec3 n=normalize(f.xyz*2.-1.);
+#ifdef TOOKU
+{float k=smoothstep(.030,.080,1.-n.y);n=normalize(vec3(n.x*mix(.30,1.,k),n.y,n.z*mix(.30,1.,k)));f.w=mix(.5+(f.w-.5)*.4,f.w,k);}
+#else
+{float k=smoothstep(.035,.090,1.-n.y);n=normalize(vec3(n.x*mix(.58,1.,k),n.y,n.z*mix(.58,1.,k)));f.w=mix(.5+(f.w-.5)*.65,f.w,k);}
+#endif
+`);
     /* 盤の外の林は、近くから見ると梢の模様が大きすぎるので、近くでは暗い地だけにして、木を立てて見せる（hirano.js 盤の外の草木） */
-    直す(`smoothstep(.25,.75,k.z));o=vec4(調(霞(g,v)),1.);`, `smoothstep(.25,.75,k.z)*smoothstep(500.,1500.,D));o=vec4(調(霞(g,v)),1.);`);
-    直す(`vec4 k=度(p),w=岸(p);mat2 r1`, `vec4 k=度(p),w=岸(p);
+    直す(`林=smoothstep(.25,.75,k.z);`, `林=smoothstep(.25,.75,k.z)*smoothstep(500.,1500.,D);`);
+    直す(`o=vec4(調(霞(g,v)),1.);`, `
+#ifdef UMI
+g=mix(g,vec3(.123,.175,.132),smoothstep(.40,.54,textureLod(u_wt,(p-u_wr.xy)/u_wr.zw,0.).b));
+#endif
+o=vec4(調(霞(g,v)),1.);`);
+    直す(`
+mat2 r1`, `
 #ifdef SOTO
-{vec4 線=textureLod(u_wl,(p-u_wq.xy)/u_wq.zw,0.);線.rgb*=smoothstep(0.,14.,length(max(vec2(0.),max(-p,p-u_f))));k.x=max(k.x,smoothstep(.42,.96,線.r)*.68);w.y=max(w.y,smoothstep(.18,.62,線.g));w.x=max(w.x,smoothstep(.15,.7,線.b)*(1.-w.y)*.9);
-float 海=textureLod(u_wt,(p-u_wr.xy)/u_wr.zw,0.).b*smoothstep(0.,14.,length(max(vec2(0.),max(-p,p-u_f))));w.y=max(w.y,smoothstep(.46,.54,海));w.x=max(w.x,smoothstep(.16,.40,海)*(1.-w.y)*.9);}
+{float 海=textureLod(u_wt,(p-u_wr.xy)/u_wr.zw,0.).b*smoothstep(0.,14.,length(max(vec2(0.),max(-p,p-u_f))));w.y=max(w.y,smoothstep(.46,.54,海));w.x=max(w.x,smoothstep(.16,.40,海)*(1.-w.y)*.9);}
 #endif
 mat2 r1`); }
   else 直す(`vec4 地の色(vec2 p,vec3 n,float 凹,`, `vec3 田の色(vec2 p,vec3 g,float k){if(k<.02)return g;vec2 z=textureLod(u_noise,p/2300.+.23,3.5).rg-.5,y=textureLod(u_noise,p/760.+.61,4.5).ba-.5;vec2 q=mat2(.978,.208,-.208,.978)*p+z*420.+y*70.;float 行=floor(q.y/15.),幅=24.+26.*fract(sin(行*311.7)*9631.3),x=q.x/幅+7.*fract(sin(行*127.1)*43758.5),列=floor(x);vec2 f=vec2(fract(x)*幅,fract(q.y/15.)*15.);float 縁=min(min(f.x,幅-f.x),min(f.y,15.-f.y)),r=fract(sin(dot(vec2(列,行),vec2(12.9898,78.233)))*43758.5453),r2=fract(r*17.31);

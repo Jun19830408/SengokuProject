@@ -7,7 +7,8 @@
      二、縄張り（曲輪・門・枡形・矢倉・堀）と、城の内の地の名は、これまでの盤と同じである
      三、寄せ手・後詰・前構えの席と付城は、盤の内の乾いた所に立ち、城山の内に入らず、重ならない
      四、外の門のどれにも、深い水を渡らずに寄せられる
-     五、川は堀のすぐ外を通らず、流れの末は本流・海・盤の縁のどれかに着く
+     五、川は堀のすぐ外を通らず、流れの末は本流・海・盤の縁のどれかに着く。道の端は、城・村・ほかの道・盤の縁のどれかに着き、
+         小道はほかの道のすぐ脇を並んで走らない
      六、曲輪は内ほど高く、坂の足は城山の内で一である。水堀の水は岸より低い
      七、日暮れの刻と後詰の来る刻は、真っすぐの道のりより短くならず、遠回りの分だけ延びる
      八、立つもの（石垣・塀・門・矢倉・御殿）の絵の頂に、数でないものが無い。門が破れれば積み直す
@@ -100,7 +101,14 @@ for (const id of 見本) {
       const [x, y] = L[L.length - 1]; if (x < 60 || y < 60 || x > 実.FW - 60 || y > 実.FH - 60) continue;
       const 川へ = Math.min(...実.川.filter((o) => o !== r).flatMap((o) => o.節.slice(1).map((q, i) => { const p = o.節[i], dx = q[0] - p[0], dy = q[1] - p[1], t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) - o.幅 / 2; }))); if (川へ > 40 && !濡れ(x, y)) 宙.push(r.名); }
     確('川は、堀の外の際から五十五歩より外を通る', 堀際.length === 0, `川 ${実.川.length}本 ${[...new Set(堀際)].join('・')}`);
-    確('流れの末は、本流か海か盤の縁に着く', 宙.length === 0, 宙.join('・')); }
+    確('流れの末は、本流か海か盤の縁に着く', 宙.length === 0, 宙.join('・'));
+    const 近い = (P, x, y) => { let d = 1e9, 向 = 0; for (let i = 0; i + 1 < P.length; i++) { const [ax, ay] = P[i], dx = P[i + 1][0] - ax, dy = P[i + 1][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), e = Math.hypot(x - ax - dx * t, y - ay - dy * t); if (e < d) { d = e; 向 = Math.atan2(dy, dx); } } return [d, 向]; };
+    const 小道 = 実.野道 || [], 皆 = [...実.道, ...小道], 端 = [], 並ぶ = [];
+    for (const r of 皆) for (const [x, y] of [r.節[0], r.節[r.節.length - 1]]) { if (x < 60 || y < 60 || x > 実.FW - 60 || y > 実.FH - 60 || 隔(x, y) < 60) continue;
+      if (皆.some((o) => o !== r && 近い(o.節, x, y)[0] < (o.幅 + r.幅) / 2 + 5) || 実.村.some((v) => Math.hypot(v.x - x, v.y - y) < v.r + 40)) continue; 端.push(`${r.名}(${Math.round(x)},${Math.round(y)})`); }
+    for (const r of 小道) { let 続 = 0, 最 = 0; for (let i = 0; i + 1 < r.節.length; i++) { const [ax, ay] = r.節[i], [bx, by] = r.節[i + 1], x = (ax + bx) / 2, y = (ay + by) / 2, 向 = Math.atan2(by - ay, bx - ax); 続 = 皆.some((o) => { if (o === r) return false; const [d, q] = 近い(o.節, x, y); return d > 30 && d < 150 && Math.abs(Math.sin(q - 向)) < 0.26; }) ? 続 + Math.hypot(bx - ax, by - ay) : 0; 最 = Math.max(最, 続); } if (最 > 300) 並ぶ.push(r.名); }
+    確('道の端は、城か村かほかの道か盤の縁に着く', 端.length === 0, `道 ${皆.length}本 ${端.join('・')}`);
+    確('小道は、ほかの道のすぐ脇を並んで走らない', 並ぶ.length === 0, 並ぶ.join('・')); }
 
   /* 六　高さ */
   { const 手 = A.足もとを作る(場), 外の際 = 実.城.形.外, 盛 = (x, y) => 手.高(x, y) - 実.城.台丈(x, y), 素 = 盛(m.cx + 外の際[0] + 11, m.cy + 200);      // 盛 … 土地の高さからの高まり（岡城のように、城の内の土地そのものに谷があっても量れる）
