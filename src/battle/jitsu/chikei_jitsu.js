@@ -11,13 +11,13 @@ import { 城の静かなものを組む, 城の動くものを組む, 曲輪を�
 const 屋根 = { 瓦: [0.16, 0.172, 0.188], 板: [0.27, 0.225, 0.175], 茅: (r) => [0.30 + r * 0.08, 0.245 + r * 0.065, 0.155 + r * 0.03] };
 
 /* 盤の外の街道・小道・川（街道ごとの戦場だけ。jitsu.js 外線）。盤の端で道と川がぷつりと切れて見えないよう、元のひろがりの端まで、六歩を一つの点にした絵に引く。
-   線の縁からの隔たりを色の濃さで書く（24 − 濃さ×32 歩。線の内は負）。赤 … 道、緑 … 水、青 … 河原。ひろがりの端の百六十歩で消えてゆく。
+   線の縁からの隔たりを色の濃さで書く（24 − 濃さ×32 歩。線の内は負）。赤 … 道、緑 … 水、青 … 河原。ひろがりの端（端 歩）で消えてゆく。点に細さ（四つめ）があれば、その分だけ線を細くする。
    一度読むだけで、近くでは細く、遠くでは太く描ける（toji.js 外の線筆） */
-function 外線を描く({ 角: [x0, y0, w, h], 道, 川 }, FW, FH) { const 内か = (x, y) => x > 90 && y > 90 && x < FW - 90 && y < FH - 90; const k = 1 / 6, cw = Math.round(w * k), ch = Math.round(h * k), c = 画布(cw, ch), g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, cw, ch); g.lineCap = g.lineJoin = "round"; g.globalCompositeOperation = "lighten";
-  const 図 = (ら, 色, 幅) => { const 束 = new Map(); for (const r of ら) { const v = 幅(r), P = r.節; if (!(v > 0)) continue; if (!束.has(v)) 束.set(v, new Path2D()); const q = 束.get(v); let 続 = false; for (let i = 0; i + 1 < P.length; i++) { const [ax, ay] = P[i], [bx, by] = P[i + 1]; if (内か(ax, ay) && 内か(bx, by)) { 続 = false; continue; } if (!続) q.moveTo((ax - x0) * k, (ay - y0) * k); q.lineTo((bx - x0) * k, (by - y0) * k); 続 = true; } }
+function 外線を描く({ 角: [x0, y0, w, h], 道, 川, 端 = 160 }, FW, FH) { const 内か = (x, y) => x > 90 && y > 90 && x < FW - 90 && y < FH - 90; const k = 1 / 6, cw = Math.round(w * k), ch = Math.round(h * k), c = 画布(cw, ch), g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, cw, ch); g.lineCap = g.lineJoin = "round"; g.globalCompositeOperation = "lighten";
+  const 図 = (ら, 色, 幅) => { const 束 = new Map(); for (const r of ら) { const 太 = 幅(r), P = r.節; if (!(太 > 0)) continue; let 前 = null; for (let i = 0; i + 1 < P.length; i++) { const [ax, ay, , a = 1] = P[i], [bx, by, , b = 1] = P[i + 1]; if (内か(ax, ay) && 内か(bx, by)) { 前 = null; continue; } const 細 = (a + b) / 2, v = 細 < 1 ? Math.round(太 * 細 - 30 * (1 - 細)) : 太; if (!束.has(v)) 束.set(v, new Path2D()); const q = 束.get(v); if (前 !== q) q.moveTo((ax - x0) * k, (ay - y0) * k); q.lineTo((bx - x0) * k, (by - y0) * k); 前 = q; } }
     for (let s = 0; s < 16; s++) { g.strokeStyle = 色(Math.round((s + 1) / 16 * 255)); for (const [v, q] of 束) { const w = v + (22 - s * 2) * 2; if (w > 0) { g.lineWidth = Math.max(0.4, w * k); g.stroke(q); } } } };
   図(川, (v) => `rgb(0,0,${v})`, (r) => (r.河原 ? r.幅 + Math.max(6, r.河原 - 20) : 0)); 図(川, (v) => `rgb(0,${v},0)`, (r) => Math.max(8, r.幅)); 図(道, (v) => `rgb(${v},0,0)`, (r) => r.幅);
-  g.globalCompositeOperation = "source-over"; const 及 = 160 * k; for (const [ax, ay, bx, by, x, y, a, b] of [[0, 0, 及, 0, 0, 0, 及, ch], [cw, 0, cw - 及, 0, cw - 及, 0, 及, ch], [0, 0, 0, 及, 0, 0, cw, 及], [0, ch, 0, ch - 及, 0, ch - 及, cw, 及]]) { const q = g.createLinearGradient(ax, ay, bx, by); q.addColorStop(0, "rgba(0,0,0,1)"); q.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = q; g.fillRect(x, y, a, b); }
+  g.globalCompositeOperation = "source-over"; const 及 = 端 * k; for (const [ax, ay, bx, by, x, y, a, b] of [[0, 0, 及, 0, 0, 0, 及, ch], [cw, 0, cw - 及, 0, cw - 及, 0, 及, ch], [0, 0, 0, 及, 0, 0, cw, 及], [0, ch, 0, ch - 及, 0, ch - 及, cw, 及]]) { const q = g.createLinearGradient(ax, ay, bx, by); q.addColorStop(0, "rgba(0,0,0,1)"); q.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = q; g.fillRect(x, y, a, b); }
   return c; }
 
 /* 量りは一秒あまりかかるので、段に割って少しずつ進められるようにする（一段ごとに、その段の名を返す） */

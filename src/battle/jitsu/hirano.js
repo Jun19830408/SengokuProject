@@ -20,7 +20,7 @@
 import { clamp, mix, sm } from "./gl.js";
 import { 乱 } from "./sozai.js";
 import { 揺らぎ } from "./buhin.js";
-import { 川を整える } from "./shirogata.js";
+import { 川を整える, 合流を細める } from "./shirogata.js";
 
 const 種を = (名) => { let h = 2166136261; for (const c of String(名 || "")) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 /* 升の並びを、行と列の移る平均で均す（半幅 r 升を n 度） */
@@ -70,12 +70,13 @@ export function 平野を読む(元, 層, 城 = null) {
   const 広 = (() => { const a = ならす(平.V.map((p, o) => p * 均[o]), w, h, 16, 2), b = ならす(平.V, w, h, 16, 2); return { V: a.map((v, o) => (b[o] > 0.02 ? v / b[o] : 均[o])), w, h, s }; })();
 
   /* ---- 川。角をなめらかにし、幅に応じて細かく曲がらせる（平らな所だけ。広い川は実際の川筋のまま）。広い川から先に直し、枝の川の口は、直した本の川へ付け直す ---- */
-  const n1 = 揺らぎ(種 % 997 + 11), 順 = 元.川.map((r, i) => i).sort((a, b) => 元.川[b].幅 - 元.川[a].幅), 川 = 元.川.slice(); const 済川 = [];
+  const n1 = 揺らぎ(種 % 997 + 11), 順 = 元.川.map((r, i) => i).sort((a, b) => 元.川[b].幅 - 元.川[a].幅); let 川 = 元.川.slice(); const 済川 = [];
   for (const k of 順) { const r = 元.川[k]; if (r.点.length < 2) continue; const P = 刻み直す(r.点, 40), Q = 点をならす(点をならす(P, 3), 2), 波 = clamp(r.幅 * 11, 230, 620), 振 = r.幅 >= 60 ? 0 : 波 * 0.21, 出 = Q.map((p, i) => { const a = Q[Math.max(0, i - 1)], b = Q[Math.min(Q.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, f = 読む(平, p[0], p[1]), 端 = Math.min(1, Math.min(i, Q.length - 1 - i) / 5), 揺 = (n1((p[0] + ox) / 波, (p[1] + oy) / 波) + 0.45 * n1((p[0] + ox) / 波 * 2.3 + 17, (p[1] + oy) / 波 * 2.3)) * 振 * f * 端; return [mix(P[i][0], p[0], f) - (b[1] - a[1]) / l * 揺, mix(P[i][1], p[1], f) + (b[0] - a[0]) / l * 揺, p[2]]; });
     /* 枝の口（元の点が、ほかの川の元の点のすぐそばで尽きる所） */
     for (const [端, 向] of [[0, 1], [出.length - 1, -1]]) { const 元点 = r.点[端 ? r.点.length - 1 : 0]; let 良 = null; for (const q of 済川) { const a = 近い点(q.元, 元点[0], 元点[1]); if (a && a.d < 70) { const b = 近い点(q.節, 出[端][0], 出[端][1]); if (b && (!良 || b.d < 良.d)) 良 = b; } }
       if (良) { const dx = 良.x - 出[端][0], dy = 良.y - 出[端][1]; for (let m = 0; m < 7; m++) { const i = 端 + 向 * m; if (i < 0 || i >= 出.length) break; const t = 1 - sm(0, 7, m); 出[i][0] += dx * t; 出[i][1] += dy * t; } } }
     済川.push({ 元: r.点, 節: 出 }); 川[k] = { ...r, 点: 出 }; }
+  川 = 合流を細める(川, 元.川, FW, FH, 層.水);
   /* ---- 街道。平らな所では、幅の広いゆるい曲がりをつける（端と、まん中の通る所はほとんど動かさない） ---- */
   const 街道 = 元.道.map((r) => { const P = 刻み直す(r.点, 60), 出 = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, 揺 = (n1((p[0] + ox) / 640 + 41, (p[1] + oy) / 640) + 0.4 * n1((p[0] + ox) / 250 + 7, (p[1] + oy) / 250)) * 74 * 読む(平, p[0], p[1]) * Math.min(1, Math.min(i, P.length - 1 - i) / 5); return [p[0] - (b[1] - a[1]) / l * 揺, p[1] + (b[0] - a[0]) / l * 揺, ...p.slice(2)]; }); return { ...r, 点: 点をならす(出, 2) }; });
   { const 広い順 = 川.filter((r) => r && r.点.length > 1).sort((a, b) => b.幅 - a.幅), 動かすなか = (x, y) => (城 && 城.隔て(x, y) < 90) || 水を(x, y) > 0.3; 街道.forEach((r, i) => { 街道[i] = { ...r, 点: 川から離す(r, 広い順, 動かすなか) }; }); }
@@ -92,36 +93,43 @@ export function 平野を読む(元, 層, 城 = null) {
   const 村隔 = (() => { const V = new Float32Array(N).fill(900); for (const v of 村) for (let j = Math.max(0, Math.ceil((v.y - 900 - v.r) / s)); j <= Math.min(h - 1, (v.y + 900 + v.r) / s); j++) for (let i = Math.max(0, Math.ceil((v.x - 900 - v.r) / s)); i <= Math.min(w - 1, (v.x + 900 + v.r) / s); i++) { const d = Math.hypot(i * s - v.x, j * s - v.y) - v.r, o = j * w + i; if (d < V[o]) V[o] = d; } return { V, w, h, s }; })();
 
   /* ---- 小道。街道から、傾き・森・川を避けて広がる道のりの木を作り、村からそれを街道までたどる（途中で、先に引いた小道に合わされば、そこで終わる） ---- */
-  const 野道 = 小道を引く({ 元, 村, 川, 平, 林均, 林いっぱい, 川隔, 水を, n1, ox, oy, 城 });
+  const 野道 = 小道を引く({ 元, 村, 川, 平, 高: { V: 均, w, h, s }, 林均, 林いっぱい, 水を, n1, ox, oy, 城 });
   const 出 = { 種, ox, oy, 層: { 平, 広, 川隔, 道隔, 村隔 }, 川, 村, 野道, 街道: 元.道 }; 控え.set(鍵, 出); return 出;
 }
 
-function 小道を引く({ 元, 村, 川, 平, 林均, 林いっぱい, 水を, n1, ox, oy, 城 }) {
+function 小道を引く({ 元, 村, 川, 平, 高, 林均, 林いっぱい, 水を, n1, ox, oy, 城 }) {
   /* 升は、元のひろがりの四方に四百歩の余りを取る（余りが無いと、縁のすぐ外の村から引いた小道が、縁の升に沿って真横に走る） */
-  const { FW, FH } = 元, g = 50, 余 = 400, w = Math.floor((FW + 2 * 余) / g) + 1, h = Math.floor((FH + 2 * 余) / g) + 1, N = w * h, 重 = new Float32Array(N), ずらす = (P) => P.map((p) => [p[0] + 余, p[1] + 余]), 太 = 線の隔たり(川.filter((r) => r.幅 >= 40 || r.河原).map((r) => ({ 節: ずらす(r.点), 半: r.幅 / 2 + 6 })), w, h, g, 60), 細 = 線の隔たり(川.filter((r) => r.幅 < 40 && !r.河原).map((r) => ({ 節: ずらす(r.点), 半: r.幅 / 2 })), w, h, g, 60);
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i, x = i * g - 余, y = j * g - 余; 重[o] = 太.V[o] < 26 || 水を(x, y) > 0.02 || (城 && 城.隔て(x, y) < 70) ? 1e6 : 1 + (1 - 読む(平, x, y)) * 5 + 読む(林均, x, y) / 林いっぱい * 1.6 + (細.V[o] < 30 ? 1.4 : 0) + (n1((x + ox) / 330, (y + oy) / 330) + 0.5) * 1.5; }
-  /* 街道の升から広げる（重さの小さい順に取り出す山）。小道を一本引くたびに、その升も〇にして広げ直す */
+  const { FW, FH } = 元, g = 50, 余 = 400, w = Math.floor((FW + 2 * 余) / g) + 1, h = Math.floor((FH + 2 * 余) / g) + 1, N = w * h, 重 = new Float32Array(N), 丈 = new Float32Array(N), ずらす = (P) => P.map((p) => [p[0] + 余, p[1] + 余]), 太 = 線の隔たり(川.filter((r) => r.幅 >= 40 || r.河原).map((r) => ({ 節: ずらす(r.点), 半: r.幅 / 2 + 6 })), w, h, g, 60), 細 = 線の隔たり(川.filter((r) => r.幅 < 40 && !r.河原).map((r) => ({ 節: ずらす(r.点), 半: r.幅 / 2 })), w, h, g, 60);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i, x = i * g - 余, y = j * g - 余; 丈[o] = 読む(高, x, y); 重[o] = 太.V[o] < 26 || 水を(x, y) > 0.02 || (城 && 城.隔て(x, y) < 70) ? 1e6 : 1 + (1 - 読む(平, x, y)) * 2.2 + 読む(林均, x, y) / 林いっぱい * 1.6 + (細.V[o] < 30 ? 1.4 : 0) + (n1((x + ox) / 330, (y + oy) / 330) + 0.5) * 1.5; }
+  /* 街道の升から広げる（重さの小さい順に取り出す山）。登り下りは傾きに応じて重くする（山では、尾根をまっすぐ越えずに、谷や斜面の横手を縫う）。小道を一本引くたびに、その升も〇にして広げ直す */
   const 距 = new Float64Array(N).fill(1e9), 親 = new Int32Array(N).fill(-1), 山 = [], 入れる = (o, v) => { 山.push([v, o]); let i = 山.length - 1; while (i) { const p = (i - 1) >> 1; if (山[p][0] <= 山[i][0]) break; [山[p], 山[i]] = [山[i], 山[p]]; i = p; } }, 出す = () => { const t = 山[0], e = 山.pop(); if (山.length) { 山[0] = e; let i = 0; for (;;) { let m = i; const l = i * 2 + 1; if (l < 山.length && 山[l][0] < 山[m][0]) m = l; if (l + 1 < 山.length && 山[l + 1][0] < 山[m][0]) m = l + 1; if (m === i) break; [山[m], 山[i]] = [山[i], 山[m]]; i = m; } } return t; };
   for (const r of 元.道) for (const [x, y] of 刻み直す(r.点, 25)) { const i = Math.round((x + 余) / g), j = Math.round((y + 余) / g); if (i < 0 || j < 0 || i >= w || j >= h) continue; const o = j * w + i; if (距[o]) { 距[o] = 0; 入れる(o, 0); } }
-  const 広げる = () => { while (山.length) { const [v, o] = 出す(); if (v > 距[o] || v > 1e5) continue; const i = o % w, j = (o / w) | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, y = j + b; if ((!a && !b) || x < 0 || y < 0 || x >= w || y >= h) continue; const q = y * w + x, c = v + (重[o] + 重[q]) / 2 * (a && b ? 1.4142 : 1); if (c < 距[q]) { 距[q] = c; 親[q] = o; 入れる(q, c); } } } }; 広げる();
-  /* 野の小道のゆるい曲がり。広い川・海・城の堀へは寄せない */
-  const うねる = (P) => P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, 揺 = (n1((p[0] + ox) / 430 + 11, (p[1] + oy) / 430 + 3) + 0.45 * n1((p[0] + ox) / 170 + 5, (p[1] + oy) / 170 + 29)) * 110 * 読む(平, p[0], p[1]) * Math.min(1, Math.min(i, P.length - 1 - i) / 4), x = p[0] - (b[1] - a[1]) / l * 揺, y = p[1] + (b[0] - a[0]) / l * 揺; return 読む(太, x + 余, y + 余) < 40 || 水を(x, y) > 0.02 || (城 && 城.隔て(x, y) < 90) ? p : [x, y]; });
+  const 広げる = () => { while (山.length) { const [v, o] = 出す(); if (v > 距[o] || v > 1e5) continue; const i = o % w, j = (o / w) | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, y = j + b; if ((!a && !b) || x < 0 || y < 0 || x >= w || y >= h) continue; const q = y * w + x, 足 = a && b ? 1.4142 : 1, 坂 = Math.abs(丈[q] - 丈[o]) / (g * 足), c = v + (重[o] + 重[q]) / 2 * 足 * (1 + 6 * 坂 + 60 * 坂 * 坂); if (c < 距[q]) { 距[q] = c; 親[q] = o; 入れる(q, c); } } } }; 広げる();
+  /* 小道のゆるい曲がり（野では大きく、斜面では小さく）。広い川・海・城の堀へは寄せない */
+  const うねる = (P) => P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, 揺 = (n1((p[0] + ox) / 430 + 11, (p[1] + oy) / 430 + 3) + 0.45 * n1((p[0] + ox) / 170 + 5, (p[1] + oy) / 170 + 29)) * 110 * mix(0.55, 1, 読む(平, p[0], p[1])) * Math.min(1, Math.min(i, P.length - 1 - i) / 4), x = p[0] - (b[1] - a[1]) / l * 揺, y = p[1] + (b[0] - a[0]) / l * 揺; return 読む(太, x + 余, y + 余) < 40 || 水を(x, y) > 0.02 || (城 && 城.隔て(x, y) < 90) ? p : [x, y]; });
   /* 街道か、先に引いた小道に、いちばん近い村から順につなぐ（二本の小道が、すぐ隣を並んで走らないように） */
   const 道ら = [], 残 = 村.filter((v) => !v.道).map((v) => ({ v, o: clamp(Math.round((v.y + 余) / g), 0, h - 1) * w + clamp(Math.round((v.x + 余) / g), 0, w - 1) })); let 番 = 0;
-  while (残.length) { let 次 = 0; for (let i = 1; i < 残.length; i++) if (距[残[i].o] < 距[残[次].o]) 次 = i; const [{ v, o: 始 }] = 残.splice(次, 1); if (距[始] > 4000) break;
+  const つなぐ = () => { while (残.length) { let 次 = 0; for (let i = 1; i < 残.length; i++) if (距[残[i].o] < 距[残[次].o]) 次 = i; if (距[残[次].o] > 12000) return; const [{ v, o: 始 }] = 残.splice(次, 1);
     const P = [[v.x, v.y]], 升 = []; for (let o = 始; o >= 0; o = 親[o]) { 升.push(o); if (o !== 始) P.push([(o % w) * g - 余, ((o / w) | 0) * g - 余]); }
-    for (const o of 升) if (距[o] > 0) { 距[o] = 0; 親[o] = -1; 入れる(o, 0); } 広げる();
+    const 縁へ = 距[升[升.length - 1]] > 0; for (const o of 升) if (距[o] > 0) { 距[o] = 0; 親[o] = -1; 入れる(o, 0); } 広げる();
     /* 口は、街道か、先に引いた小道の線の上に合わせる */
     const 末 = P[P.length - 1]; let 良 = null; for (const r of [...元.道.map((d) => d.点), ...道ら.map((d) => d.点)]) { const a = 近い点(r, 末[0], 末[1]); if (a && (!良 || a.d < 良.d)) 良 = { d: a.d, x: a.x, y: a.y, 端: [r[0], r[r.length - 1]].find((e) => Math.hypot(e[0] - a.x, e[1] - a.y) < 45) }; }
     if (良 && 良.d < 240) P.push(良.端 ? [良.端[0], 良.端[1]] : [良.x, 良.y]);      // 道の端のすぐそばに合わさるなら、端そのものへつなぐ（端だけが短く余らないように）
-    if (P.length < 3) continue; 道ら.push({ 名: `小道${++番}`, 幅: 5, 点: 点をならす(うねる(点をならす(点をならす(刻み直す(P, 40), 3), 2)), 1) }); }
+    if (P.length < 3) continue; 道ら.push({ 名: `小道${++番}`, 幅: 5, 点: 点をならす(うねる(点をならす(点をならす(刻み直す(P, 40), 3), 2)), 1), ...(縁へ && !(良 && 良.d < 240) ? { 縁: 1 } : {}) }); } }; つなぐ();      // 縁 … 終いが、ほかの道でなく、元のひろがりの縁（jitsu.js 先へ延ばす）
+  /* 広い川の向こうなど、街道からは行けない村。盤の外から入ってくる道が一本あるものとして縁から引き、あとは村から村へつなぐ（縁の重さ 四十 … 千歩ほどの道のりの分だけ、縁より村を選ぶ）。
+     縁へも出られない村は、河原のある川（歩いて渡れる）を渡る道を引く。それでも残る村どうしは、村のあいだだけをつなぐ */
+  if (残.length) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; if ((!i || !j || i === w - 1 || j === h - 1) && 重[o] < 1e5 && 距[o] > 12000) { 距[o] = 40; 親[o] = -1; 入れる(o, 40); } } 広げる(); つなぐ(); }
+  if (残.length) { const 渡れる = 線の隔たり(川.filter((r) => r.河原).map((r) => ({ 節: ずらす(r.点), 半: r.幅 / 2 + 6 })), w, h, g, 60); for (let o = 0; o < N; o++) { if (重[o] > 1e5 && 渡れる.V[o] < 26 && !(水を((o % w) * g - 余, ((o / w) | 0) * g - 余) > 0.02) && !(城 && 城.隔て((o % w) * g - 余, ((o / w) | 0) * g - 余) < 70)) 重[o] = 12; if (距[o] < 1e5) 入れる(o, 距[o]); } 広げる(); つなぐ(); }
+  while (残.length) { const { o } = 残.shift(); 距[o] = 0; 親[o] = -1; 入れる(o, 0); 広げる(); つなぐ(); }
   /* 街道の終わり（行き先の城の所。野の戦では城を描かない）が野の中でぷつりと切れないように、いちばん近い村か道まで、小道でつなぐ */
   const 升へ = (x, y) => clamp(Math.round((y + 余) / g), 0, h - 1) * w + clamp(Math.round((x + 余) / g), 0, w - 1);
   if (!城) for (const r of 元.道) for (const [ex, ey] of [r.点[0], r.点[r.点.length - 1]]) { if (ex < 60 || ey < 60 || ex > FW - 60 || ey > FH - 60 || 村.some((v) => Math.hypot(v.x - ex, v.y - ey) < v.r + 40)) continue; const ほか = [...元.道.filter((q) => q !== r), ...道ら].map((q) => q.点); if (ほか.some((P) => 近い点(P, ex, ey).d < 25)) continue;
     /* 来た街道のすぐ脇は通らない（並んで走るため）。その分の重さは、済んだら戻す */
     const 控 = new Map(); for (const [x, y] of 刻み直す(r.点, 25)) { if (Math.hypot(x - ex, y - ey) < 130) continue; const o = 升へ(x, y); for (const q of [o, o - 1, o + 1, o - w, o + w]) if (q >= 0 && q < N && !控.has(q)) { 控.set(q, 重[q]); 重[q] += 14; } }
-    const 始 = 升へ(ex, ey); 距.fill(1e9); 親.fill(-1); 山.length = 0; 距[始] = 0; 入れる(始, 0); 広げる(); for (const [q, v] of 控) 重[q] = v;
-    let 良 = null; const 見る = (x, y, 足) => { const o = 升へ(x, y), v = 距[o] + 足; if (v < 1e5 && (!良 || v < 良.v)) 良 = { v, o, x, y }; }; for (const v of 村) 見る(v.x, v.y, 0); for (const P of ほか) for (const [x, y] of 刻み直す(P, 50)) if (近い点(r.点, x, y).d > 100) 見る(x, y, 6); if (!良 || 良.v > 400) continue;
+    let 良 = null; const 始 = 升へ(ex, ey), 見る = (x, y, 足) => { const o = 升へ(x, y), v = 距[o] + 足; if (v < 1e5 && (!良 || v < 良.v)) 良 = { v, o, x, y }; }, 探す = () => { 距.fill(1e9); 親.fill(-1); 山.length = 0; 距[始] = 0; 入れる(始, 0); 広げる(); for (const v of 村) 見る(v.x, v.y, 0); for (const P of ほか) for (const [x, y] of 刻み直す(P, 50)) if (近い点(r.点, x, y).d > 100) 見る(x, y, 6); }; 探す();
+    /* 広い川の岸で終わっている街道は、升がふさがっていてどこへも出られない。川を歩いて渡るつもりで、もう一度探す */
+    if (!良) { for (let o = 0; o < N; o++) if (太.V[o] < 26 && 重[o] > 1e5 && !(水を((o % w) * g - 余, ((o / w) | 0) * g - 余) > 0.02)) { if (!控.has(o)) 控.set(o, 重[o]); 重[o] = 4; } 探す(); }
+    for (const [q, v] of 控) 重[q] = v; if (!良 || 良.v > 1500) continue;
     const P = [[良.x, 良.y]]; for (let o = 親[良.o]; o >= 0; o = 親[o]) P.push([(o % w) * g - 余, ((o / w) | 0) * g - 余]); P[P.length - 1] = [ex, ey]; if (P.length < 3) continue; 道ら.push({ 名: `小道${++番}`, 幅: 5, 点: 点をならす(うねる(点をならす(点をならす(刻み直す(P, 40), 3), 2)), 1) }); }
   return 道ら; }
 

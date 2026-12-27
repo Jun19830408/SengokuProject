@@ -110,7 +110,7 @@ const 走らせる = async (s, 月数) => {
   const rc = async (t) => { const el = btn(t); if (!el) return false; await click(el); return true; };
   await act(async () => { root.render(React.createElement(App)); }); await flush(); await flush();
   await rc('続きから'); await flush(); await flush();
-  let 送った = 0, 詰まり = false, 戦 = false;
+  let 送った = 0, 詰まり = false, 戦 = false, 待ち = 0;
   for (let step = 0; step < 80 && 送った < 月数; step++) {
     if (btn('自ら采を執る') || btn('合戦開始') || btn('籠もったまま')) 戦 = true;
     if (await rc('籠もったまま') || await rc('正面から当たる') || await rc('自ら采を執る') || await rc('合戦開始') || await rc('委ねて結果を見る')
@@ -119,6 +119,8 @@ const 走らせる = async (s, 月数) => {
     if (btn('籠城して待つ')) { await rc('籠城して待つ'); continue; }
     const 次 = btns().find((b) => b.textContent.includes('次月へ'));
     if (次 && !次.disabled) { await click(次); await flush(); await flush(); 送った++; continue; }
+    /* 委ねた戦は二十四ミリ秒ずつ刻んで解く。その合間に当たったら、決着まで待つ（「委ねている…」のあいだは、押すものが無いのが正しい） */
+    if (btns().some((x) => x.textContent.includes('委ねている…')) && 待ち < 4000) { 待ち++; step--; await flush(); continue; }
     詰まり = true; break;
   }
   await act(async () => { root.unmount(); });

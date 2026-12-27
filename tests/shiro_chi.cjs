@@ -8,7 +8,7 @@
      三、寄せ手・後詰・前構えの席と付城は、盤の内の乾いた所に立ち、城山の内に入らず、重ならない
      四、外の門のどれにも、深い水を渡らずに寄せられる
      五、川は堀のすぐ外を通らず、流れの末は本流・海・盤の縁のどれかに着く。道の端は、城・村・ほかの道・盤の縁のどれかに着き、
-         小道はほかの道のすぐ脇を並んで走らない
+         小道はほかの道のすぐ脇を並んで走らない。広い川の向こうの村にも道が届く。城の両側で切られた道の片割れも、大手か門へつながる（若桜。片割れの端が、自分自身につながったと数えられ、川岸で切れていた）
      六、曲輪は内ほど高く、坂の足は城山の内で一である。水堀の水は岸より低い
      七、日暮れの刻と後詰の来る刻は、真っすぐの道のりより短くならず、遠回りの分だけ延びる
      八、立つもの（石垣・塀・門・矢倉・御殿）の絵の頂に、数でないものが無い。門が破れれば積み直す
@@ -16,7 +16,7 @@
          写しと自分のあいだに塀が入れば、写しを寄せる
      十、合戦を回すと、寄せ手が門に取り付き、堀や淵に入らない
 
-   見本の元は tests/ba/s_*.json（平城の清洲、山城の小谷、川と海に挟まれた長島、川が城を巻く岡）。tools/chizu2/shiro.cjs が作ったもの */
+   見本の元は tests/ba/s_*.json（平城の清洲、山城の小谷、川と海に挟まれた長島、川が城を巻く岡、街道が城の両側で切れる若桜）。tools/chizu2/shiro.cjs が作ったもの */
 const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
@@ -53,7 +53,7 @@ const 作り筆 = () => new Proxy({ canvas: { width: 0, height: 0 }, createLinea
   createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }), getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) },
   { get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true; } });      // 何も描かない筆
 const 元を読む = (id) => JSON.parse(fs.readFileSync(path.join(__dirname, 'ba', `s_${id}.json`), 'utf8'));
-const 見本 = ['kiyosu', 'odani', 'nagashima', 'oka'], 元ら = Object.fromEntries(見本.map((id) => [id, 元を読む(id)]));
+const 見本 = ['kiyosu', 'odani', 'nagashima', 'oka', 'wakasa'], 元ら = Object.fromEntries(見本.map((id) => [id, 元を読む(id)]));
 const 帳 = A.initState('oda'), 城を = (id) => ({ ...帳.castles.find((c) => c.id === id), local: 1200 });
 const 据える = (id, 新 = true) => {
   A.setFieldKind('街道');
@@ -102,13 +102,16 @@ for (const id of 見本) {
       const 川へ = Math.min(...実.川.filter((o) => o !== r).flatMap((o) => o.節.slice(1).map((q, i) => { const p = o.節[i], dx = q[0] - p[0], dy = q[1] - p[1], t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) - o.幅 / 2; }))); if (川へ > 40 && !濡れ(x, y)) 宙.push(r.名); }
     確('川は、堀の外の際から五十五歩より外を通る', 堀際.length === 0, `川 ${実.川.length}本 ${[...new Set(堀際)].join('・')}`);
     確('流れの末は、本流か海か盤の縁に着く', 宙.length === 0, 宙.join('・'));
-    const 近い = (P, x, y) => { let d = 1e9, 向 = 0; for (let i = 0; i + 1 < P.length; i++) { const [ax, ay] = P[i], dx = P[i + 1][0] - ax, dy = P[i + 1][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), e = Math.hypot(x - ax - dx * t, y - ay - dy * t); if (e < d) { d = e; 向 = Math.atan2(dy, dx); } } return [d, 向]; };
+    const 近い = (P, x, y) => { let d = 1e9, 向 = 0, 所 = null; for (let i = 0; i + 1 < P.length; i++) { const [ax, ay] = P[i], dx = P[i + 1][0] - ax, dy = P[i + 1][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), e = Math.hypot(x - ax - dx * t, y - ay - dy * t); if (e < d) { d = e; 向 = Math.atan2(dy, dx); 所 = [ax + dx * t, ay + dy * t]; } } return [d, 向, 所]; };
+    const 側 = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]), 交わる = (a, b, p, q) => 側(a, b, p) * 側(a, b, q) < 0 && 側(p, q, a) * 側(p, q, b) < 0, 川を挟む = (a, b) => 実.川.some((s) => s.節.some((p, i) => i > 0 && 交わる(a, b, s.節[i - 1], p)));
     const 小道 = 実.野道 || [], 皆 = [...実.道, ...小道], 端 = [], 並ぶ = [];
     for (const r of 皆) for (const [x, y] of [r.節[0], r.節[r.節.length - 1]]) { if (x < 60 || y < 60 || x > 実.FW - 60 || y > 実.FH - 60 || 隔(x, y) < 60) continue;
       if (皆.some((o) => o !== r && 近い(o.節, x, y)[0] < (o.幅 + r.幅) / 2 + 5) || 実.村.some((v) => Math.hypot(v.x - x, v.y - y) < v.r + 40)) continue; 端.push(`${r.名}(${Math.round(x)},${Math.round(y)})`); }
-    for (const r of 小道) { let 続 = 0, 最 = 0; for (let i = 0; i + 1 < r.節.length; i++) { const [ax, ay] = r.節[i], [bx, by] = r.節[i + 1], x = (ax + bx) / 2, y = (ay + by) / 2, 向 = Math.atan2(by - ay, bx - ax); 続 = 皆.some((o) => { if (o === r) return false; const [d, q] = 近い(o.節, x, y); return d > 30 && d < 150 && Math.abs(Math.sin(q - 向)) < 0.26; }) ? 続 + Math.hypot(bx - ax, by - ay) : 0; 最 = Math.max(最, 続); } if (最 > 300) 並ぶ.push(r.名); }
+    for (const r of 小道) { let 続 = 0, 最 = 0; for (let i = 0; i + 1 < r.節.length; i++) { const [ax, ay] = r.節[i], [bx, by] = r.節[i + 1], x = (ax + bx) / 2, y = (ay + by) / 2, 向 = Math.atan2(by - ay, bx - ax); 続 = 皆.some((o) => { if (o === r) return false; const [d, q, 所] = 近い(o.節, x, y); return d > 30 && d < 150 && Math.abs(Math.sin(q - 向)) < 0.26 && !川を挟む([x, y], 所); }) ? 続 + Math.hypot(bx - ax, by - ay) : 0; 最 = Math.max(最, 続); } if (最 > 300) 並ぶ.push(r.名); }
     確('道の端は、城か村かほかの道か盤の縁に着く', 端.length === 0, `道 ${皆.length}本 ${端.join('・')}`);
-    確('小道は、ほかの道のすぐ脇を並んで走らない', 並ぶ.length === 0, 並ぶ.join('・')); }
+    確('小道は、川も挟まずに、ほかの道のすぐ脇を並んで走らない', 並ぶ.length === 0, 並ぶ.join('・'));
+    const 盤の村 = 実.村.filter((v) => v.x > 0 && v.y > 0 && v.x < 実.FW && v.y < 実.FH), 道なし = 盤の村.filter((v) => !皆.some((r) => 近い(r.節, v.x, v.y)[0] <= Math.max(140, v.r + 60)));
+    確('どの集落にも道が届く（長島の、広い川に囲まれた中州の村ひとつは舟で行く）', 道なし.length <= (id === 'nagashima' ? 1 : 0), `村 ${盤の村.length}・道の無い村 ${道なし.length}`); }
 
   /* 六　高さ */
   { const 手 = A.足もとを作る(場), 外の際 = 実.城.形.外, 盛 = (x, y) => 手.高(x, y) - 実.城.台丈(x, y), 素 = 盛(m.cx + 外の際[0] + 11, m.cy + 200);      // 盛 … 土地の高さからの高まり（岡城のように、城の内の土地そのものに谷があっても量れる）
