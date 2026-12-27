@@ -6,20 +6,26 @@
    背中越しの地（hitori/chi_gl.js 実の地を描く）にも立てる。ここに置くのは、
      城の地の網 … 曲輪の縁・堀の際・門の坂の角に目をそろえた、城のところだけの地の網（荒い遠い網では、段が塀の外へはみ出すため）
      城の頂     … 遠近のある眺めの頂を、背中越しの縮みに直したもの。門が開く・破れるなど、有り様が変わったときだけ積み直す
+     扉と道具   … 傷み、破れて倒れる城門の扉、崩れていく枡形の塀、攻城の道具（破城槌・竹束・井楼）。形と動きの式は、遠近のある眺めと同じ
+                  （battle/jitsu/dougu.js）。有り様は battle/kougu.js が決める
      壁の陰     … 兵・木・草は地の絵のあとに画布で重ねるので、塀や櫓の向こうの者を隠すために、画の横の筋ごとに控える、壁の隔たりと頭の仰ぎ
      写しの腕   … 写しと自分のあいだに曲輪の段や塀が入るとき、写しを自分のほうへ寄せる割
    丈は、遠近のある眺めと同じく「人と城の釣り合い」が合うように縮める（battle/jitsu/ashimoto.js 城の丈の割）。所と幅は盤の規則のまま
    ========================================================================== */
 import { clamp, mix, 揺らぎの画 } from "../battle/jitsu/gl.js";
 import { 乱 } from "../battle/jitsu/sozai.js";
-import { 城の静かなものを組む, 城の動くものを組む, 水堀の面 } from "../battle/jitsu/shiroe.js";
+import { 城の静かなものを組む, 城の動くものを組む, 城の門ら, 水堀の面 } from "../battle/jitsu/shiroe.js";
+import { 並び, 道具の型ら, 扉を並べる, 道具を並べる, 楼の足, 束の横, 崩れの型, 残る線, 割れの式, 道具の材, 動きの式 } from "../battle/jitsu/dougu.js";
+import { 背の割, 槌の寄せ, 崩れの間, 楼の寸, 束の寸 } from "../battle/kougu.js";
+import { 動時 } from "../battle/rittai_fuda.js";
 import { 城の材 } from "../battle/jitsu/toji.js";
 import { 城の丈の割 } from "../battle/jitsu/ashimoto.js";
 
 const 尺 = 0.46, 絵の歩 = 3.2;                               // 絵の歩 … 遠近のある眺めの、一メートルの歩数（石垣の石・窓・瓦の寸法は、これに合わせてある）
 
 /* 城の立つもの。手（ashimoto.js 足もとを作る）に一度だけ添える。
-   頂 … 動かないもの、建 … 通り抜けられない建物の四角（盤の歩。元 … 崩れれば通れるもの）、線 … 向こうを隠す線の並び、覆 … 下をくぐれるものの塊（八つの角の、世界の m）。見る() … 動くもののいまの頂と線（版が進めば積み直す） */
+   頂 … 動かないもの、建 … 通り抜けられない建物の四角（盤の歩。元 … 崩れれば通れるもの）、線 … 向こうを隠す線の並び、覆 … 下をくぐれるものの塊（八つの角の、世界の m）。見る() … 動くもののいまの頂と線（版が進めば積み直す）
+   門ら … 扉を描くための門の並び、攻 … 打たれる門と攻城の道具の有り様（battle/kougu.js。hitori/senaka.js が一コマごとに 攻めを据える で渡す）、具線・具覆 … 道具が隠すもの */
 export function 城の手(手) {
   if (!手 || !手.場.実.城) return null; if (手.城の手) return 手.城の手;
   const { 場 } = 手, 実 = 場.実, 控 = { 遮: [], 建: [] }, 頂 = 城の静かなものを組む(実, 控), 動 = (場.量った盤 && 場.量った盤.動建) || 城の動くものを組む(実, (x, y) => 場.引く(実.内, x, y));
@@ -28,7 +34,17 @@ export function 城の手(手) {
   const 塊に = ([x, y, ux, uy, a, b, y0, y1, a2, b2]) => { const o = new Float32Array(24); [[a, b, y0], [a2, b2, y1]].forEach(([p, q, h], k) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([s, t], i) => { const X = x + ux * p * s - uy * q * t, Y = y + uy * p * s + ux * q * t; o.set([X * 尺, 手.城の丈(X, Y, h) * 尺, -Y * 尺], (k * 4 + i) * 3); })); return o; };
   const 線 = [線に(控.遮), new Float32Array(0)]; let 版 = -1, 動頂 = null;
   for (const f of 実.城.形.m.fac || []) if (f.kind === "矢倉") 控.建.push({ x: f.x, y: f.y, hw: f.r * 0.8 + 1, hh: f.r * 0.8 + 1, 元: f });
-  return (手.城の手 = { 頂, 建: 控.建, 線, 覆: [], 天: [], 見る() { const r = 動.見る(); if (r.版 !== 版) { 版 = r.版; 動頂 = r.頂; 線[1] = 線に(r.遮); this.覆 = r.覆.map(塊に); this.天 = r.天.map(([x, y, ux, uy, a, b, h]) => [x * 尺, -y * 尺, ux, -uy, a * 尺, b * 尺, 手.城の丈(x, y, h) * 尺]); } return { 版, 頂: 動頂 }; } });
+  /* 道具の塊。芯（盤の歩）と足の高さから、型の中の四角（横の半幅 a・b は前後の端、高さ h0〜h1、上の横の半幅 a2）を、縮めて置く */
+  const 立 = (x, y) => 手.橋床(x, y) ?? 手.高(x, y), 具の塊 = (o, fx, fy, 基, x0, x1, z0, z1, h0, h1, 細 = 1) => { const q = new Float32Array(24); [[h0, 1], [h1, 細]].forEach(([h, k], n) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].forEach(([a, z], i) => { const X = o.x + (fx * z + fy * a * k) * 背の割, Y = o.y + (fy * z - fx * a * k) * 背の割; q.set([X * 尺, (基 + h * 背の割) * 尺, -Y * 尺], (n * 4 + i) * 3); })); return q; };
+  return (手.城の手 = { 頂, 建: 控.建, 線, 覆: [], 天: [], 立, 門ら: 動.門ら || 城の門ら(実), 攻: null, 具線: [], 具覆: [],
+    /* 近く（世界の所 cx・cz から百三十 m）の道具が隠すものを量る。竹束は線、槌と井楼は塊。槌は長いので、前後を四つに分ける（脇に立つ兵を隠さないため）。
+       破れたばかりの門では、倒れきるまでの塀と扉も隠す（倍の遠さまで） */
+    攻めを据える(S, cx, cz) { this.攻 = S; const 覆 = this.具覆 = [], L = []; this.具線 = []; if (!S) return; const 近い = (o, 倍 = 1) => Math.abs(o.x * 尺 - cx) < 覆う遠さ * 倍 && Math.abs(-o.y * 尺 - cz) < 覆う遠さ * 倍;
+      for (const 門 of this.門ら) if (門.元.broken && 近い({ x: 門.C[0], y: 門.C[1] }, 2)) { const 様 = S.門ら.find((q) => q.g === 門.元); if (様 && 様.破刻 != null && 動時.刻 - 様.破刻 < 崩れの間) this.具線.push(線に(残る線(門, 様, (門.崩れ || (門.崩れ = 崩れの型(門))).節ら))); }
+      for (const u of S.束ら) if (u.倒 < 0.5 && 近い(u)) { const s = Math.sin(u.向), c = Math.cos(u.向), a = 束の寸.幅 / 2 * 束の横(背の割), h = (立(u.x, u.y) + 6.2 * 背の割) * 尺; L.push((u.x + s * a) * 尺, -(u.y - c * a) * 尺, (u.x - s * a) * 尺, -(u.y + c * a) * 尺, h, h); } this.具線.push(new Float32Array(L));
+      for (const o of S.槌ら) if (近い(o)) { const fx = Math.cos(o.向), fy = Math.sin(o.向), 寄 = 槌の寄せ(背の割), 芯 = { x: o.x + fx * 寄, y: o.y + fy * 寄 }, 基 = 立(芯.x, 芯.y); for (let i = 0; i < 4; i++) { const z0 = -8.4 + i * 4.1, z1 = z0 + 4.1; 覆.push(具の塊(芯, fx, fy, 基, -4.7, 4.7, z0, z1, 0, 6.3), 具の塊(芯, fx, fy, 基, -5.1, 5.1, z0, z1, 6.1, 10, 0.06)); } 覆.push(具の塊(芯, fx, fy, 基, -1.4, 1.4, 8, 10.9 + o.突, 3.6, 6.4)); }
+      for (const o of S.楼ら) if (近い(o) && !(o.高 < 1)) { const fx = Math.cos(o.向), fy = Math.sin(o.向), 基 = 楼の足(o, 立, 背の割), 台 = 楼の寸.台; 覆.push(具の塊(o, fx, fy, 基, -4.8, 4.8, -4.8, 4.8, 台 - 0.5, 台 + 3.4)); for (const a of [-1, 1]) for (const b of [-1, 1]) { 覆.push(具の塊(o, fx, fy, 基, a * 4.6 - 0.6, a * 4.6 + 0.6, b * 4.6 - 0.6, b * 4.6 + 0.6, 0.9, 11)); const x = a * 4.95; 覆.push(具の塊(o, fx, fy, 基, x - 0.5, x + 0.5, b * 3.9 - 1.5, b * 3.9 + 1.5, 0, 3.3)); } } },
+    見る() { const r = 動.見る(); if (r.版 !== 版) { 版 = r.版; 動頂 = r.頂; 線[1] = 線に(r.遮); this.覆 = r.覆.map(塊に); this.天 = r.天.map(([x, y, ux, uy, a, b, h]) => [x * 尺, -y * 尺, ux, -uy, a * 尺, b * 尺, 手.城の丈(x, y, h) * 尺]); } return { 版, 頂: 動頂 }; } });
 }
 
 /* ---- 頂 ---- */
@@ -59,26 +75,30 @@ void main() {
   v_v = vec3(a_p.x * ${絵の歩.toFixed(1)}, a_k.x, -a_p.z * ${絵の歩.toFixed(1)}); v_n = vec3(a_n.x, a_n.y, -a_n.z);
   v_c = vec4(a_c * a_c, a_k.y); v_d = vec3(sqrt(dx * dx + dz * dz), zc, a_p.y);
 }`;
-const 面の書 = (霞の筋) => `#ifdef GL_FRAGMENT_PRECISION_HIGH
+const 英名 = (s) => s.replace(/[^\x00-\x7f]/g, (c) => "z" + c.codePointAt(0).toString(16));
+/* 具 … 扉と道具の面（型の中の座標で絵柄を引き、扉には傷みの割れを開ける） */
+const 面の書 = (霞の筋, 具 = false) => `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
 precision mediump float;
 #endif
 uniform sampler2D u_noise; uniform vec3 u_haze; uniform float u_hz; uniform vec3 u_L; uniform vec4 u_ana; uniform float u_asi;
-varying vec3 v_v; varying vec3 v_n; varying vec4 v_c; varying vec3 v_d;
-${城の材.replace(/texture\(/g, "texture2D(").replace(/[^\x00-\x7f]/g, (c) => "z" + c.codePointAt(0).toString(16))}
-void main() {
+varying vec3 v_v; varying vec3 v_n; varying vec4 v_c; varying vec3 v_d;${具 ? " varying vec3 v_g; uniform vec4 u_w; uniform float u_gen;" : ""}
+${英名((城の材 + (具 ? 割れの式 + 道具の材 : "")).replace(/texture\(/g, "texture2D("))}
+void main() {${具 ? "\n  if (v_v.y > u_gen) discard;" : ""}
   if (v_d.y < u_ana.w && v_d.z > u_asi) { vec2 r = (gl_FragCoord.xy - u_ana.xy) / vec2(u_ana.z, u_ana.z * 1.35); float q = dot(r, r);
     if (q < 0.55 + 0.45 * fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453)) discard; }
-  vec3 m = normalize(v_n), v = v_v, c = v_c.rgb; float k = v_c.a, D = v_d.x * ${絵の歩.toFixed(1)}, up = step(0.9, abs(m.y));
+  vec3 m = normalize(${具 ? "v_g" : "v_n"}), v = v_v, c = v_c.rgb; float k = v_c.a;${具 ? " bool to = k > 10.9 && k < 12.0; if (!to) v += vec3(u_w.y * 37.0, 0.0, u_w.y * 91.0);" : ""} float D = v_d.x * ${絵の歩.toFixed(1)}, up = step(0.9, abs(m.y));
   vec2 q = vec2(v.x * abs(m.z) + v.z * abs(m.x) + up * v.x, v.y + up * v.z);
   vec4 a = texture2D(u_noise, q / 11.0), b = texture2D(u_noise, q / vec2(3.1, 23.0)), e = texture2D(u_noise, q / 47.0);
   if (k < 0.5) c *= 0.80 + 0.42 * a.b + 0.10 * e.r;
   else if (k < 1.5) { c *= 0.62 + 0.55 * b.b + 0.30 * (a.a - 0.5); c = mix(c, vec3(0.17, 0.19, 0.08), smoothstep(0.58, 0.80, e.g) * 0.5); }
   else if (k < 2.5) c *= (0.62 + 0.62 * (0.5 + 0.5 * sin(q.x * 3.6))) * (0.82 + 0.36 * a.r);
   else if (k < 3.5) c *= (smoothstep(0.0, 0.07, abs(fract(q.x * 0.55) - 0.5)) * 0.35 + 0.70) * (0.70 + 0.6 * b.b);
-  else if (k < 4.5) c *= 0.90 + 0.2 * e.b;
-  else c = ${"城の色".replace(/[^\x00-\x7f]/g, (c) => "z" + c.codePointAt(0).toString(16))}(c, k, v, m, a, b, e, D);
+  else if (k < 4.5) c *= 0.90 + 0.2 * e.b;${具 ? 英名("\n  else if (k >= 13.0) c = 道具の色(c, k, v_v, m, 1.0 - smoothstep(90.0, 360.0, D), b.b);") : ""}
+  else c = ${英名("城の色")}(c, k, v, m, a, b, e, D);${具 ? 英名(`
+  if (to && u_w.x > 0.004) { vec4 z = 扉の割れ(vec2(abs(v_v.x), v_v.y), u_w); if (z.x > 0.5) discard; c = mix(c, vec3(0.66, 0.475, 0.265) * (0.50 + 0.80 * b.b), clamp(z.y * 0.82 + z.z * 0.55, 0.0, 0.85)) * (1.0 - 0.78 * z.w); }
+  m = normalize(v_n);`) : ""}
   vec3 l = vec3(1.42, 1.28, 1.02) * max(dot(m, vec3(u_L.x, u_L.y, -u_L.z)), 0.0) + mix(vec3(0.22, 0.20, 0.15), vec3(0.46, 0.52, 0.60), 0.5 + 0.5 * m.y);
   c = pow(clamp(c * l, 0.0, 1.0), vec3(1.0 / 2.2));
   float v_d1 = v_d.x; ${霞の筋.replace(/v_d\b/g, "v_d1")}
@@ -93,6 +113,27 @@ export function 城の筆を作る(gl, 霞の筋) {
   const 絵 = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, 絵); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, 揺らぎの画(乱)); gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   return { p, u, 絵 };
+}
+
+/* 扉と道具の筆。型（一つにつき十三の数の頂）は遠近のある眺めと同じものを、一つずつ並びの数を渡して描く（近くに出るのは、多くても百ほど） */
+const 具の頂書 = 英名(`
+attribute vec3 a_p; attribute vec3 a_n; attribute vec4 a_c; attribute vec3 a_d;
+uniform vec4 u_i[3]; uniform float u_aka; uniform vec3 u_cam; uniform vec4 u_dir; uniform vec2 u_pc; uniform vec2 u_k; uniform vec2 u_nf;
+varying vec3 v_v; varying vec3 v_n; varying vec4 v_c; varying vec3 v_d; varying vec3 v_g;
+${動きの式}
+void main() {
+  vec3 P, p; 据える(a_p, a_n, a_d, u_i[0], u_i[1], u_i[2], P, v_n, p, v_g); P = vec3(P.x, P.y, -P.z) * ${尺.toFixed(2)};
+  float dx = P.x - u_cam.x, dz = P.z - u_cam.z, ry = P.y - u_cam.y, rx = dx * u_dir.z + dz * u_dir.w, rz = dx * u_dir.x + dz * u_dir.y, yc = ry * u_pc.x + rz * u_pc.y, zc = -ry * u_pc.y + rz * u_pc.x, n = u_nf.x, f = u_nf.y;
+  gl_Position = vec4(u_k.x * rx, u_k.y * yc, (f + n) / (f - n) * zc - 2.0 * f * n / (f - n), zc);
+  v_v = p * ${(尺 * 絵の歩).toFixed(4)}; v_c = vec4(a_c.rgb * u_aka, a_c.a); v_d = vec3(sqrt(dx * dx + dz * dz), zc, P.y);
+}`);
+export function 具の筆を作る(gl, 霞の筋) {
+  const 作 = (種, 書) => { const s = gl.createShader(種); gl.shaderSource(s, 書); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || "道具の書き損じ"); return s; };
+  const p = gl.createProgram(); gl.attachShader(p, 作(gl.VERTEX_SHADER, 具の頂書)); gl.attachShader(p, 作(gl.FRAGMENT_SHADER, 面の書(霞の筋, true))); ["a_p", "a_n", "a_c", "a_d"].forEach((n, i) => gl.bindAttribLocation(p, i, n));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || "道具の結び損じ");
+  const u = {}; for (const n of ["u_i", "u_aka", "u_w", "u_gen", "u_cam", "u_dir", "u_pc", "u_k", "u_nf", "u_noise", "u_haze", "u_hz", "u_L", "u_ana", "u_asi"]) u[n] = gl.getUniformLocation(p, n);
+  const 型 = {}, 積 = {}; for (const [k, v] of Object.entries(道具の型ら())) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); 型[k] = { b, 数: v.length / 13 }; 積[k] = 並び(); }
+  return { p, u, 型, 積, 塀積: 並び() };
 }
 
 /* ---- 城の地の網 ---- */
@@ -128,14 +169,32 @@ export function 堀の板(手) { const 面 = 水堀の面(手.場.実), v = new 
 /* ---- 描く ---- */
 /* 城の頂の束を据える（盤が替わったとき） */
 export function 城を据える(gl, 手) { const 城 = 城の手(手), 静 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, 静); gl.bufferData(gl.ARRAY_BUFFER, 頂を詰める(手, 城.頂), gl.STATIC_DRAW); return { 手, 城, 静, 静数: 城.頂.length / 10, 動: gl.createBuffer(), 動数: 0, 版: -1 }; }
-export function 城を捨てる(gl, 城) { if (城) { gl.deleteBuffer(城.静); gl.deleteBuffer(城.動); } }
+export function 城を捨てる(gl, 城) { if (城) { gl.deleteBuffer(城.静); gl.deleteBuffer(城.動); for (const e of (城.塀 || new Map()).values()) gl.deleteBuffer(e.b); } }
 /* 眺 … { C, W, H, F, 倍, 縦（画布の画素の丈）, 霞, 霞尺, L } */
 export function 城を描く(gl, 筆, 城, 眺) {
-  const { C, W, H, F, 倍, 縦, 霞, 霞尺, L } = 眺, { u } = 筆, 今 = 城.城.見る(); if (今.版 !== 城.版) { 城.版 = 今.版; gl.bindBuffer(gl.ARRAY_BUFFER, 城.動); gl.bufferData(gl.ARRAY_BUFFER, 頂を詰める(城.手, 今.頂), gl.DYNAMIC_DRAW); 城.動数 = 今.頂.length / 10; }
-  gl.useProgram(筆.p); gl.uniform3f(u.u_cam, C.x, C.h, C.z); gl.uniform4f(u.u_dir, C.fx, C.fz, C.rx, C.rz); gl.uniform2f(u.u_pc, C.cs, C.sn); gl.uniform2f(u.u_k, 2 * F / W, 2 * F / H); gl.uniform2f(u.u_nf, 0.3, 14000); gl.uniform3f(u.u_haze, ...霞); gl.uniform1f(u.u_hz, 霞尺); gl.uniform3f(u.u_L, ...L);
-  const 穴 = C.穴; if (穴) gl.uniform4f(u.u_ana, 穴.x * 倍, 縦 - 穴.y * 倍, 穴.r * 倍, 穴.奥); else gl.uniform4f(u.u_ana, 0, 0, 1, -1e6); gl.uniform1f(u.u_asi, 穴 ? 穴.足 : 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, 筆.絵); gl.uniform1i(u.u_noise, 0);
+  const { u } = 筆, 今 = 城.城.見る(); if (今.版 !== 城.版) { 城.版 = 今.版; gl.bindBuffer(gl.ARRAY_BUFFER, 城.動); gl.bufferData(gl.ARRAY_BUFFER, 頂を詰める(城.手, 今.頂), gl.DYNAMIC_DRAW); 城.動数 = 今.頂.length / 10; }
+  写しを渡す(gl, 筆, 筆.絵, 眺);
   for (const [束, 数] of [[城.静, 城.静数], [城.動, 城.動数]]) { if (!数) continue; gl.bindBuffer(gl.ARRAY_BUFFER, 束); for (const [i, n, 型, 正, 始] of [[0, 3, gl.FLOAT, false, 0], [1, 2, gl.FLOAT, false, 12], [2, 3, gl.BYTE, true, 20], [3, 3, gl.UNSIGNED_BYTE, true, 24]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, 型, 正, 28, 始); } gl.drawArrays(gl.TRIANGLES, 0, 数); }
   gl.disableVertexAttribArray(3);
+}
+const 写しを渡す = (gl, { p, u }, 絵, { C, W, H, F, 倍, 縦, 霞, 霞尺, L }) => {
+  gl.useProgram(p); gl.uniform3f(u.u_cam, C.x, C.h, C.z); gl.uniform4f(u.u_dir, C.fx, C.fz, C.rx, C.rz); gl.uniform2f(u.u_pc, C.cs, C.sn); gl.uniform2f(u.u_k, 2 * F / W, 2 * F / H); gl.uniform2f(u.u_nf, 0.3, 14000); gl.uniform3f(u.u_haze, ...霞); gl.uniform1f(u.u_hz, 霞尺); gl.uniform3f(u.u_L, ...L);
+  const 穴 = C.穴; if (穴) gl.uniform4f(u.u_ana, 穴.x * 倍, 縦 - 穴.y * 倍, 穴.r * 倍, 穴.奥); else gl.uniform4f(u.u_ana, 0, 0, 1, -1e6); gl.uniform1f(u.u_asi, 穴 ? 穴.足 : 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, 絵); gl.uniform1i(u.u_noise, 0);
+};
+/* 門の扉・崩れていく枡形の塀・攻城の道具・飛ぶ木っ端を描く。写しから 具の遠さ m（扉は 扉の遠さ m）より遠いものと、画に掛からないものは描かない */
+const 具の遠さ = 320, 扉の遠さ = 1000;
+export function 道具を描く(gl, 筆, 絵, 城, 眺) {
+  const { C, W, F } = 眺, { u, 型, 積, 塀積 } = 筆, { 手 } = 城, { 門ら, 攻: S, 立 } = 城.城, 横割 = W / 2 / F, 刻 = 動時.刻; let 回 = 0;
+  const 映る = (x, y, 余, 遠 = 具の遠さ) => { const dx = x * 尺 - C.x, dz = -y * 尺 - C.z, f = dx * C.fx + dz * C.fz, r = 余 * 尺 + 1; return f > -r && f < 遠 && Math.abs(dx * C.rx + dz * C.rz) < Math.max(0, f) * 横割 + r * 1.6; };
+  for (const k in 積) 積[k].空ける(); const 背 = { 割: 背の割, 丈: 手.城の丈, 立 }; for (const 門 of 門ら) if (映る(門.C[0], 門.C[1], 門.W, 扉の遠さ)) 扉を並べる(積.扉, 門, S && S.門ら.find((q) => q.g === 門.元), 背); if (S) 道具を並べる(積, S, 立, 映る, 背の割);
+  写しを渡す(gl, 筆, 絵, 眺);
+  const 描く = (束, 数, 積ん) => { if (!積ん.数) return; gl.bindBuffer(gl.ARRAY_BUFFER, 束); [[0, 3, 0], [1, 3, 12], [2, 4, 24], [3, 3, 40]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 52, o); }); const V = 積ん.見る(), r = 尺 * 絵の歩; for (let i = 0; i < V.length; i += 16) { gl.uniform4fv(u.u_i, V.subarray(i, i + 12)); gl.uniform1f(u.u_aka, V[i + 13]); gl.uniform4f(u.u_w, V[i + 11], V[i + 12], Math.abs(V[i + 4]) * r, V[i + 5] * r); gl.uniform1f(u.u_gen, V[i + 14]); gl.drawArrays(gl.TRIANGLES, 0, 数); 回++; } };
+  for (const k in 積) 描く(型[k].b, 型[k].数, 積[k]);
+  /* 崩れていく枡形の塀。形は門が破れたときに一度だけ組み、高さを背中越しの縮みに直す */
+  if (S) for (const 門 of 門ら) { const 様 = S.門ら.find((q) => q.g === 門.元), 経 = 様 && 様.破刻 != null ? 刻 - 様.破刻 : 1e9, 塀 = 城.塀 || (城.塀 = new Map()); let e = 塀.get(門); if (経 > 崩れの間 || !門.元.broken) { 門.崩れ = null; if (e) { gl.deleteBuffer(e.b); 塀.delete(門); } continue; } if (!映る(門.C[0], 門.C[1], 門.W * 2.2)) continue;
+    if (!e) { const v = (門.崩れ || 崩れの型(門)).slice(); for (let o = 0; o < v.length; o += 13) { const x = v[o], y = v[o + 2]; v[o + 1] = 手.城の丈(x, y, v[o + 1]); v[o + 4] /= 背の割; v[o + 11] = 手.城の丈(x, y, v[o + 11]); } const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); 塀.set(門, e = { b, 数: v.length / 13 }); }
+    if (e.数) { 塀積.空ける(); 塀積.足す(0, 0, 0, Math.PI / 2, 1, 1, 1, 0, 0, 経, 0, 0, 0, 1, 1e9); 描く(e.b, e.数, 塀積); } }
+  gl.disableVertexAttribArray(3); return 回;
 }
 
 /* ---- 壁の陰 ----
@@ -143,7 +202,7 @@ export function 城を描く(gl, 筆, 城, 眺) {
 const 筋数 = 144, 幅 = 1.08, 深 = 24, 距 = new Float32Array(筋数 * 深), 仰 = new Float32Array(筋数 * 深), 数 = new Uint8Array(筋数);
 export function 壁を量る(城, C) {
   城.見る(); 数.fill(0); const 穴 = C.穴;
-  for (const 線 of 城.線) for (let i = 0; i < 線.length; i += 6) {
+  for (const 線 of [...城.線, ...城.具線]) for (let i = 0; i < 線.length; i += 6) {
     const ax = 線[i] - C.x, az = 線[i + 1] - C.z, bx = 線[i + 2] - C.x, bz = 線[i + 3] - C.z; let f0 = ax * C.fx + az * C.fz, f1 = bx * C.fx + bz * C.fz; if ((f0 < 0.3 && f1 < 0.3) || (f0 > 700 && f1 > 700)) continue;
     let r0 = ax * C.rx + az * C.rz, r1 = bx * C.rx + bz * C.rz, h0 = 線[i + 4] - C.h, h1 = 線[i + 5] - C.h;
     if (f0 < 0.3) { const k = (0.3 - f0) / (f1 - f0); r0 += (r1 - r0) * k; h0 += (h1 - h0) * k; f0 = 0.3; } else if (f1 < 0.3) { const k = (0.3 - f1) / (f0 - f1); r1 += (r0 - r1) * k; h1 += (h0 - h1) * k; f1 = 0.3; }
@@ -161,7 +220,7 @@ export function 壁の仰(t, f) { const c = clamp(Math.floor((t / 幅 + 1) / 2 *
 const 辺ら = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]], 覆う遠さ = 130, 際 = 0.35;
 export function 覆いを量る(城, C, W, H, F) {
   const 出 = []; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, 近い = Infinity;
-  for (const o of 城.覆) {
+  for (const 組 of [城.覆, 城.具覆]) for (const o of 組) {
     if (Math.abs(o[0] - C.x) > 覆う遠さ || Math.abs(o[2] - C.z) > 覆う遠さ) continue;
     const 角 = [], 点 = []; let d = Infinity; for (let i = 0; i < 24; i += 3) { const dx = o[i] - C.x, dz = o[i + 2] - C.z, ry = o[i + 1] - C.h, f = dx * C.fx + dz * C.fz; if (f < d) d = f; 角.push([dx * C.rx + dz * C.rz, ry * C.cs + f * C.sn, -ry * C.sn + f * C.cs]); }
     for (const p of 角) if (p[2] > 際) 点.push([W / 2 + F * p[0] / p[2], H / 2 - F * p[1] / p[2]]); if (点.length < 8) { if (!点.length) continue; for (const [i, j] of 辺ら) { const p = 角[i], q = 角[j]; if (p[2] > 際 === q[2] > 際) continue; const k = (際 - p[2]) / (q[2] - p[2]); 点.push([W / 2 + F * (p[0] + (q[0] - p[0]) * k) / 際, H / 2 - F * (p[1] + (q[1] - p[1]) * k) / 際]); } }

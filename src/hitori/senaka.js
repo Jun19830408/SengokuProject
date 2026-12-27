@@ -61,7 +61,11 @@ import { 城壁をよける, 柵の内を決める } from "../battle/tachimono.j
 import { 柵の一覧, 柵を挟む, 柵を踏めるか } from "../battle/saku.js";
 import { 兵を討つ, 将を討つ, 総大将か, 組の隊 } from "./tsunagi.js";
 import { 人形を描く, 倒れ人形を描く, 人形の近さ } from "./ningyo.js";
-import { 矢玉を集める } from "./yadama.js";
+import { 矢玉を集める, 土煙を集める } from "./yadama.js";
+/* 打たれて壊れる城門と、攻城の道具（battle/kougu.js）。扉・塀・道具は地の絵の側（hitori/chi_shiro.js）が描く */
+import { 攻めの様, 攻めの様を進める, 眺めを控える, 楼の射手, 道具の内か, 楼の寸, 背の割 } from "../battle/kougu.js";
+import { 楼の足 } from "../battle/jitsu/dougu.js";
+import { 動きの時を進める } from "../battle/rittai_fuda.js";
 import { GL筆を作る, 筆の選び手 } from "./gl_fude.js";
 import { 手勢へ下知, 手勢を委ねる, 手勢を留める, 下がる押し } from "./tezei.js";
 import { 隊の野の足 } from "../battle/engine.js";
@@ -287,6 +291,9 @@ export function 眺めを集める(b, 我, R = 110, 拍 = null) {
   if (VILLAGES.length || FORESTS.length || WOODS.length || 地の手()) { const M = 障りを据える(); for (const p of 兵) { const o = 障りの外へ(p.x, p.z, 0.3, M); if (o) { p.x = o[0]; p.z = o[1]; } } }
   return { 兵, 倒れ };
 }
+
+/* 井楼の上の射手（battle/kougu.js 楼の射手）を、眺めの兵と同じ形にする。絵の上だけの者なので、与平と突き合う 眺.兵 には入れない。床 … 立つ床の高さ（m） */
+const 楼の兵 = (b, 攻, 城手) => 楼の射手(攻, b, 背の割).map((a) => { const [x, z] = 世へ(a.x, a.y), [fx, fz] = 向きを世へ(a.向), 放 = a.過 != null && a.過 < 0.45; return { x, z, fx, fz, 側: a.隊.side === "P" ? "P" : "E", 型: "yumi", 働: 放 ? "放" : "立", 相: 放 ? a.過 / 0.45 : 0, 歩: 0, v: 0, 丈: 0.92 + ((a.h >>> 3) % 17) / 100, 幅: 0.95, 癖: 0, 鍵: a.h, 番: 0, 床: (楼の足(a.楼, 城手.立, 背の割) + 楼の寸.台 * 背の割) * 尺 }; });
 
 /* ---------- 与平（自分で動かす一人） ----------
    決まりは試し版（触って動かす版）と同じ。長さは m、刻は 態.t（まことの秒。盤を止めれば止まる）。
@@ -761,6 +768,11 @@ function 与平を動かす(b, 態, vx, vz, dt, 敵ら) {
     if (!通れる(我.x, 我.z)) {
       if (通れる(我.x, 元z)) 我.z = 元z; else if (通れる(元x, 我.z)) 我.x = 元x; else { 我.x = 元x; 我.z = 元z; }
     }
+  }
+  /* 破城槌と井楼も通り抜けない（兵がよけて立つ所と同じ）。もとから中にいた（道具のほうが寄せて来た）なら、出るまでは止めない */
+  if (b.map) {
+    const S = 攻めの様(b), 元x = 我.x - vx * dt, 元z = 我.z - vz * dt, 内 = (x, z) => 道具の内か(S, x / 尺, -z / 尺);
+    if (内(我.x, 我.z) && !内(元x, 元z)) { if (!内(我.x, 元z)) 我.z = 元z; else if (!内(元x, 我.z)) 我.x = 元x; else { 我.x = 元x; 我.z = 元z; } }
   }
   /* 破れていない敵の柵も通り抜けない（盤の組と同じ決まり。battle/saku.js）。柵に沿って滑らせ、それも無理なら留まる */
   if (態.隊 && 柵の一覧().length) {
@@ -1460,7 +1472,9 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
      まわりなので、与平が遠いと、まわりの兵と突き合えない）。背中越しでは、いつも近い */
   態.寄りの近さ = 途中 ? Math.hypot(我.x - 写.焦点[0], 我.z - 写.焦点[1]) <= 広さ * 0.5 : true;
   const R歩 = Math.max(300, 広さ / 尺 + 60);
-  新絵状態を進める(b, nowSec, { x0: 芯.x - R歩, x1: 芯.x + R歩, y0: 芯.y - R歩, y1: 芯.y + R歩 });
+  /* 扉の揺れ・塀の崩れ・土煙は 動きの刻 で回るので、背中越しのあいだも進める */
+  動きの時を進める(新絵状態を進める(b, nowSec, { x0: 芯.x - R歩, x1: 芯.x + R歩, y0: 芯.y - R歩, y1: 芯.y + R歩 }), nowSec, false);
+  const 攻 = b.map ? 攻めの様を進める(b) : null; 眺めを控える(b, !!城手, !!城手); if (城手) 城手.攻めを据える(攻, 写.x, 写.z);
   const 眺 = 眺めを集める(b, 芯, 広さ, 態.t);                 // 突きの拍子は与平の刻（まことの秒）で刻む
   態.止 = !!止 || (途中 && !寄り);
   /* 方向キーの向きの基は、いま描く写しの向き（寄りの途中は、肩の写しから盤の上の方角へ回っていく。上の 降りの写し）。
@@ -1528,12 +1542,12 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
     const [我の基, 我の深] = 足もと(我.x, 我.z);
     const [psx, , pzc] = P(我.x, 我の基, 我.z), 我幅 = 0.5 * F / Math.max(0.5, pzc);
     const 上限 = 途中 ? 2600 : 1500;                            // 高いところからは多く見える
-    let 兵ら = 眺.兵.filter((p) => !態.今討った.has(p)).map((p) => ({ p, d: 奥(p.x, p.z) })).filter((o) => o.d > 0.8);
+    let 兵ら = 眺.兵.filter((p) => !態.今討った.has(p)).concat(城手 && 攻 ? 楼の兵(b, 攻, 城手) : []).map((p) => ({ p, d: 奥(p.x, p.z) })).filter((o) => o.d > 0.8);
     if (兵ら.length > 上限) { 兵ら.sort((a, z) => a.d - z.d); 兵ら = 兵ら.slice(0, 上限); }
     let 透数 = 0; const 奥ら = [];
     const 手勢 = !見物 && 態.隊 && 態.隊.手勢 ? 態.隊 : null;
     for (const { p, d } of 兵ら) {
-      const [基, 深] = 足もと(p.x, p.z);
+      const [基, 深] = p.床 != null ? [p.床, 0] : 足もと(p.x, p.z);
       const [sx, , zc] = P(p.x, 基, p.z); if (sx < -200 || sx > W + 200) continue;
       /* 丘や山の陰に入った者は描かない（半ば隠れる者は、隠れる線より上だけ描く。下の 地の陰） */
       const 陰 = 起伏 ? 地の陰(p.x, p.z, 基, 2.1) : null; if (陰 === "隠") continue;
@@ -1578,7 +1592,9 @@ export function 背中を描く(ctx, b, 態, w, h, dpr, nowSec, 止 = false, 降
     if (!見物) 物.push({ d: 奥(我.x, 我.z), f: () => { if (我.倒 == null) 輪(物筆, 我.x, 我.z, 0.55, 0.55); 与平を描く(1); } });
     /* 矢玉（鉄砲の火と弾の筋・煙・矢・騎馬の砂煙）を、盤の印から実の秒で描く（hitori/yadama.js）。起伏があれば、その所の地の高さに */
     const P地 = 起伏 ? (x, y, z) => P(x, y + 地(x, z), z) : P;
-    矢玉を集める(b, 態, 物, { ctx: 物筆, P: P地, 奥, 霞, C, F }, 尺, nowSec, 態.止, 眺.兵);
+    const 見え = 城手 && 起伏 ? (x, y, z, r) => 壁から見える割(x, y + 地(x, z), z, r) : null;
+    矢玉を集める(b, 態, 物, { ctx: 物筆, P: P地, 奥, 霞, C, F, 見え }, 尺, nowSec, 態.止, 眺.兵);
+    if (城手 && 攻) 土煙を集める(攻.塵, 物, { ctx: 物筆, P: P地, 奥, F, 見え }, 尺);
     /* くぐり門の梁と柱（下の 物を描く）。写しと与平のあいだに入って与平に重なるものは、出し直さない（与平が隠れないように） */
     if (覆い) { const 我d = 奥(我.x, 我.z), 頭y = P(我.x, 我の基 + 2, 我.z)[1], 足y = P(我.x, 我の基, 我.z)[1]; for (const o of 覆い.ら) { if (!見物 && !途中 && o.d < 我d - 0.3 && o.形.some(([x]) => x > psx - 我幅) && o.形.some(([x]) => x < psx + 我幅) && o.形.some(([, y]) => y > 頭y) && o.形.some(([, y]) => y < 足y)) continue; 物.push({ d: o.d, 抜: o.形 }); } }
     物を描く(物筆, 物.sort((a, z) => z.d - a.d));
@@ -1870,6 +1886,8 @@ function 陰を量る() {
   陰の帯 = { K, 最 };
 }
 /* 城の塀・門・櫓・御殿の陰（実際の土地の城攻め）。壁の所はきっかり分かっているので、上の地の陰（奥行きが一割二分ずつ飛ぶ）とは別に控える（hitori/chi_shiro.js 壁を量る） */
+/* 壁の向こうの、半径 r の柔らかいもの（煙・土煙）や矢玉が、壁の頭より上にどれだけ出ているか（〇〜一） */
+const 壁から見える割 = (x, y, z, r) => { const dx = x - C.x, dz = z - C.z, f = dx * C.fx + dz * C.fz; return f > 0.5 ? clamp(0.5 + ((y - C.h) - 壁の仰((dx * C.rx + dz * C.rz) / f, f) * f) / (2 * r), 0, 1) : 1; };
 const 壁に隠れる = (x, z, y) => { const dx = x - C.x, dz = z - C.z, f = dx * C.fx + dz * C.fz; return f > 0.5 && (y - C.h) / f < 壁の仰((dx * C.rx + dz * C.rz) / f, f); };
 function 壁の陰(x, z, 基, 丈) {
   const dx = x - C.x, dz = z - C.z, f = dx * C.fx + dz * C.fz; if (f < 0.5) return null;

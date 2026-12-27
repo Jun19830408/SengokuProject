@@ -150,12 +150,14 @@ console.log('■ 九、背中越し（清洲城）');
   const b = A.createBattle([c], [e], 'P'); b.mode = 'castle'; b.map = m; b.phase = 'fight'; b.日数 = 3; b.日 = 1; b.日の始め = 0; b.dusk = b.日の長さ = 99999;
   const 態 = A.背中を始める(b, c.id), 空 = { 兵: [], 倒れ: [] }; let コマ = 50;
   const 立つ = (x, y, fx, fz) => { Object.assign(態.我, { x: x * 尺, z: -y * 尺, fx, fz, 退x: 0, 退z: 0 }); 態.cam = null; 態.組の控え = null; 態.掛かり.clear(); A.背中を描く(作り筆(), b, 態, 960, 540, 1, (コマ += 0.02), true); 態.我.x = x * 尺; 態.我.z = -y * 尺; };      // 当たりの控えは、画を描くときに自分の所へ動く
-  const 歩む = (x, y, tx, ty, 秒) => { const L = Math.hypot(tx - x, ty - y); 立つ(x, y, (tx - x) / L, -(ty - y) / L); 態.入.keys.add('u'); for (let i = 0; i < 秒 * 60; i++) A.与平を進める(b, 態, 1 / 60, 空); 態.入.keys.delete('u'); return [態.我.x / 尺, -態.我.z / 尺]; };
+  const 歩む = (x, y, tx, ty, 秒) => { const L = Math.hypot(tx - x, ty - y); 立つ(x, y, (tx - x) / L, -(ty - y) / L); 態.止 = false; 態.写しの角 = Math.atan2(-(ty - y) / L, (tx - x) / L); 態.入.keys.add('u');      // 立つ は止めて描くので、歩む前に解き、上を押せば的へ向かうように写しの角を与える
+    for (let i = 0; i < 秒 * 60; i++) A.与平を進める(b, 態, 1 / 60, 空); 態.入.keys.delete('u'); return [態.我.x / 尺, -態.我.z / 尺]; };
   const 内か = (o, [x, y]) => Math.abs(x - o.x) < o.hw && Math.abs(y - o.y) < o.hh;
   const 御殿 = 城.建.filter((o) => !o.元 && o.hw * o.hh > 150), 矢倉 = 城.建.filter((o) => o.元 && o.元.hp > 0);
   確('城の内に、通り抜けられない建物と矢倉がある', 御殿.length > 0 && 矢倉.length > 0, `建物 ${城.建.length}`);
-  確('建物へまっすぐ歩めば、壁の手前で止まる', 御殿.slice(0, 6).every((o) => !内か(o, 歩む(o.x, o.y + o.hh + 8, o.x, o.y, 3))));
-  { const o = 矢倉[0], 前 = 内か(o, 歩む(o.x, o.y + o.hh + 7, o.x, o.y, 3)), hp = o.元.hp; o.元.hp = 0; const 後 = A.障りの内(o.x * 尺, -o.y * 尺, 0.3); o.元.hp = hp; 確('立っている矢倉は通り抜けられず、崩れた矢倉は通れる', !前 && !後); }
+  { /* 四方から。歩み始めが、隣の建物の内や塀・堀のそばになる向きは省く */ const 結 = []; for (const o of 御殿) for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { const x0 = o.x + dx * (o.hw + 8), y0 = o.y + dy * (o.hh + 8); if (城.建.some((q) => Math.abs(x0 - q.x) < q.hw + 3 && Math.abs(y0 - q.y) < q.hh + 3) || [0, 4, 8].some((k) => !/kuruwa|maru/.test(A.terrainAt(x0 - dx * k, y0 - dy * k)))) continue; const p = 歩む(x0, y0, o.x, o.y, 2.5); 結.push({ 内: 内か(o, p), 歩: (x0 - p[0]) * dx + (y0 - p[1]) * dy }); }
+    確('建物へまっすぐ歩めば、歩み寄って、壁の手前で止まる', 結.length >= 12 && 結.every((r) => !r.内 && r.歩 > 3 && r.歩 < 8.3), `${結.length}通り・歩み寄れた道 ${Math.min(...結.map((r) => r.歩)).toFixed(1)}〜${Math.max(...結.map((r) => r.歩)).toFixed(1)}歩`); }
+  { const o = 矢倉[0], 前 = 内か(o, 歩む(o.x, o.y + o.hh + 7, o.x, o.y, 3)), hp = o.元.hp; o.元.hp = 0; const 後 = A.障りの内(o.x * 尺, -o.y * 尺, 0.3), 入った = 内か(o, 歩む(o.x, o.y + o.hh + 7, o.x, o.y, 3)); o.元.hp = hp; 確('立っている矢倉は通り抜けられず、崩れた矢倉は通れる', !前 && !後 && 入った); }
   { const g = m.layers[0].gates.find((q) => q.face === 'S'), gx = m.cx + g.off, gy = m.cy + m.layers[0].hh + m.t / 2, 地 = 手.高(gx, gy) * 尺, 限 = A.天井(城, gx * 尺, -gy * 尺), 外 = A.天井(城, gx * 尺, -(gy + 60) * 尺);
     確('門の下では、写しは人の頭より上・梁より下。門から離れれば限りは無い', 限 > 地 + 1.9 && 限 < 地 + 9 && 外 === Infinity, `地から ${(限 - 地).toFixed(1)}m`); }
   { /* 東の塀の外、門から離れた所に立って西（城の内）を見る */ const l = m.layers[0], y = m.cy - l.hh * 0.55, 塀x = m.cx + l.hw, X = 塀x + 60, h = 手.高(X, y) * 尺 + 1.7, C = { x: X * 尺, z: -y * 尺, h, fx: -1, fz: 0, rx: 0, rz: -1 }; A.壁を量る(城, C);

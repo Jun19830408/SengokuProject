@@ -50,6 +50,14 @@ export function 印の筆を作る(G, 盤, 日) {
     const 角 = [[a0, b0], [a0, b1], [a1, b1], [a1, b0]].map(([a, b]) => 所(a, b)), 点 = 選 ? 3 : 敵 ? 2 : 1.6; for (let k = 0; k < 4; k++) { const p = 角[k], q = 角[(k + 1) % 4]; if (選) 地に引く(p[0], p[1], q[0], q[1], 0, 点 + 1.8, [255, 255, 255], 0.55); 地に引く(p[0], p[1], q[0], q[1], 0, 点, 色, 選 ? 1 : 0.85 * 全濃, 40, 敵 && !選 ? [7 / 尺, 5 / 尺] : null); }
     if (敵) { const 間 = Math.max(選 ? 12 : 17, 7 / 尺), 刻 = 48; for (let b = b0 + 間 / 2; b < b1; b += 間) { const p = 所(a0, b), q = 所(a1, b); 地に引く(p[0], p[1], q[0], q[1], 0, 選 ? 1.4 : 1.1, 色, 選 ? 0.5 : 0.4 * 全濃, 刻); } } };
 
+  /* 物の日影。足もとの四角（向 の向きに、横 … 半分の幅、後・前）と、それを丈のぶん日影の向きへずらして 細 倍にした四角とを包む形を、地の起伏に沿わせて敷く。
+     止 … そこから先へは敷かない所（塀や門） */
+  const 物の影 = (x, y, 向, 横, 後, 前, 高, 濃, 細, 止) => { const fx = Math.cos(向), fy = Math.sin(向), L = Math.hypot(影向[0], 影向[1]) || 1, dx = 影向[0] / L, dy = 影向[1] / L, 角 = []; for (const [a, l] of [[前, 横], [前, -横], [後, -横], [後, 横]]) for (const [k, h] of [[1, 0], [細, 高]]) { const px = fx * a * k - fy * l * k + 影向[0] * h, py = fy * a * k + fx * l * k + 影向[1] * h; 角.push([px * dx + py * dy, py * dx - px * dy]); }
+    角.sort((p, q) => p[0] - q[0]); const s0 = 角[0][0], s1 = 角[7][0], n = Math.max(2, Math.ceil((s1 - s0) / 5)), 幅を = (s) => { let lo = 1e9, hi = -1e9; for (let i = 0; i < 8; i++) for (let j = i; j < 8; j++) { const p = 角[i], q = 角[j]; if (p[0] > s + 1e-6 || q[0] < s - 1e-6) continue; const t = q[0] - p[0] < 1e-6 ? p[1] : p[1] + (q[1] - p[1]) * clamp((s - p[0]) / (q[0] - p[0]), 0, 1); lo = Math.min(lo, t, q[0] - p[0] < 1e-6 ? q[1] : t); hi = Math.max(hi, t, q[0] - p[0] < 1e-6 ? q[1] : t); } return [lo, hi]; };
+    let 前列 = null; for (let k = -1; k <= n + 1; k++) { const 端 = k < 0 || k > n, s = s0 + (s1 - s0) * clamp(k, 0, n) / n, [lo, hi] = 幅を(s), sx = s + (k < 0 ? -0.9 : k > n ? 0.9 : 0); if (止 && k > 0) { const m = (lo + hi) / 2; if (止(x + dx * sx - dy * m, y + dy * sx + dx * m)) break; }
+      const 列 = [[lo - 0.9, 0], [lo, 端 ? 0 : 濃], [hi, 端 ? 0 : 濃], [hi + 0.9, 0]].map(([t, a]) => { const px = x + dx * sx - dy * t, py = y + dy * sx + dx * t; return [px, 丈(px, py) + 0.12, py, a]; });
+      if (前列) for (let i = 0; i < 3; i++) for (const p of [前列[i], 前列[i + 1], 列[i + 1], 前列[i], 列[i + 1], 列[i]]) 点を(地面, p[0], p[1], p[2], 影の色, p[3]); 前列 = 列; } };
+
   /* 地の上の輪（計略「鼓舞」）。半 … 半径（歩） */
   const 輪 = (x, y, 半, 色, 濃, 点) => { const n = 28; let a = null; for (let i = 0; i <= n; i++) { const t = i / n * Math.PI * 2, b = 地(x + Math.cos(t) * 半, y + Math.sin(t) * 半, 0.8); if (a) 線(地線, a, b, 0, 点, 色, 濃, 0, 0.6, 1); a = b; } };
 
@@ -81,7 +89,7 @@ export function 印の筆を作る(G, 盤, 日) {
     if (痕.数 !== 前 || !痕送) { 痕.送る(); 痕送 = true; } }; let 痕送 = false;
 
   return {
-    始める() { 地線.数 = 縁線.数 = 木線.数 = 地面.数 = 0; 帯出 = false; }, 枠, 輪, 地に引く, 布陣の帯,
+    始める() { 地線.数 = 縁線.数 = 木線.数 = 地面.数 = 0; 帯出 = false; }, 枠, 輪, 物の影, 地に引く, 布陣の帯,
     柵を立てる(b, 目線, 焦) { const L = 柵の一覧(); if (!L.length) return; 柵の内を決める(b); const 余弦 = Math.cos(目線.俯 * Math.PI / 180); for (const s of L) 柵の一枚(s, 目線.目, 焦, 余弦); },
     杭を立てる(x, y, 側, 尺, 余弦) { const z = 丈(x, y), H = Math.max(8, 18 / (尺 * Math.max(0.42, 余弦))); 線(縁線, [x, z, y], [x, z + H, y], 1.8, 5, 柵の縁[側], 1, 0, 0.15, 1); 線(木線, [x, z, y], [x, z + H * 0.8, y], 1.5, 3.4, 丸太, 1, 1, 0.22, 0); 線(木線, [x, z + H * 0.8, y], [x, z + H, y], 1.5, 3.4, 柵の頭[側], 1, 1, 0.24, 0); },
     木屑(x, y, 高, 長, 角, 濃) { const z = 丈(x, y) + Math.max(0.2, 高), c = Math.cos(角) * 長, s = Math.sin(角) * 長; 線(木線, [x - c, z - s * 0.5, y - s], [x + c, z + s * 0.5, y + s], 0.7, 1.2, [150, 116, 74], 濃, 0, 0.2, 0); },

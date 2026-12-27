@@ -23,6 +23,7 @@ import { 木立を並べる, 木を描く } from "./mori.js";
 import { 里を並べる, 葦を描く, 村の道は横か, 家をよける, 家々を据える, 城下の家々 } from "./sato.js";
 import { gateOpenU, 区の縁の度, 堀のきわか, 堀の兵の所, 堀の兵の道, 堀から出す } from "./castleMap.js";
 import { 城の物を並べる, 城壁をよける, 柵の物を並べる } from "./tachimono.js";
+import { 攻めの様を進める, 眺めを控える, 近い道具, 道具をよける, 楼の射手, 楼の寸 } from "./kougu.js";
 import { 槍の寸, 指物の寸, 馬印の寸, 色組, GZ as 写しの奥, 影X as 日影の横, 影Z as 日影の奥 } from "./rittai.js";
 import { 立体の寄り, 一m, 種番, 側番, 鍵を組む, 動時, 動きの時を進める, 動き席, 席を移す, 足を進める, 徒の姿, 構えて歩む姿, 見回し, 騎の立ち, 倒れの姿, 旗のコマ, 馬印の姿,
   札を取る, 札を取り直す, 取った頭, 急ぎ焼く, 段を選ぶ, 線の下限, 段の焼き寄り, 枚の始め, 足りぬ札を焼く, 影の板を始める, 影の板を重ねる, 立体の計, 棚の具合 } from "./rittai_fuda.js";
@@ -3138,7 +3139,7 @@ const 組の態 = (q) => { let s = 組態.get(q);
     借り: 0, 前qx: q.x, 前qy: q.y,
     生: new Uint8Array(50), 歩距: new Float32Array(50), 速: new Float32Array(50),
     進x: new Float32Array(50), 進y: new Float32Array(50), 描: new Float32Array(50),
-    押x: new Float32Array(50), 押y: new Float32Array(50), 避: new Uint8Array(50),
+    押x: new Float32Array(50), 押y: new Float32Array(50), 避: new Uint8Array(50), 具避: new Uint8Array(50),
     刻初x: new Float32Array(50), 刻初y: new Float32Array(50),
     初: false, prevMen: q.men, prevCool: q.cool || 0, 撃刻: -99, 向: q.facing || 0, 伸: 8, 偏x: 0, 偏y: 0,
     見t: -99, 噛: false, 構: false, 槍先: false, 敵角: 0, 目: new Int8Array(50).fill(-1) };
@@ -3501,6 +3502,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
   let 破れ数 = 0;
   if (b.map && b.map.layers) for (const l of b.map.layers) for (const g of l.gates) if (g.broken) 破れ数++;
   if (dt > 0) 敵の組を離す(b, dt, viewRect);
+  const 攻 = b.map ? 攻めの様を進める(b) : null;                 // 打たれる門と、攻城の道具（kougu.js）
   for (const c of b.corps) {
     if (c.dead || c.destroyed) continue;
     if (viewRect && (c.x < viewRect.x0 - 160 || c.x > viewRect.x1 + 160
@@ -3654,7 +3656,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
           if (j <= i) break;
           s.sx[i] = s.sx[j]; s.sy[i] = s.sy[j]; s.速[i] = s.速[j]; s.歩距[i] = s.歩距[j];
           s.描[i] = s.描[j]; s.進x[i] = s.進x[j]; s.進y[i] = s.進y[j]; s.目[i] = s.目[j]; s.生[i] = 1;
-          s.押x[i] = s.押x[j]; s.押y[i] = s.押y[j]; s.避[i] = s.避[j];
+          s.押x[i] = s.押x[j]; s.押y[i] = s.押y[j]; s.避[i] = s.避[j]; s.具避[i] = s.具避[j];
           if (s.立) 席を移す(s.立, i, j);                 // 立体の兵の足の控え
           死[j] = 1; j--;
         }
@@ -3761,7 +3763,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
       const 頭 = 組頭の番(q, c, alive - (s.借り || 0)), 足癖あり = !!c.手勢;
       /* 統率の乱れ（hitori/tezei.js 統率の効き）。背中越しに率いている手勢は、統率が低いほど兵が持ち場から前後左右へずれて
          立ち、歩む（ずれは歩いた道のりにつれてゆっくり移る。統率八十で〇、五十で〇.五歩、二十で一.二歩。値は仮） */
-      const 乱幅 = 率刻 && c.統率の効き ? (c.統率の効き.乱れ - 1) * 1.5 : 0;
+      const 乱幅 = 率刻 && c.統率の効き ? (c.統率の効き.乱れ - 1) * 1.5 : 0, 具よけ = 攻 ? 近い道具(攻, s.dx, s.dy) : null;
       for (let n = 0; n < alive; n++) {
         const o = 場[n];
         /* 噛み合いの深さは、生の engaged でなく均した 噛み中 で切り替える。生の印は刻ごとに
@@ -3807,9 +3809,10 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
             else { const 差 = 側3 === 3 ? 前へ : -後へ; tx += 陣fx * 差; ty += 陣fy * 差; }
           } else s.避[n] = 0;
         }
+        if (具よけ) { const p = 道具をよける(具よけ, tx, ty, s.具避[n]); if (p) { tx = p[0]; ty = p[1]; s.具避[n] = p[2]; } else s.具避[n] = 0; }   // 破城槌と井楼に被らぬよう（kougu.js）
         if (家よけ) { const p = 家をよける(tx, ty); if (p) { tx = p[0]; ty = p[1]; } }   // 持ち場が家の中なら外へ（sato.js）
         if (b.map) { const p = 城壁をよける(b.map, q.x, q.y, tx, ty); if (p) { tx = p[0]; ty = p[1]; } }   // 城壁の向こうへ掛からぬよう（tachimono.js）
-        if (s.堀際) {                                              // 堀の上へ掛からぬよう。岸を隔てて遅れた者は、橋を回る
+        if (s.堀際 || s.具避[n]) {                                 // 堀の上へ掛からぬよう。岸を隔てて遅れた者は、橋を回る
           const p = 堀の兵の所(b.map, q.x, q.y, tx, ty); if (p) { tx = p[0]; ty = p[1]; }
           const 先 = s.初 && s.生[n] ? 堀の兵の道(b.map, s.sx[n], s.sy[n], tx, ty) : null; if (先) { tx = 先.x; ty = 先.y; }
         }
@@ -4567,7 +4570,7 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
   const 計0 = typeof performance !== "undefined" ? performance.now() : 0;
   札を焼く();
   城盤 = !!(b && b.map);
-  const dt = 新絵状態を進める(b, nowSec, 見える範囲(cam, W, H, 0));
+  const dt = 新絵状態を進める(b, nowSec, 見える範囲(cam, W, H, 0)); 眺めを控える(b, false);      // 平らな地図は、攻城の道具を絵に出さない
   const 態 = 盤の態(b);
   /* 立体の兵（上の 立体の兵）。兵を一人ずつ描く寄り（個人閾）からは、いつも立体の兵を貼る。絵の大きさは寄りで三つの段に分ける
      （rittai_fuda.js 段を選ぶ：寄り四.四から段〇、二.七から段一、それより引けば段二）。
@@ -5207,6 +5210,12 @@ export function 遠近の兵(b, nowSec, 目所, 範, 映る, 出) {
       置く(wx, wy, 立.鍵, (0.96 + ((n * 13) % 10) / 100) * 倍, 倍, n > 1 ? ((n * 29) % 64) / 64 : -1, n === 1 ? { 長旗: 1, 金の扇: 2, 金の唐傘: 3 }[馬印の形[将の格(b, c)]] : 0, 0, T.速[n]);
     }
   }
+  /* 井楼の上の射手（kougu.js 楼の射手）。倒れの欄に、床の高さを負の数で入れて渡す */
+  const 攻 = b.map ? 攻めの様を進める(b) : null;
+  if (攻) for (const { x, y, 向, h, 楼, 隊: c, 過: 拍 } of 楼の射手(攻, b)) {
+    if ((出.隠す && 出.隠す(c)) || !映る(楼.x, 楼.y, 26)) continue;
+    const 目 = ((Math.round(向 / 角 + 見向き(x, y)) % 16) + 16) % 16, 過 = 拍 == null ? 1 : 拍;
+    置く(x, y, 鍵を組む(側番[c.side === "P" ? "P" : "E"], 種番.yumi, 0, (h >>> 15) & 1, 目, 過 < 0.05 ? 8 : 過 < 0.25 ? 9 : 過 < 0.85 ? 10 + Math.min(4, ((過 - 0.25) / 0.6 * 5) | 0) : 5, 段), 0.92 + ((h >>> 3) % 17) / 100, 0.94, -1, 0, -(楼の寸.台 + 0.1), 0); }
   出.数 = 数;
   return dt;
 }

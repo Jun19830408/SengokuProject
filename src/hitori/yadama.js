@@ -26,6 +26,8 @@
    環 … senaka.js が渡す写しの道具 { P, 奥, 霞, C, F }。尺 … 盤の一歩の m。兵ら … 眺めを集める の兵
    ========================================================================== */
 import { 組の見た目 } from "../battle/shinga.js";
+import { 動時 } from "../battle/rittai_fuda.js";
+import { 背の割 } from "../battle/kougu.js";
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, u) => a + (b - a) * u;
 
@@ -85,7 +87,21 @@ export function 矢玉を集める(b, 態, 物, 環, 尺, nowSec, 止, 兵ら = 
     const a = 時 - o.始; if (a < 0) continue;
     const 所 = 今の所(o, a); if (!所) continue;
     const d = 環.奥(所[0], 所[2]); if (d < 0.8) continue;
-    物.push({ d, f: () => 描く(環.ctx, o, a, 所, d, 環) });
+    /* 城の塀や門の向こうのものは、塀の上へ出た分だけ見せる */
+    const 見 = 環.見え ? 環.見え(...所, o.r0 ? o.r0 * 1.4 : 0.1) : 1; if (見 < (o.r0 ? 0.03 : 0.5)) continue;
+    物.push({ d, f: () => 描く(環.ctx, o, a, 所, d, 環, 見) });
+  }
+}
+
+/* 打たれる城門・倒れる扉・崩れる塀の土煙（battle/kougu.js の 塵）。広がり方と濃さは、遠近のある眺め（battle/jitsu/hei.js）と同じ。
+   大きさと高さは、城と同じ割で縮める。写しのすぐ前（四 m より手前）では薄くして、画を塞がない */
+export function 土煙を集める(塵ら, 物, 環, 尺) {
+  const 刻 = 動時.刻;
+  for (const q of 塵ら) {
+    const τ = 刻 - q.生; if (τ < 0 || τ >= q.命) continue;
+    const u = τ / q.命, 流 = (1 - Math.exp(-2 * τ)) / 2, x = (q.x + q.vx * 流) * 尺, z = -(q.y + q.vy * 流) * 尺, d = 環.奥(x, z); if (d < 1 || d > 260) continue;
+    const 高 = (q.高 + q.上 * τ * (1 - u / 2)) * 背の割 * 尺, 半 = (q.r0 + (q.r1 - q.r0) * Math.sqrt(u)) * 背の割 * 尺 * 1.25, 濃 = q.濃 * Math.min(1, τ / 0.08) * Math.pow(1 - u, 1.35) * clamp((d - 1.5) / 2.5, 0, 1) * (環.見え ? 環.見え(x, 高, z, 半 * 0.7) : 1); if (濃 < 0.012) continue;
+    物.push({ d, f: () => { const S = 環.P(x, 高, z), 絵 = 塊の絵(q.明 ? [196, 180, 148] : [150, 128, 96]); if (S[2] < 0.5 || !絵) return; const r = 半 * 環.F / S[2]; if (r < 0.8) return; 環.ctx.save(); 環.ctx.globalAlpha = Math.min(1, 濃); 環.ctx.drawImage(絵, S[0] - r, S[1] - r, r * 2, r * 2); 環.ctx.restore(); } });
   }
 }
 
@@ -141,7 +157,7 @@ function 塊の絵(rgb) {
   塊の絵ら.set(鍵, 絵); return 絵;
 }
 
-function 描く(ctx, o, a, 所, d, 環) {
+function 描く(ctx, o, a, 所, d, 環, 見 = 1) {
   const { P, F } = 環;
   const S = P(...所); if (S[2] < 0.5) return;
   const px = (m) => (m * F) / S[2];
@@ -163,7 +179,7 @@ function 描く(ctx, o, a, 所, d, 環) {
        より手前）の煙は薄くして、画を塞がない。塊の絵は色ごとに一度だけ作って使い回す（一斉射のたびに二十の塊が
        出るので、塊ごとに濃淡を作り直すと重い） */
     const 煙 = o.種 === "煙", k = a / o.長, r = px(o.r0 * (1 + (o.広 != null ? o.広 : 煙 ? 0.75 : 1.1) * k));
-    const al = (煙 ? 0.55 : 0.36) * Math.pow(1 - clamp(k, 0, 1), 1.3) * clamp(a / 0.12, 0, 1) * clamp((d - 1.5) / 2.5, 0, 1);
+    const al = (煙 ? 0.55 : 0.36) * Math.pow(1 - clamp(k, 0, 1), 1.3) * clamp(a / 0.12, 0, 1) * clamp((d - 1.5) / 2.5, 0, 1) * 見;
     if (r >= 0.8 && al > 0.01) {
       const 基 = 煙 ? [238, 238, 232] : [158, 138, 104], 絵 = 塊の絵(基);
       for (let i = 0; i < 2; i++) {
