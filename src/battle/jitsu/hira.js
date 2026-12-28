@@ -3,6 +3,7 @@
    読む元（標高・森・草山・田・川・道・家）は、規則（ba.js）とも遠近のある眺めとも同じ */
 import { clamp, mix, sm } from "./gl.js";
 import { 揺らぎ } from "./buhin.js";
+import { 瀬の節 } from "./se.js";
 import { 札を控える, 札を控え止める, 地の字, 地の札, 高さ図を据える, 面を据える } from "../naname.js";
 import { 曲輪の土 } from "./shiroe.js";
 
@@ -39,7 +40,9 @@ export function* 実の地図を描く(g, k, 場, 窓 = null) {
   g.setTransform(k, 0, 0, k, -X0 * k, -Y0 * k); g.lineCap = g.lineJoin = "round"; const 引く = (節, 幅, 色) => { g.strokeStyle = 色; g.lineWidth = Math.max(幅, 0.9 / k); g.beginPath(); 節.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
   if (実.城) { 城の地を塗る(g, 場, 窓); yield; }
   if (窓) { yield* 足もとの筋(引く, 場, 窓); g.setTransform(1, 0, 0, 1, 0, 0); return; }
-  for (const r of 実.川) 引く(r.節, r.幅 + 9, "rgba(120,132,84,0.75)"); for (const r of 実.川) 引く(r.節, r.見幅 || r.幅, "#5F7F96"); for (const r of 実.川) if (r.幅 > 9) 引く(r.節, r.幅 * 0.5, "#547389"); yield;
+  for (const r of 実.川) 引く(r.節, r.幅 + 9, "rgba(120,132,84,0.75)"); for (const r of 実.川) 引く(r.節, r.見幅 || r.幅, "#5F7F96"); for (const r of 実.川) if (r.幅 > 9) 引く(r.節, r.幅 * 0.5, r.深み ? "#46657C" : "#547389");
+  /* 瀬。両岸の小石の原と、浅く流れの速い明るい水 */
+  g.lineCap = "butt"; for (const q of 実.瀬 || []) { const r = 実.川[q.川], P = 瀬の節(r, q); for (const [余り, 幅, 色] of [[4, r.幅 + 16, "rgba(186,176,142,0.55)"], [0, r.幅 + 8, "rgba(196,186,152,0.8)"], [8, r.幅, "#86A0A4"], [-14, r.幅 * 0.62, "#A3B7B4"]]) 引く(余り ? 瀬の節(r, q, 余り) : P, 幅, 色); } g.lineCap = "round"; yield;
   for (const r of 実.野道 || []) 引く(r.節, r.幅 * 0.8, "rgba(200,184,138,0.8)");
   for (const r of 実.道) 引く(r.節, r.幅 + 3, "rgba(120,104,66,0.55)"); for (const r of 実.道) 引く(r.節, r.幅, "#CDBE94"); yield;
   for (const b of 橋ら) { g.strokeStyle = "#8E6F48"; g.lineCap = "butt"; g.lineWidth = b.長 * 2 + 2; g.beginPath(); g.moveTo(b.cx - b.nx * b.半, b.cy - b.ny * b.半); g.lineTo(b.cx + b.nx * b.半, b.cy + b.ny * b.半); g.stroke(); }

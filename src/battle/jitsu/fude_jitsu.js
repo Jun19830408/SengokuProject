@@ -134,10 +134,11 @@ float 川=(1.-smoothstep(-.6,.6,(z.y-clamp(歩*.9-3.,0.,15.))/歩))*及,道=(1.-
 #ifdef UMI
 川*=1.-smoothstep(.02,.22,textureLod(u_wt,(p-u_wr.xy)/u_wr.zw,0.).b);
 #endif
-c=mix(c,vec4(vec3(.170,.245,.275)*.55,0.),川*.92);c=mix(c,vec4(vec3(.86,.70,.45)*.55,1.),道*.82);}}
+c=mix(c,vec4(mix(vec3(.170,.245,.275),vec3(.600,.610,.520),smoothstep(.25,.95,textureLod(u_m2,p/u_f,0.).b))*.55,0.),川*.92);c=mix(c,vec4(vec3(.86,.70,.45)*.55,1.),道*.82);}}
 #endif`], [`float k=smoothstep(0.,.05,min(e.x,e.y));`, `float k=smoothstep(0.,.05,min(e.x,e.y))*(1.-smoothstep(.75*u_ki,1.3*u_ki,distance(v,u_cam)));`]],
   /* 海と湖の水面（幅の値が大きい板）。透かさずに塗り、縁を印で切る。盤の内は岸からの隔たり（乙の赤）、外は水の印（外の田の絵の青。chikei_jitsu.js） */
-  水面: [[`uniform sampler2D u_noise;uniform float u_t;void main(){`, `uniform sampler2D u_noise,u_m2;uniform float u_t;uniform vec2 u_f;
+  水面: [[`float al=(1.-smoothstep(.93,1.03,`, `c=mix(c,vec3(.56,.58,.50)*(.35+.65*s),smoothstep(.42,.90,q.z+(n2.g-.5)*.5*(1.-abs(q.z*2.-1.)))*(.42+.26*smoothstep(.35,.75,n2.b*.5+n3.g*.5)));      /* 瀬（浅さ〇.四五から）は、砂利の底が透けて明るい */
+float al=(1.-smoothstep(.93,1.03,`], [`uniform sampler2D u_noise;uniform float u_t;void main(){`, `uniform sampler2D u_noise,u_m2;uniform float u_t;uniform vec2 u_f;
 #ifdef UMI
 uniform sampler2D u_wt;uniform vec4 u_wr;
 #endif

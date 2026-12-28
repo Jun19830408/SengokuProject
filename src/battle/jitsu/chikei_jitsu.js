@@ -4,6 +4,7 @@ import { clamp, mix, sm, TAU, 画布 } from "./gl.js";
 import { 乱 } from "./sozai.js";
 import { 田を描く } from "./toji.js";
 import { 橋を拾う } from "./jitsu.js";
+import { 瀬の浅さ, 瀬の節 } from "./se.js";
 import { 揺らぎ, 隔てを読む, 隔てを書く, 隔ての図, 面の向きを量る, 木を升に分ける, 水の帯, 家と橋を組む, 外の網 } from "./buhin.js";
 import { 城の隔たり } from "./shirogata.js";
 import { 城の静かなものを組む, 城の動くものを組む, 曲輪を塗る, 水堀の面, 城の段を除く } from "./shiroe.js";
@@ -33,6 +34,9 @@ export function* 実の盤を量る段(実, 設 = {}) {
   隔ての図(ga, mk, 道ら, (v) => `rgb(${v},0,0)`); 隔ての図(gb, mk, 川ら, (v) => `rgb(${v},0,0)`);
   gb.globalCompositeOperation = "lighter"; for (const h of 実.家) { const x = h.x * mk, y = h.y * mk, R = 15 * mk, q = gb.createRadialGradient(x, y, R * 0.2, x, y, R); q.addColorStop(0, "rgba(0,0,255,0.55)"); q.addColorStop(1, "rgba(0,0,255,0)"); gb.fillStyle = q; gb.beginPath(); gb.arc(x, y, R, 0, TAU); gb.fill(); }
   gb.globalCompositeOperation = "lighten"; gb.lineCap = gb.lineJoin = "round"; for (const r of 川ら) if (r.河原) for (let s = 0; s < 12; s++) { gb.strokeStyle = `rgb(0,${Math.round((s + 1) / 12 * 255)},0)`; gb.lineWidth = (r.幅 + r.河原 - s * 5) * mk; gb.beginPath(); r.節.forEach(([x, y], i) => (i ? gb.lineTo(x * mk, y * mk) : gb.moveTo(x * mk, y * mk))); gb.stroke(); }
+  /* 川の瀬（歩いて渡れる浅い所。se.js）。両岸へ小石の原を広げ（乙の緑）、川の内へは瀬の印を書く（乙の青。引いた眺めで、瀬の水を明るく塗る） */
+  if (実.瀬) for (const g of 実.瀬) { const r = 川ら[g.川], 筋 = (余, 幅, 色) => { const P = 瀬の節(r, g, 余); gb.strokeStyle = 色; gb.lineWidth = Math.max(1, 幅 * mk); gb.beginPath(); P.forEach(([x, y], i) => (i ? gb.lineTo(x * mk, y * mk) : gb.moveTo(x * mk, y * mk))); gb.stroke(); };
+    for (let s = 0; s < 8; s++) 筋(-10 - s * 3, r.幅 + 30 - s * 3.4, `rgb(0,${Math.round((s + 1) / 8 * 235)},0)`); gb.lineCap = "butt"; for (let s = 0; s < 8; s++) 筋(34 - s * 9, r.幅 - 1, `rgb(0,0,${Math.round((s + 1) / 8 * 255)})`); gb.lineCap = "round"; }
   if (城) 曲輪を塗る(gb, mk, 実);
   /* 海と湖（街道ごとの戦場にだけある）。岸の十歩ほどを、河原と同じ砂の地にする（乙の緑）。水の内は、川と同じく岸からの隔たりを書く（乙の赤。
      地の色と水面の縁・木の植え方が、これを読む。地の網は遠くで粗くなり、その形のまま縁を切ると、岸が角ばって見えるため） */
@@ -81,7 +85,7 @@ export function* 実の盤を量る段(実, 設 = {}) {
   const { 木v, 木升 } = 木を升に分ける(木, FW, FH, (x, y) => (尾根か(x, y) > 168 ? 0.2 : 1));          // 尾根の木は、遠くでも残す（山の輪郭が毛羽立って見えるように）
   刻む("木"); yield "木";
 
-  let [水v, 水i] = 水の帯(川ら, null, () => 0.25), { 建v, 寄v, 家数 } = 家と橋を組む(実.外家 ? [...実.家, ...実.外家] : 実.家, 橋ら, 実.外家 ? 丈 : 内丈, 屋根);
+  let [水v, 水i] = 水の帯(川ら, null, 実.瀬 ? (x, y, r) => (r.深み ? mix(0.03, 0.95, 瀬の浅さ(実.瀬, x, y, 0, 40)) : 0.3) : () => 0.25), { 建v, 寄v, 家数 } = 家と橋を組む(実.外家 ? [...実.家, ...実.外家] : 実.家, 橋ら, 実.外家 ? 丈 : 内丈, 屋根);
   if (城) { const 静 = 城の静かなものを組む(実), V = new Float32Array(建v.length + 静.length); V.set(建v); V.set(静, 建v.length); 建v = V; }      // 城のものは、引いても大きさを変えない（寄v は家と橋のぶんだけ）
   /* 海と湖の水面（jitsu.js 水を据える の板）。川の水面と同じ筆で描く。筆は二つめの値の大きさで縁を透かすので、縁に当たらない値を入れ、
      波の模様は盤の所（x・y）で引く */

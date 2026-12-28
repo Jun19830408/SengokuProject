@@ -59,7 +59,7 @@ const 前後 = (A, p) => (p.x - A.P.x) * A.ux + (p.y - A.P.y) * A.uy;
 const 左右 = (A, p) => (p.x - A.P.x) * A.vx + (p.y - A.P.y) * A.vy;
 const 点 = (A, f, s) => ({ x: A.P.x + A.ux * f + A.vx * s, y: A.P.y + A.uy * f + A.vy * s });
 /* 陣を敷けない地（ui/MapScreen.jsx 布陣の地を選ぶ と同じ）。当たれば、まわりを少しずつ探して置ける所へ寄せる */
-const 避ける地 = new Set(["forest", "wood", "village", "river", "deep", "ford", "marsh", "hill", "sakamichi"]);
+const 避ける地 = new Set(["forest", "wood", "village", "river", "deep", "ford", "marsh", "hill", "sakamichi", "fukami", "ogawa"]);
 function 置ける所へ(p0) {
   const 良 = (x, y) => x > 40 && y > 40 && x < FIELD.w - 40 && y < FIELD.h - 40 && !避ける地.has(terrainAt(x, y));
   if (良(p0.x, p0.y)) return p0;

@@ -96,22 +96,27 @@ const 置けるか = (m, x, y, 向, 横, 前, 後 = -前) => { const fx = Math.c
 
 /* ---- 運ぶ道 ----
    まっすぐ寄せると塀・閉じた門・堀・深い水の上を通るときは、担う組の歩いた跡をたどる（組はそこを踏まずに歩いている）。
-   跡へも行けなければ、堀は兵と同じく橋へ回る（castleMap.js 堀の兵の道）。
+   跡へも行けなければ、堀は兵と同じく橋へ回る（castleMap.js 堀の兵の道）。それも塀に遮られていれば、自分の来た道を戻り、道が開けるのを待つ
+   （担う組が門を出たあと、内に残った槌が、塀を抜けて追っていた）。
      跡を付ける … 組ごとに、跡の間 歩ごとの居場所を 跡の数 まで覚える
+     来た道を付ける … 道具ごとに、自分の通った所を覚える（戻っているあいだは足さない）
      先の所     … 先に向かう所。まっすぐ行けるなら null。寄り道 … 跡より先に試す所（門の口の前）。
                   道具が多いので、見直すのは盤の時で 〇.二五秒ほどに一度（物ごとに少しずらす） */
 const 越えぬ地 = { wall: 1, gate: 1, tower: 1, moat: 1, karabori: 1, deep: 1 }, 跡の間 = 9, 跡の数 = 80;
 const 直に行ける = (x0, y0, x1, y1) => { const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 4); for (let k = 1; k <= n; k++) if (越えぬ地[terrainAt(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)]) return false; return true; };
 const 跡を付ける = (R, c, 改) => { if (改 || !R.跡) R.跡 = new Map(); for (const q of c.squads) { if (!(q.men > 0)) continue; let L = R.跡.get(q); if (!L) R.跡.set(q, L = []); const n = L.length; if (n && Math.hypot(q.x - L[n - 2], q.y - L[n - 1]) < 跡の間) continue; L.push(q.x, q.y); if (n >= 跡の数 * 2) L.splice(0, 2); } };
-const 先の所 = (m, R, o, q, tx, ty, 刻, 寄り道 = null) => { const 遠い = (x, y) => Math.hypot(x - o.x, y - o.y) > 4; if (刻 < o.見刻 && 刻 > o.見刻 - 0.4 && (!o.先 || 遠い(o.先[0], o.先[1]))) return o.先 || null;
-  o.先 = null; o.見刻 = 刻 + 0.21 + 0.08 * (o.鳴 || 0); if (Math.hypot(tx - o.x, ty - o.y) < 7 || 直に行ける(o.x, o.y, tx, ty)) return null;
-  if (寄り道 && 遠い(寄り道[0], 寄り道[1]) && 直に行ける(o.x, o.y, 寄り道[0], 寄り道[1])) return o.先 = 寄り道;
-  const L = q && R.跡 && R.跡.get(q); if (L) for (let i = L.length - 2, 数 = 0; i >= 0; i -= 数++ < 8 ? 2 : 6) if (遠い(L[i], L[i + 1]) && Math.hypot(L[i] - o.x, L[i + 1] - o.y) < 170 && 直に行ける(o.x, o.y, L[i], L[i + 1])) return o.先 = [L[i], L[i + 1]];
-  const p = 堀の兵の道(m, o.x, o.y, tx, ty); return p && 遠い(p.x, p.y) ? o.先 = [p.x, p.y] : null; };
+const 来た道を付ける = (o) => { const L = o.来 || (o.来 = []), n = L.length; if (o.戻 || (n && Math.hypot(o.x - L[n - 2], o.y - L[n - 1]) < 跡の間) || 越えぬ地[terrainAt(o.x, o.y)]) return; L.push(o.x, o.y); if (n >= 跡の数 * 2) L.splice(0, 2); };
+const 先の所 = (m, R, o, q, tx, ty, 刻, 寄り道 = null) => { const 遠い = (x, y) => Math.hypot(x - o.x, y - o.y) > 4; 来た道を付ける(o); if (刻 < o.見刻 && 刻 > o.見刻 - 0.4 && (!o.先 || 遠い(o.先[0], o.先[1]))) return o.先 || null;
+  o.先 = null; o.見刻 = 刻 + 0.21 + 0.08 * (o.鳴 || 0); if (Math.hypot(tx - o.x, ty - o.y) < 7 || 直に行ける(o.x, o.y, tx, ty)) { o.戻 = false; return null; }
+  if (寄り道 && 遠い(寄り道[0], 寄り道[1]) && 直に行ける(o.x, o.y, 寄り道[0], 寄り道[1])) { o.戻 = false; return o.先 = 寄り道; }
+  const L = q && R.跡 && R.跡.get(q); if (L) for (let i = L.length - 2, 数 = 0; i >= 0; i -= 数++ < 8 ? 2 : 6) if (遠い(L[i], L[i + 1]) && Math.hypot(L[i] - o.x, L[i + 1] - o.y) < 170 && 直に行ける(o.x, o.y, L[i], L[i + 1])) { o.戻 = false; return o.先 = [L[i], L[i + 1]]; }
+  const p = 堀の兵の道(m, o.x, o.y, tx, ty); if (p && 遠い(p.x, p.y) && 直に行ける(o.x, o.y, p.x, p.y)) { o.戻 = false; return o.先 = [p.x, p.y]; }
+  const K = o.来; for (let i = K.length - 2; i >= 0; i -= 2) { if (!遠い(K[i], K[i + 1])) { K.length = i; continue; } if (直に行ける(o.x, o.y, K[i], K[i + 1])) { K.length = i + 2; o.戻 = true; return o.先 = [K[i], K[i + 1]]; } }
+  return 越えぬ地[terrainAt(o.x, o.y)] ? (p && 遠い(p.x, p.y) ? o.先 = [p.x, p.y] : null) : o.先 = [o.x, o.y]; };
 
 /* 車の付いた物を、目当てへ寄せる。向きを合わせながら進み、着いたら 向 を向く。先 … 先に向かう所（上の 先の所） */
-const 寄せる = (o, tx, ty, 向, dt, 最速, 回 = 1.5, 先 = null) => { const 全 = Math.hypot(tx - o.x, ty - o.y), dx = (先 ? 先[0] : tx) - o.x, dy = (先 ? 先[1] : ty) - o.y, d = Math.hypot(dx, dy), 進 = Math.atan2(dy, dx), 目 = 全 > 5 ? 進 : 向, 差 = 角差(目, o.向), 望 = Math.min(最速, 全 * 1.7) * (全 > 5 ? clamp(Math.cos(差), 0.12, 1) : 1), 加 = 最速 * dt * 1.8; o.速 += clamp(望 - o.速, -加 * 2, 加); const 歩 = Math.min(d, Math.max(0, o.速) * dt); if (d > 1e-3) { o.x += dx / d * 歩; o.y += dy / d * 歩; } o.向 += clamp(差, -回 * dt, 回 * dt); o.距 += 歩; return 先 ? 全 : d - 歩; };
-const 置く = (o, tx, ty, 向) => { o.x = tx; o.y = ty; o.向 = 向; o.速 = 0; };
+const 寄せる = (o, tx, ty, 向, dt, 最速, 回 = 1.5, 先 = null) => { const 全 = Math.hypot(tx - o.x, ty - o.y), dx = (先 ? 先[0] : tx) - o.x, dy = (先 ? 先[1] : ty) - o.y, d = Math.hypot(dx, dy), 進 = d > 1e-3 ? Math.atan2(dy, dx) : o.向, 目 = 全 > 5 ? 進 : 向, 差 = 角差(目, o.向), 望 = Math.min(最速, 全 * 1.7) * (全 > 5 ? clamp(Math.cos(差), 0.12, 1) : 1), 加 = 最速 * dt * 1.8; o.速 += clamp(望 - o.速, -加 * 2, 加); const 歩 = Math.min(d, Math.max(0, o.速) * dt); if (d > 1e-3) { o.x += dx / d * 歩; o.y += dy / d * 歩; } o.向 += clamp(差, -回 * dt, 回 * dt); o.距 += 歩; return 先 ? 全 : d - 歩; };
+const 置く = (o, tx, ty, 向) => { o.x = tx; o.y = ty; o.向 = 向; o.速 = 0; o.来 = null; o.戻 = false; };
 const 生き組 = (c) => c.squads.filter((q) => q.men > 0);
 const 兵数 = (c) => { let n = 0; for (const q of c.squads) n += Math.max(0, q.men); return n; };
 /* 隊の向きで見た、組の前（a）と横（l） */

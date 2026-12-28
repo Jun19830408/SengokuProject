@@ -679,7 +679,7 @@ function 丘と村を川から退ける() {
    ========================================================================== */
 /* 後ろの六つは、実際の土地の場（battle/jitsu/ba.js）だけが使う：草山・急な斜面・山の森・田・深田・小川 */
 export const 格種 = ["plain", "road", "forest", "wood", "marsh", "mountain", "hill", "village", "deep", "ford", "bridge",
-  "kusayama", "kyushamen", "yamamori", "ta", "fukada", "ogawa"];
+  "kusayama", "kyushamen", "yamamori", "ta", "fukada", "ogawa", "fukami"];
 export let 地形格 = null;
 
 /* 実際の土地の場（battle/jitsu/ba.js 場を起こす）。関ヶ原と長篠の筋書きの野だけが持つ（地形.実）。
@@ -836,9 +836,15 @@ export function 地の高さ(x, y) {
   return 高;
 }
 
-/* 組の足もとの高さ（斬り合いの高みの利に使う。battle/engine.js）。写しの野・街道の野では 地の高さ と同じ。
-   実際の土地の野では、標高の差をそのまま使う（五.五mの差で一段） */
-export const 足もとの高さ = (x, y) => (実の場 ? 実の場.足もと(x, y) : 地の高さ(x, y));
+/* 斬り合う二組の高低（段）。a が b より高ければ正。写しの野・街道の野では 地の高さ の差。
+
+   遊ぶ人の申し出：「今の合戦では当初決めていたオブジェクトの効果がなくなっているように思います。…上にいる者の攻撃力が増し、
+   下にいる者の防御力が落ちる」。実際の土地の野では、足もとの標高の差（五.五で一段）をそのまま使っていた。ところが槍を合わせる
+   組どうしは十五〜二十二歩しか離れていないので、一割の坂でも差は〇.四段しか付かず、実際の街道の四十一の戦で測ると、差の
+   まん中の値は〇.〇八段（攻めの力で一分）であった。高みの利は、あって無いようなものになっていた。
+   そこで、二組を結ぶ筋に沿って、まん中から前後 高低の腕 歩の土地の傾きで測る（一割の坂で一段、二割からは二段で頭打ち）。
+   坂の上の隊と下の隊の差として読めるようにするためである。値は仮 */
+export const 高低の段 = (ax, ay, bx, by) => (実の場 ? 実の場.高低(ax, ay, bx, by) : 地の高さ(ax, ay) - 地の高さ(bx, by));
 /* 坂の足。向き（ux, uy。長さ一）へ歩むときの、傾きによる足の割（一 … 平ら）。実際の土地の野だけで効く */
 export const 坂の足 = (x, y, ux, uy, 半) => (実の場 ? 実の場.坂(x, y, ux, uy, 半) : 1);
 
@@ -1105,14 +1111,21 @@ export function terrainAt(x, y) {
    城内（MAP）はこの限りではない。塀も門も堀も薄く、割で測れば消えてしまう。
    石垣の内と外は、一歩の違いが生死を分ける。点で判ずるままとする。 */
 export const 踏み場 = 13;
+/* 実際の土地の野（実の場）の、細い地物の踏み場。川の流れと岸の帯は幅二十〜三十歩しかなく、十三歩の輪で測ると、流れの中ほどを渡って
+   いる組まで「平地」と判じられた（六十五の街道の盤で、小川の升の二割、浅瀬の升の五割、林の升の三割しか効いていなかった）。
+   川は組の芯で判じ、森の縁や木立でしかない林は輪を詰める。集落は、中を通る道に接しても集落とみなす */
+const 実の踏み場 = { fukami: 0, ford: 0, ogawa: 0, wood: 6 };
 export function 踏み込んだ地(x, y, r = 踏み場) {
   if (MAP && 城の域か(x, y)) return terrainAt(x, y);
   const 芯 = terrainAt(x, y);
   if (芯 === "bridge") return 芯;
+  const 里 = !!実の場 && 芯 === "village";
+  if (実の場 && r === 踏み場 && 実の踏み場[芯] !== undefined) { r = 実の踏み場[芯]; if (!r) return 芯; }
   let 外 = 0;
   for (let k = 0; k < 6; k++) {
     const a = (Math.PI * k) / 3;
-    if (terrainAt(x + Math.cos(a) * r, y + Math.sin(a) * r) !== 芯) 外++;
+    const t = terrainAt(x + Math.cos(a) * r, y + Math.sin(a) * r);
+    if (t !== 芯 && !(里 && t === "road")) 外++;
   }
   return 外 <= 1 ? 芯 : "plain";               // 踏み場がおおむね収まっていること
 }
@@ -1204,6 +1217,10 @@ export const TERRAIN = {
   ta: { speed: 0.86, fight: 0.96, cohesion: -2, sight: 260, horse: 0.8, charge: true, label: "田" },
   fukada: { speed: 0.55, fight: 0.86, cohesion: -7, sight: 260, horse: 0.45, charge: true, label: "深田" },
   ogawa: { speed: 0.5, fight: 0.82, cohesion: -8, sight: 260, horse: 0.55, charge: false, label: "小川" },
+  /* 川の深み（battle/jitsu/ba.js）。幅十歩以上の川の、橋と瀬のほかの所。淵（deep）と同じく足は一割に落ち、列は乱れ、戦う力は半分になる。
+     淵と違うのは、腹を決めなくても入れること（足を止めて水際で立ち尽くさない）。采配と道さがしは、橋か瀬を通る。
+     遊ぶ人の申し出：「川も浅瀬や橋がないところは極端にスピードが落ちる」 */
+  fukami: { speed: 0.1, fight: 0.5, cohesion: -24, sight: 260, horse: 0.7, charge: false, label: "川の深み" },
 };
 
 // 天候（GDD 8.8：悪天候は疲労を増やす）

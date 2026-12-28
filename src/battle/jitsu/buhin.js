@@ -25,12 +25,12 @@ export function 木を升に分ける(木, FW, FH, 重 = null) {
   return { 木v, 木升 }; }
 
 /* 水の帯。川の芯に沿って、水の位に張る。頂 … 所3・流れの道のり・芯からの隔たり（−1〜1）・浅さ・幅
-   位を … 所から水の位を引く手（引けない所は null）。r.位 があれば、川の節ごとの位を使う */
+   位を … 所から水の位を引く手（引けない所は null）。r.位 があれば、川の節ごとの位を使う。浅さ … 所と川から、浅さ（〇〜一）を引く手 */
 export function 水の帯(川ら, 位を, 浅さ) {
   const 水v = [], 水i = []; for (const r of 川ら) { const H = r.幅 / 2, P = r.節, 刻2 = Math.max(6, Math.min(16, r.幅 * 0.4)), 点 = [], 節位 = []; let L = 0; for (let i = 0; i + 1 < P.length; i++) { const d = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]), n = Math.max(1, Math.ceil(d / 刻2)); for (let k = 0; k < n; k++) { const t = k / n; 点.push([mix(P[i][0], P[i + 1][0], t), mix(P[i][1], P[i + 1][1], t), L + d * t]); if (r.位) 節位.push(mix(r.位[i], r.位[i + 1], t)); } L += d; } 点.push([P[P.length - 1][0], P[P.length - 1][1], L]); if (r.位) 節位.push(r.位[P.length - 1]);
     /* 水の位は、芯に沿ってならす（升の荒れを出さない） */
     let 位 = r.位 ? 節位 : 点.map(([x, y]) => { const w = 位を(x, y); return w == null ? null : w; }); { let 前 = 位.find((v) => v != null); if (前 == null) 前 = 0; 位 = 位.map((v) => (v == null ? 前 : (前 = v))); for (let n = 0; n < 6; n++) 位 = 位.map((v, i) => (位[Math.max(0, i - 1)] + v * 2 + 位[Math.min(位.length - 1, i + 1)]) / 4); }
-    const m = 7, 始 = 水v.length / 7; 点.forEach(([x, y, s], i) => { const a = 点[Math.max(0, i - 2)], b = 点[Math.min(点.length - 1, i + 2)], q = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / q, ny = (b[0] - a[0]) / q; for (let j = 0; j < m; j++) { const w = (j / (m - 1) * 2 - 1) * (H + 3), px = x + nx * w, py = y + ny * w; 水v.push(px, 位[i] - 0.25, py, s, w / H, 浅さ(px, py), r.幅); if (i && j) { const k = 始 + i * m + j; 水i.push(k - m - 1, k - 1, k - m, k - m, k - 1, k); } } }); }
+    const m = 7, 始 = 水v.length / 7; 点.forEach(([x, y, s], i) => { const a = 点[Math.max(0, i - 2)], b = 点[Math.min(点.length - 1, i + 2)], q = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / q, ny = (b[0] - a[0]) / q; for (let j = 0; j < m; j++) { const w = (j / (m - 1) * 2 - 1) * (H + 3), px = x + nx * w, py = y + ny * w; 水v.push(px, 位[i] - 0.25, py, s, w / H, 浅さ(px, py, r), r.幅); if (i && j) { const k = 始 + i * m + j; 水i.push(k - m - 1, k - 1, k - m, k - m, k - 1, k); } } }); }
   return [new Float32Array(水v), new Uint32Array(水i)]; }
 
 /* 家と橋。箱と屋根を組む。頂 … 所3・面の向き3・色3・材（〇 土壁、一 茅、二 瓦、三 木、四 白壁）

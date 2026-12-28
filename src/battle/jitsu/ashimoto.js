@@ -20,6 +20,7 @@
 import { clamp, mix, sm, 画布 } from "./gl.js";
 import { 実の地図を描く } from "./hira.js";
 import { 揺らぎ } from "./buhin.js";
+import { 瀬の浅さ } from "./se.js";
 import { 城の隔たり, 矩の隔たり } from "./shirogata.js";
 import { 水堀の面, 曲輪の土 } from "./shiroe.js";
 
@@ -38,8 +39,10 @@ export function 足もとを作る(場) {
   const bw = Math.ceil(FW / 桶の升), bh = Math.ceil(FH / 桶の升), 桶 = new Array(bw * bh), 升 = (v, n) => clamp(Math.floor(v / 桶の升), 0, n - 1);
   for (const r of 実.川) {
     const 半 = (r.見幅 || r.幅) / 2, 深 = 設.深い川 && 設.深い川.includes(r.名) ? 3.4 : r.幅 < 10 ? 0.85 : 1.2, R = 半 + 及;
+    /* 深みのある川（se.js）は、深みで胸ほど、瀬で膝ほどの深さにする（値は仮） */
+    const 深さ = 実.瀬 && r.深み ? r.節.map(([x, y]) => mix(2.8, 0.7, 瀬の浅さ(実.瀬, x, y))) : null;
     for (let n = 0; n + 1 < r.節.length; n++) {
-      const [ax, ay] = r.節[n], [bx, by] = r.節[n + 1], dx = bx - ax, dy = by - ay, 切 = { ax, ay, dx, dy, L2: dx * dx + dy * dy || 1, 半, 深, w: r.位[n] - 低, dw: r.位[n + 1] - r.位[n] };
+      const [ax, ay] = r.節[n], [bx, by] = r.節[n + 1], dx = bx - ax, dy = by - ay, 切 = { ax, ay, dx, dy, L2: dx * dx + dy * dy || 1, 半, 深: 深さ ? 深さ[n] : 深, d深: 深さ ? 深さ[n + 1] - 深さ[n] : 0, w: r.位[n] - 低, dw: r.位[n + 1] - r.位[n] };
       if (Math.max(ax, bx) < -R || Math.max(ay, by) < -R || Math.min(ax, bx) > FW + R || Math.min(ay, by) > FH + R) continue;
       for (let j = 升(Math.min(ay, by) - R, bh); j <= 升(Math.max(ay, by) + R, bh); j++) for (let i = 升(Math.min(ax, bx) - R, bw); i <= 升(Math.max(ax, bx) + R, bw); i++) (桶[j * bw + i] || (桶[j * bw + i] = [])).push(切);
     }
@@ -48,7 +51,7 @@ export function 足もとを作る(場) {
   const 近 = { d: 0, 位: 0, 半: 0, 深: 0 };
   const 流れを = (x, y) => {
     const L = 桶[升(y, bh) * bw + 升(x, bw)]; if (!L) return false; let 良 = 1e9;
-    for (const c of L) { const t = clamp(((x - c.ax) * c.dx + (y - c.ay) * c.dy) / c.L2, 0, 1), d = Math.hypot(x - c.ax - c.dx * t, y - c.ay - c.dy * t) - c.半; if (d < 良) { 良 = d; 近.位 = c.w + c.dw * t; 近.半 = c.半; 近.深 = c.深; } }
+    for (const c of L) { const t = clamp(((x - c.ax) * c.dx + (y - c.ay) * c.dy) / c.L2, 0, 1), d = Math.hypot(x - c.ax - c.dx * t, y - c.ay - c.dy * t) - c.半; if (d < 良) { 良 = d; 近.位 = c.w + c.dw * t; 近.半 = c.半; 近.深 = c.深 + c.d深 * t; } }
     近.d = 良; return 良 < 及;
   };
   const 外か = (x, y) => x < 0 || y < 0 || x > FW || y > FH;

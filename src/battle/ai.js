@@ -403,6 +403,7 @@ function 寄せ道を引く(b, c, sx, sy) {
 // 二点を結ぶ線が淵を跨ぐか。近間でも、水を挟むなら道を引く。
 function 淵を跨ぐ(x0, y0, x1, y1) {
   if (!hasRiver() && !RIVERS.length) return false;     // 筋書きの野は折れ線の川を持つ
+  if (実の場 && 実の場.渡り && 実の場.渡り.跨ぐ所(x0, y0, x1, y1) >= 0) return true;      // 川の深み（battle/jitsu/watari.js。幅十五〜二十五歩なので、細かく見る）
   const n = 6;
   for (let k = 0; k <= n; k++) {
     if (terrainAt(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) === "deep") return true;

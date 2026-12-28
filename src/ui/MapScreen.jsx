@@ -5,7 +5,7 @@ import * as 合戦裁定 from "../govern/war.js";
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { flushSync } from "react-dom";
 import { SIEGE_CORPS_CAP, SIEGE_KIT, axisOf, buildCastleMap, fromUV, gateOpenU, layoutCastleField, setBattleMap, 寄せ口, 寄せ手の陣, 寄せる道のり, 付城を据える, 後詰の口, 前構えの所 } from "../battle/castleMap.js";
-import { corpsMax, corpsMen, makeCorps, notify, placeSquads, 寄せ手の隊数, 盤に収める } from "../battle/corps.js";
+import { corpsMax, corpsMen, makeCorps, notify, placeSquads, 寄せ手の隊数, 盤に収める, 陸に置く } from "../battle/corps.js";
 import { 城方の隊を立てる } from "../battle/defense.js";
 import { drawMon, sideHue } from "../battle/draw.js";
 import { createBattle, 城攻めの日数, 日の名 } from "../battle/engine.js";
@@ -1807,7 +1807,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
        置けぬ地に当たったら、そのまわりを少しずつ探して、初めに見つかった
        置ける所へ寄せる。どこも駄目なら、元の所にそのまま置く（街道の実際の戦場の、水の上だけは別。下）。 */
     /* 後ろの三つは、街道の実際の戦場だけにある地（山の森・急な斜面・小川） */
-    const 避ける地 = new Set(["forest", "wood", "village", "river", "deep", "ford", "marsh", "hill", "sakamichi", "yamamori", "kyushamen", "ogawa"]);
+    const 避ける地 = new Set(["forest", "wood", "village", "river", "deep", "ford", "marsh", "hill", "sakamichi", "yamamori", "kyushamen", "ogawa", "fukami"]);
     /* 街道の実際の戦場では、街道の通る陸と地続きの所だけに置く（離れ小島や、盤の外でしかつながらない岬に置かない） */
     const 良 = (x, y) => x > 30 && y > 30 && x < FIELD.w - 30 && y < FIELD.h - 30
       && !避ける地.has(terrainAt(x, y)) && (!街道の場 || 陸続きか(街道の場, x, y));
@@ -1961,6 +1961,12 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     }
     /* 街道の実際の戦場では、並べ終えた隊の重なりを解く（上の 重なりを解く）。援軍や後詰も並べ終えてから、側ごとに見る */
     重なりを解く(atkCorpsList); 重なりを解く(defList);
+    /* 川の深みをまたいで並んだ隊は、またがない所へ寄せる（battle/corps.js 陸に置く。ほかの隊に重ならない、置ける所だけ。無ければその
+       まま置き、向こう岸に掛かる組をこちらの岸へ収める） */
+    if (街道の場 && 街道の場.渡り) for (const ls of [atkCorpsList, defList]) {
+      const 隔 = Math.round(78 * fieldScale()) * 0.9;
+      for (const c of ls) 陸に置く(c, c.x, c.y, (x, y) => 良(x, y) && !ls.some((o) => o !== c && Math.hypot(o.x - x, o.y - y) < 隔));
+    }
     /* 念のための留め（GDD 8.1）。
 
        布陣の席は盤の内に取ってあるが、隊には広がりがある――中心が縁の内でも、

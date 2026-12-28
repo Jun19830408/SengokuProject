@@ -1,5 +1,5 @@
 import { MAP, axisOf, fromUV, gateOpenU, gatePos, navPath, nearestOpenGate, routeToCastleGate, 門の輪, 出城が保つ, 出城の退き道, 城の中の道, 堀の岸へ } from "./castleMap.js";
-import { ARM_STATS, FORESTS, HILLS, MAX_CORPS_MEN, RIVER, VILLAGES, WOODS, fieldScale, hasRiver, nearestOf, riverShift, terrainAt, 高み, 高みの格 } from "./field.js";
+import { ARM_STATS, FORESTS, HILLS, MAX_CORPS_MEN, RIVER, VILLAGES, WOODS, fieldScale, hasRiver, nearestOf, riverShift, terrainAt, 実の場, 高み, 高みの格 } from "./field.js";
 import { clamp } from "../core/util.js";
 import { ARMS } from "../data/roads.js";
 import { FIELD, MAX_CORPS, passable } from "./field.js";
@@ -325,20 +325,32 @@ function 塀の手前に据える(c) {
   }
 }
 
+/* 一息に据えた組を、川の深み（実際の土地の街道の野だけ。battle/jitsu/watari.js）の中や向こうに置かない。隊の中どころの側の岸へ収める
+   （合戦の途中で組の持ち場を岸へ寄せるのと同じ所。battle/engine.js） */
+function 深みの手前に据える(c) {
+  const 渡 = 実の場 && !MAP ? 実の場.渡り : null; if (!渡) return;
+  for (const q of c.squads) { const p = 渡.近い(q.x, q.y) || 渡.近い(c.x, c.y) ? 渡.岸へ(c.x, c.y, q.x, q.y) : null; if (p) { q.x = p.x; q.y = p.y; } }
+}
+
 /* 布陣で、隊を渡れない水（淵。海・湖・大河・深い川）の上に置かない（遊ぶ人への問い「布陣のとき、渡れない水の上に隊を置ける」への
    答え：「置けないようにする」）。
 
    (x, y) に隊を並べてみて、まん中も組も水に掛からなければ、そこに置いて null を返す。まん中が水なら置かず、"水" を返す。まん中は陸でも
    端の組が水に掛かるなら、組がみな陸に載るいちばん近い所（まわり四百歩まで）へ寄せて "寄せた" を返す。寄せる所も無ければ、もとの所に
-   戻して "狭い" を返す。可 … 寄せてよい所か（自陣の帯の内か、など） */
+   戻して "狭い" を返す。可 … 寄せてよい所か（自陣の帯の内か、など）。
+
+   川の深み（実際の土地の街道の野。battle/jitsu/watari.js）も水とみなし、深みをまたいで並ばない所を探す。ただし深みは渉れるので、置くのを
+   断らない。押した所が深みなら近い岸へ寄せ、またがずに並びきる所が無ければ、押した所に置いて、向こう岸に掛かる組をこちらの岸へ収める */
 export function 陸に置く(c, x, y, 可 = () => true) {
-  const 水か = (px, py) => terrainAt(px, py) === "deep", 組 = c.squads.filter((q) => q.men > 0), 元 = { x: c.x, y: c.y, tx: c.tx, ty: c.ty };
-  const 据える = (px, py) => { c.x = px; c.y = py; c.tx = px; c.ty = py; placeSquads(c, true); return !組.some((q) => 水か(q.x, q.y)); };
-  if (水か(x, y)) return "水";
-  if (据える(x, y)) return null;
-  const 席 = 組.map((q) => [q.slotX, q.slotY]), 載る = (px, py) => !水か(px, py) && 席.every(([a, b]) => !水か(px + a, py + b));
+  const 渡 = 実の場 && !MAP ? 実の場.渡り : null, 淵か = (px, py) => terrainAt(px, py) === "deep", 水か = (px, py) => 淵か(px, py) || !!(渡 && 渡.深みか(px, py));
+  const 組 = c.squads.filter((q) => q.men > 0), 元 = { x: c.x, y: c.y, tx: c.tx, ty: c.ty };
+  const 据える = (px, py) => { c.x = px; c.y = py; c.tx = px; c.ty = py; placeSquads(c, true); return !組.some((q) => 淵か(q.x, q.y)); };
+  if (淵か(x, y)) return "水";
+  const 陸か = 据える(x, y), 席 = 組.map((q) => [q.slotX, q.slotY]), 載る = (px, py) => !水か(px, py) && 席.every(([a, b]) => !水か(px + a, py + b) && !(渡 && 渡.跨ぐ所(px, py, px + a, py + b) >= 0));
+  if (陸か && 載る(x, y)) return null;
   for (let r = 20; r <= 400; r += 20) { const n = Math.max(8, Math.round(r / 10));
     for (let k = 0; k < n; k++) { const t = k / n * Math.PI * 2, px = Math.round(x + Math.cos(t) * r), py = Math.round(y + Math.sin(t) * r); if (可(px, py) && 載る(px, py) && 据える(px, py)) return "寄せた"; } }
+  if (陸か && !水か(x, y)) { 据える(x, y); return null; }
   Object.assign(c, 元); placeSquads(c, true); return "狭い";
 }
 
@@ -355,7 +367,7 @@ function 座席を向ける(c, snap) {
     q.slotY = ry + q.jy * jit;
     if (snap) { q.x = c.x + q.slotX; q.y = c.y + q.slotY; q.facing = c.facing; }
   }
-  if (snap) 塀の手前に据える(c);
+  if (snap) { 塀の手前に据える(c); 深みの手前に据える(c); }
   // 据え直したなら、席を測る元の点（engine の 持ち場の元）も代表点へ戻す
   if (snap) { c.席x = c.x; c.席y = c.y; c.席前x = c.x; c.席前y = c.y; }
   席の差し渡しを焼く(c);
@@ -520,7 +532,7 @@ export function 伏兵の策士(b, side) {
 export function 伏せられる地(b, x, y, side) {
   if (b.map || !b.陣) return false;
   const t = terrainAt(x, y);
-  if (t !== "forest" && t !== "wood" && t !== "village") return false;
+  if (t !== "forest" && t !== "wood" && t !== "village" && t !== "yamamori") return false;      // yamamori … 山の森（実際の土地の野だけの地。森と同じく伏せられる）
   const 味方 = b.陣[side], 敵 = b.陣[side === "P" ? "E" : "P"];
   if (!味方 || !敵) return false;
   return Math.hypot(x - 味方.x, y - 味方.y) < Math.hypot(x - 敵.x, y - 敵.y);
@@ -718,17 +730,23 @@ export function makeDetachment(b, parent, key) {
   const squads = def.pick(parent);
   if (!squads.length) return null;
   parent.squads = parent.squads.filter((q) => !squads.includes(q));
+  /* 分遣の中どころは、分けた組のまん中。もとは親の隊の中どころへ置き、組もそこへ一息に据えていたので、百歩ほど跳び、海沿いの戦場では
+     親の中どころから見た席が海に掛かって、組が海の上に据えられた。組はいまの所から、自分の足で席へ寄る。まん中が水や塀なら、
+     まん中にいちばん近い組の所を中どころにする */
+  const 生 = squads.filter((q) => q.men > 0), 組ら = 生.length ? 生 : squads, 中x = 組ら.reduce((t, q) => t + q.x, 0) / 組ら.length, 中y = 組ら.reduce((t, q) => t + q.y, 0) / 組ら.length;
+  const 置ける = (x, y) => passable(x, y) && !["deep", "fukami"].includes(terrainAt(x, y)), 近い組 = 組ら.reduce((a, q) => (Math.hypot(q.x - 中x, q.y - 中y) < Math.hypot(a.x - 中x, a.y - 中y) ? q : a), 組ら[0]);
+  const 所 = Number.isFinite(中x) ? (置ける(中x, 中y) ? { x: 中x, y: 中y } : 近い組) : parent;
   const c = {
     id: `${parent.id}#${key}`, side: parent.side, gen: parent.gen, color: parent.color,
-    name: `${parent.gen.name}隊 ${key}`, x: parent.x, y: parent.y, facing: parent.facing,
-    order: "移動", tx: parent.x, ty: parent.y, morale: parent.morale, squads,
+    name: `${parent.gen.name}隊 ${key}`, x: 所.x, y: 所.y, facing: parent.facing,
+    order: "移動", tx: 所.x, ty: 所.y, morale: parent.morale, squads,
     formation: key === "橋渡河点防衛" ? "横陣" : key === "騎馬側面攻撃" ? "雁行" : "方陣",
     routed: false, dead: false, destroyed: false, ambush: false, revealed: true,
     lastSeen: { x: parent.x, y: parent.y, t: b.t }, seen: false,
     loss: { 直属: 0, 地域: 0 }, feats: [], fatigue: parent.fatigue,
     detach: true, parentId: parent.id, task: key, autonomous: false, boxed: false,
   };
-  placeSquads(c, true);
+  placeSquads(c, !Number.isFinite(中x));
   b.corps.push(c);
   b.log.push({ t: b.t, text: `${parent.name}隊より${key}の分遣隊が出た。` });
   return c;
