@@ -13,7 +13,7 @@
    兵は家をよけて通る（家をよける）。これも絵の上だけで、盤の組は動かさない。
    ========================================================================== */
 import { VILLAGES, MARSH, ROADS, 水際まで, 節までの隔たり } from "./field.js";
-import { MAP } from "./castleMap.js";
+import { MAP, 外の堀から } from "./castleMap.js";
 import { 棟, 瓦, 板葺 } from "./tachimono.js";
 import { 画の横, 画の縦, 斜め, 見える範囲, 視の筆へ, 縦の縮み } from "./naname.js";
 
@@ -155,7 +155,7 @@ export function 城下の家々(m = MAP) {
   };
   const 塞がる = (x, y, hw, hh) => {
     const 際 = (cx, cy, w, h) => Math.abs(x - cx) < w + hw + 16 && Math.abs(y - cy) < h + hh + 16;
-    if (際(m.cx, m.cy, m.堀外.hw, m.堀外.hh)) return true;
+    if (m.折 ? 外の堀から(m, x, y) < Math.hypot(hw, hh) + 16 : 際(m.cx, m.cy, m.堀外.hw, m.堀外.hh)) return true;
     if (出 && 際(m.cx + 出.ox, m.cy + 出.oy, 出.hw + m.t + 出.堀, 出.hh + m.t + 出.堀)) return true;
     if (ROADS.some((r) => r.幅 > 0 && 節までの隔たり(r.節, x, y) < r.幅 / 2 + Math.hypot(hw, hh) * 0.8 + 2)) return true;
     if (水際まで(x, y, 40) < Math.hypot(hw, hh) + 5) return true;

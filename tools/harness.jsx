@@ -75,6 +75,10 @@ export { DIPLO, PLOTS } from "../src/data/diplo.js";
 // 画面を通すと、戦況の記録が流れて肝心の一行を取り逃がす。
 // 隊がどの門を受け持ち、何の下知を受けているかは、ここから直に見るほかない。
 export { buildCastleMap, layoutCastleField, setBattleMap, axisOf, fromUV, toUV, gatePos, gateOpenU, inLayer, 城の構え, 門の控え口, 寄せ口, 門の内か, 門の向こうか } from "../src/battle/castleMap.js";
+/* 折れ線の縄張り（試し：tests/oresen.cjs） */
+export { castleTerrainAt, gateReachable, navPath, buildNav, 曲輪の隔, 外の堀から, 大手の門, 門の外の限, 門の内の奥, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る, 堀を跨ぐか, 本丸への道, 塀の向こうか, 門をくぐる道, routeToCastleGate, 流れの先 } from "../src/battle/castleMap.js";
+export { 縄張りを引く, 縄張りの元 } from "../src/data/nawabari.js";
+export * as 曲輪の形 from "../src/battle/kuruwa.js";
 export { layoutField, setFieldSeed, setFieldKind, fieldScale, FIELD, terrainAt, TERRAIN, HILLS, MOUNTAINS, FORESTS, WOODS, MARSH, VILLAGES, RIVER, ROAD, ROADS as 野の道, RIVERS, 筋書きの野を組む, 筋書きを解く, hasRiver, hasMountain, 山が遮るか, 踏み込んだ地, genTerrain, 地の高さ, 高み, 率いの刻比, 実の場, 坂の足 } from "../src/battle/field.js";
 export { ARM_STATS } from "../src/battle/field.js";
 export { outOfCommand, commandPost, commandRange, makeCorps, corpsMen, placeSquads, issueOrder, makeDetachment, detachOptions, 分遣の頃合い, 転回させる, 退かせる, 退き先, 盤に収める, 寄せ手の隊数 } from "../src/battle/corps.js";

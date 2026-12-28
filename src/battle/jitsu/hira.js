@@ -6,6 +6,7 @@ import { 揺らぎ } from "./buhin.js";
 import { 瀬の節 } from "./se.js";
 import { 札を控える, 札を控え止める, 地の字, 地の札, 高さ図を据える, 面を据える } from "../naname.js";
 import { 曲輪の土 } from "./shiroe.js";
+import { 折の地を塗る } from "./nawae.js";
 
 /* 色（草・日なたの草・草山・森・森の影・田・畦） */
 const 色ら = {
@@ -55,7 +56,7 @@ export function* 実の地図を描く(g, k, 場, 窓 = null) {
    立つ物の側が描く。足もとの画（窓）では、水堀も底の色にする（水面は背中越しの側が張る） */
 function 城の地を塗る(g, 場, 窓) {
   const { 形, 水堀 } = 場.実.城, 色 = 水堀 ? (窓 ? "rgba(112,114,92,0.92)" : "#5F7F96") : "rgba(158,136,98,0.8)", 囲 = (x, y, hw, hh) => g.rect(形.x + x - hw, 形.y + y - hh, hw * 2, hh * 2), { 矩ら, 筋ら } = 曲輪の土(場.実);
-  g.fillStyle = 色; g.beginPath(); 囲(0, 0, 形.外[0], 形.外[1]); 囲(0, 0, 形.内[0], 形.内[1]); g.fill("evenodd"); if (形.出城) { const q = 形.出城; g.fillStyle = "rgba(158,136,98,0.8)"; g.beginPath(); 囲(q.x, q.y, q.hw + 形.t + q.堀, q.hh + 形.t + q.堀); 囲(q.x, q.y, q.hw + 形.t, q.hh + 形.t); g.fill("evenodd"); }
+  if (形.折) 折の地を塗る(g, 場.実, 窓 ? "rgba(112,114,92,0.92)" : "#5F7F96", "rgba(158,136,98,0.8)"); else { g.fillStyle = 色; g.beginPath(); 囲(0, 0, 形.外[0], 形.外[1]); 囲(0, 0, 形.内[0], 形.内[1]); g.fill("evenodd"); } if (形.出城) { const q = 形.出城; g.fillStyle = "rgba(158,136,98,0.8)"; g.beginPath(); 囲(q.x, q.y, q.hw + 形.t + q.堀, q.hh + 形.t + q.堀); 囲(q.x, q.y, q.hw + 形.t, q.hh + 形.t); g.fill("evenodd"); }
   for (const [x, y, hw, hh, v] of 矩ら) { g.fillStyle = `rgba(196,176,132,${(v * 0.86).toFixed(3)})`; g.fillRect(x - hw, y - hh, hw * 2, hh * 2); }
   for (const [太, a] of [[2.7, 0.16], [1.9, 0.24], [1.1, 0.4]]) { g.strokeStyle = `rgba(200,180,138,${a})`; for (const [p, w] of 筋ら) { g.lineWidth = w * 太; g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); } }
 }

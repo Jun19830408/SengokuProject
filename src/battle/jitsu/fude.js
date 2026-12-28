@@ -142,8 +142,8 @@ float nl=max(dot(m,u_sun),0.);vec3 L=SUNC*nl*影(v,.7)+天(m,.88);o=vec4(調(霞
 
 /* 水 */
 export const 水頂 = `layout(location=0) in vec3 a;layout(location=1) in vec4 b;uniform mat4 u_vp;out vec3 v;out vec4 q;void main(){v=a;q=b;gl_Position=u_vp*vec4(a,1.);}`;
-export const 水面 = 光 + `in vec3 v;in vec4 q;out vec4 o;uniform sampler2D u_noise;uniform float u_t;void main(){vec2 a=vec2(q.x,q.y*q.w*.5);vec4 n1=texture(u_noise,(a-vec2(u_t*7.,0.))/vec2(61.,33.)),n2=texture(u_noise,(a*mat2(.92,.38,-.38,.92)-vec2(u_t*10.,0.))/vec2(23.,14.)),n3=texture(u_noise,(a-vec2(u_t*4.,0.))/vec2(170.,60.));float D=distance(v,u_cam);
-vec3 n=normalize(vec3((n1.r+n2.g-1.)*.16,1.,(n1.b+n2.b-1.)*.16)*vec3(1.,1.+D/900.,1.));vec3 e=normalize(u_cam-v);float f=.03+.97*pow(1.-max(dot(n,e),0.),5.);vec3 r=reflect(-e,n);r.y=abs(r.y);float s=影(v,.8);vec3 底=mix(vec3(.030,.062,.050),vec3(.20,.18,.115),q.z*.85+.10*n3.r);vec3 c=底*(SUNC*.55*s+SKYC)+空色(r)*f*mix(.75,1.,s);c+=SUNC*pow(max(dot(r,u_sun),0.),260.)*3.*s;float 瀬=q.z*smoothstep(.55,.80,n2.b*.6+n1.a*.5);c=mix(c,vec3(.75,.80,.82)*(.45+.65*s),瀬*.55);
+export const 水面 = 光 + `in vec3 v;in vec4 q;out vec4 o;uniform sampler2D u_noise;uniform float u_t;void main(){vec2 a=vec2(q.x,q.y*q.w*.5);vec4 n1=texture(u_noise,(a-vec2(u_t*7.,0.))/vec2(61.,33.)),n2=texture(u_noise,(a*mat2(.92,.38,-.38,.92)-vec2(u_t*10.,0.))/vec2(23.,14.)),n3=texture(u_noise,(a-vec2(u_t*4.,0.))/vec2(170.,60.));float D=distance(v,u_cam),Z=q.z<0.?min(-q.z,.1):q.z;
+vec3 n=normalize(vec3((n1.r+n2.g-1.)*.16,1.,(n1.b+n2.b-1.)*.16)*vec3(1.,1.+D/900.,1.));vec3 e=normalize(u_cam-v);float f=.03+.97*pow(1.-max(dot(n,e),0.),5.);vec3 r=reflect(-e,n);r.y=abs(r.y);float s=影(v,.8);vec3 底=mix(vec3(.030,.062,.050),vec3(.20,.18,.115),Z*.85+.10*n3.r);vec3 c=底*(SUNC*.55*s+SKYC)+空色(r)*f*mix(.75,1.,s);c+=SUNC*pow(max(dot(r,u_sun),0.),260.)*3.*s;float 瀬=Z*smoothstep(.55,.80,n2.b*.6+n1.a*.5);c=mix(c,vec3(.75,.80,.82)*(.45+.65*s),瀬*.55);
 float al=(1.-smoothstep(.93,1.03,abs(q.y)+(n1.g-.5)*.10))*mix(.93,.70,q.z);o=vec4(調(霞(c,v))*al,al);}`;
 
 export const 空頂 = `layout(location=0) in vec2 a;out vec2 v;void main(){v=a;gl_Position=vec4(a,.99999,1.);}`;

@@ -1,5 +1,5 @@
 import { battleAI } from "./ai.js";
-import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 足で量る, 見通せる, 塀の向こうか, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る } from "./castleMap.js";
+import { MAP, SIEGE_KIT, 城の域か, 曲輪の隔, 外の堀から, axisOf, buildNav, fromUV, toUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 足で量る, 見通せる, 塀の向こうか, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る } from "./castleMap.js";
 import { ROW, SP, corpsMax, corpsMen, notify, placeSquads, 前列を入れ替える, 支えの向き数, 支えの幅, 空 } from "./corps.js";
 import { 組の鍵 } from "../core/roster.js";
 import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 高低の段, 坂の足, 実の場, 仮橋を架ける, 率いの刻比 } from "./field.js";
@@ -1067,10 +1067,7 @@ export function 夜を明かす(b) {
   const m = MAP, o = m.layers[0];
   if (b.兵糧) for (const 側 of ["寄せ手", "城方"]) if (b.兵糧[側]) b.兵糧[側].食った += b.兵糧[側].日に;
   /* 塀の外から、外郭の塀までの隔たり（外が正） */
-  const 塀まで = (x, y) => {
-    const dx = Math.abs(x - m.cx - (o.ox || 0)) - o.hw, dy = Math.abs(y - m.cy - (o.oy || 0)) - o.hh;
-    return Math.max(dx, dy);
-  };
+  const 塀まで = (x, y) => 曲輪の隔(m, o, x, y);
   /* 保っている出城の塀までの隔たり（外が正）。出城の矢倉と狭間も、夜は寄せ手を退かせる */
   const 出 = 出城が保つ(m) ? m.出城 : null;
   const 出城まで = (x, y) => (出
@@ -1129,7 +1126,8 @@ export function 夜を明かす(b) {
         const p = fromUV(m, a, 次.off, a.half - 14);
         c.holdGate = 次; c.x = p.x; c.y = p.y; c.持ち場に着いた = true; c.引き取り = null; c.城内道 = null;
       } else {
-        c.holdGate = null; c.x = m.cx; c.y = m.cy;                  // 守る門が尽きた。本丸に籠る
+        const 奥 = m.layers[m.layers.length - 1];
+        c.holdGate = null; c.x = m.cx + (m.折 ? 奥.ox : 0); c.y = m.cy + (m.折 ? 奥.oy : 0);   // 守る門が尽きた。本丸に籠る
       }
     } else if (c.holdGate && !c.holdGate.broken && !(c.holdGate.出城 && !出)) {
       const l = 門の輪(m, c.holdGate), a = axisOf(l, c.holdGate);
@@ -2090,7 +2088,7 @@ export function stepBattle(b, dt) {
       let 寄せ道 = 1;
       if (城内(c.x, c.y) && c.side === b.attacker && !engaged && !c.withdraw && !c.routed) {
         const o = MAP.layers[0];
-        const 外 = !inLayer(MAP, o, c.x, c.y, MAP.t + o.masu + MAP.t + 8);
+        const 外 = MAP.折 ? 外の堀から(MAP, c.x, c.y) > 0 : !inLayer(MAP, o, c.x, c.y, MAP.t + o.masu + MAP.t + 8);
         if (外) 寄せ道 = 0.6;
       }
       /* 突き崩した相手の只中を抜けるときは、噛み合っていても足を七割残す（上の 割れている）。槍が主の隊が構えているときは
@@ -3319,6 +3317,11 @@ export function stepBattle(b, dt) {
             .sort((a, b) => Math.hypot(a.x - f.x, a.y - f.y) - Math.hypot(b.x - f.x, b.y - f.y))[0];
           if (tgt) {
             f.cool = 2.6;
+            /* 矢倉へ上がる射手は城方の隊から割くので、矢倉がいくつ届いても、放てる矢の数には限りがある。いちどきに射る矢倉は二つぶんまでとし、
+               三つ以上が射るときは、一つあたりをそのぶん弱める。入れ子の四角の縄張りでは、門に届く矢倉はもともと二つ三つで、いちどきに
+               射るのは平均で一.三〜一.七だった。実際の縄張りの小さな城（犬山）では八つがみな届き、寄せ手の損が四角のときの二倍半になった */
+            f.射時 = b.t;
+            const 射る数 = f.出城 || !MAP.折 ? 1 : MAP.fac.reduce((n, o) => n + (o.kind === "矢倉" && o.hp > 0 && !o.出城 && b.t - (o.射時 ?? -9) < 2.7 ? 1 : 0), 0);
             const kit = SIEGE_KIT[tgt.kit] || SIEGE_KIT["なし"];
             /* 出城の矢倉は鉄砲櫓。一発が重い（常の矢倉の三倍）。
                城の守りで寄せ手を最も削るのは、多くの城で矢倉である（出城の無い四城を測ると、三城で
@@ -3326,7 +3329,7 @@ export function stepBattle(b, dt) {
                持ち場を出ては呼び戻される往き来を止めると、本城の守りが固くなり、出城に将と兵を
                割いた城のほうが寄せ手の損が軽くなった（出城の有無で〇.九八倍。tests/demaru）。
                出城の値打ちは寄せ手を引きつけて射ることにあるので、出城の矢倉を一.五倍から上げた */
-            let hit = 11 * kit.guard * (f.出城 ? 3 : 1) * 城の射の倍 * (tgt.gate待ち > 0 ? 控えの陰 : tgt.門席 ? 門前の受け : 1) * (tgt.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える（applyDamage と同じ）
+            let hit = 11 * kit.guard * Math.min(1, 2 / 射る数) * (f.出城 ? 3 : 1) * 城の射の倍 * (tgt.gate待ち > 0 ? 控えの陰 : tgt.門席 ? 門前の受け : 1) * (tgt.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える（applyDamage と同じ）
             const qs = tgt.squads.filter((q) => q.men > 0)
               .sort((a, b) => Math.hypot(a.x - f.x, a.y - f.y) - Math.hypot(b.x - f.x, b.y - f.y));
             /* 門に取り付いた隊（battle/monzeme.js の並び）には、近い組から順にではなく、並び全体へ散らして射る。並びは動かないので、
@@ -3402,8 +3405,11 @@ export function stepBattle(b, dt) {
          射ていた。城の四方の兵が一点へ撃ち込む勘定になり、寄せ手が異様に削れた。 */
       const 芯x = MAP.cx + (出城の守り ? MAP.出城.ox : 0), 芯y = MAP.cy + (出城の守り ? MAP.出城.oy : 0);
       const 面 = Math.atan2(c.y - 芯y, c.x - 芯x);
+      /* 折れ線の縄張りでは、城の芯から見た向きが塀の向きと合わないので、受け持ちの門の正面の向きで見る（門の無い隊は、四方へ） */
+      const 門の面 = MAP.折 && !出城の守り ? (c.holdGate && c.holdGate.軸) || "四方" : null;
       const 角 = Math.PI * (出城の守り ? 0.68 : 0.42);   // 七十六度まで（出城は百二十二度）。それより向こうは角の陰
       const 角の内 = (ax, ay) => {
+        if (門の面) { if (門の面 === "四方") return true; const { u, v } = toUV(門の面, ax - MAP.cx, ay - MAP.cy); return Math.atan2(Math.abs(u), v - 門の面.half + 60) <= 角; }
         const 向 = Math.atan2(ay - 芯y, ax - 芯x);
         const d = Math.abs(((向 - 面 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
         return d <= 角;

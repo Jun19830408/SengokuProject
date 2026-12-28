@@ -1053,7 +1053,7 @@ export function passableFor(c, b, x, y) {
      門の上に立った（稲葉山の大手門で、斎藤利三隊の一組・百二十六人が門の上に立っていた）。
      門の升目が掛かる輪（その輪の塀の帯）の内に代表点があれば、通さない */
   for (const L of m.layers || []) {
-    if (inLayer(m, L, x, y, m.t + 2) && !inLayer(m, L, x, y)) { if (inLayer(m, L, c.x, c.y)) return false; break; }
+    if (inLayer(m, L, x, y, m.t + 2) && !inLayer(m, L, x, y)) { if (inLayer(m, L, c.x, c.y)) return false; if (m.折) return true; break; }
   }
   if (m.出城 && 出城の内か(m, x, y, m.t + 2) && !出城の内か(m, x, y) && 出城の内か(m, c.x, c.y)) return false;
   return Math.hypot(x - m.cx, y - m.cy) < Math.hypot(c.x - m.cx, c.y - m.cy);

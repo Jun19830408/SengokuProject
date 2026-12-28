@@ -33,7 +33,7 @@ export function 城の手(手) {
   const 線に = (L) => { const o = new Float32Array(L.length * 6); L.forEach(([x0, y0, x1, y1, a, b], i) => o.set([x0 * 尺, -y0 * 尺, x1 * 尺, -y1 * 尺, 手.城の丈(x0, y0, a) * 尺, 手.城の丈(x1, y1, b) * 尺], i * 6)); return o; };
   const 塊に = ([x, y, ux, uy, a, b, y0, y1, a2, b2]) => { const o = new Float32Array(24); [[a, b, y0], [a2, b2, y1]].forEach(([p, q, h], k) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([s, t], i) => { const X = x + ux * p * s - uy * q * t, Y = y + uy * p * s + ux * q * t; o.set([X * 尺, 手.城の丈(X, Y, h) * 尺, -Y * 尺], (k * 4 + i) * 3); })); return o; };
   const 線 = [線に(控.遮), new Float32Array(0)]; let 版 = -1, 動頂 = null;
-  for (const f of 実.城.形.m.fac || []) if (f.kind === "矢倉") 控.建.push({ x: f.x, y: f.y, hw: f.r * 0.8 + 1, hh: f.r * 0.8 + 1, 元: f });
+  for (const f of 実.城.形.m.fac || []) if (f.kind === "矢倉") 控.建.push({ x: f.x, y: f.y, hw: f.r * 0.8 + 1, hh: f.r * 0.8 + 1, 元: f, 向: f.向 || 0 });
   /* 道具の塊。芯（盤の歩）と足の高さから、型の中の四角（横の半幅 a・b は前後の端、高さ h0〜h1、上の横の半幅 a2）を、縮めて置く */
   const 立 = (x, y) => 手.橋床(x, y) ?? 手.高(x, y), 具の塊 = (o, fx, fy, 基, x0, x1, z0, z1, h0, h1, 細 = 1) => { const q = new Float32Array(24); [[h0, 1], [h1, 細]].forEach(([h, k], n) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].forEach(([a, z], i) => { const X = o.x + (fx * z + fy * a * k) * 背の割, Y = o.y + (fy * z - fx * a * k) * 背の割; q.set([X * 尺, (基 + h * 背の割) * 尺, -Y * 尺], (n * 4 + i) * 3); })); return q; };
   return (手.城の手 = { 頂, 建: 控.建, 線, 覆: [], 天: [], 立, 門ら: 動.門ら || 城の門ら(実), 攻: null, 具線: [], 具覆: [],
@@ -139,17 +139,18 @@ export function 具の筆を作る(gl, 霞の筋) {
 /* ---- 城の地の網 ---- */
 /* 網の目（盤の歩）と、遠い網を抜く窓（世界の m。遠い網の間 s にそろえる） */
 export function 城の筋(形, s) {
-  const { x: cx, y: cy, t, 内, 外, 層, 出城 } = 形, 余 = 30, 下 = Math.max(外[1], 出城 ? 出城.y + 出城.hh + t + 出城.堀 : 0), X = [], Y = [];
+  const { x: cx, y: cy, t, 内, 外, 層, 出城, 折 } = 形, 余 = 30, 下 = Math.max(外[1], 出城 ? 出城.y + 出城.hh + t + 出城.堀 : 0), X = [], Y = [];
   const 窓 = [Math.floor((cx - 外[0] - 余) * 尺 / s) * s, Math.ceil((cx + 外[0] + 余) * 尺 / s) * s, Math.floor(-(cy + 下 + 余) * 尺 / s) * s, Math.ceil(-(cy - 外[1] - 余) * 尺 / s) * s];
   const 縁 = (L, c, 半) => { for (const q of [-1, 1]) for (const e of [-4, -1.4, 1.4, 4]) L.push(c + q * (半 + e)); }, 堀 = (L, c, a, b) => { for (const q of [-1, 1]) for (const v of [a, a + 3.5, a + 7, b - 7, b - 3.5, b]) L.push(c + q * v); }, 両 = (L, c, w) => { for (const q of [-1, 1]) for (const e of [-0.5, 0.5]) L.push(c + q * (w + e)); };
-  堀(X, cx, 内[0], 外[0]); 堀(Y, cy, 内[1], 外[1]);
-  for (const l of 層) { 縁(X, cx + l.x, l.hw); 縁(Y, cy + l.y, l.hh);
+  /* 折れ線の縄張りの城は、塀が斜めに走るので、目を縁にそろえず、細かな目をいちように引く（段の崖は、石垣と土塁の絵の裏に収まる。nawagata.js 折の段） */
+  if (!折) { 堀(X, cx, 内[0], 外[0]); 堀(Y, cy, 内[1], 外[1]); }
+  if (!折) for (const l of 層) { 縁(X, cx + l.x, l.hw); 縁(Y, cy + l.y, l.hh);
     for (const g of l.門) { const 横 = g.face === "S" || g.face === "N", s2 = g.face === "S" || g.face === "E" ? 1 : -1, U = 横 ? X : Y, V = 横 ? Y : X, u = (横 ? cx + l.x : cy + l.y), v = (横 ? cy + l.y : cx + l.x), 半 = 横 ? l.hh : l.hw;
       両(U, u + g.off, g.w / 2 + 9); for (let k = 0; k <= 8; k++) V.push(v + s2 * mix(半 - 28, 半 + t * 2 + g.masu, k / 8)); if (!l.i) for (const q of [-1, 1]) for (const w of [g.w * 0.8, g.w * 0.8 - 7]) U.push(u + g.開 + q * w); } }
   if (出城) { const x = cx + 出城.x, y = cy + 出城.y; 縁(X, x, 出城.hw); 縁(Y, y, 出城.hh); 堀(X, x, 出城.hw + t, 出城.hw + t + 出城.堀); 堀(Y, y, 出城.hh + t, 出城.hh + t + 出城.堀); for (const g of 出城.門) { 両(X, x + g.off, g.w / 2 + 4); 両(X, x + g.off, g.w * 0.8); } 両(X, x + 出城.口.off, 出城.口.w / 2 + 3); 両(X, x + 出城.口.off, 出城.口.w * 0.8); for (let k = 0; k <= 5; k++) { const v = mix(出城.hh - 24, 出城.hh + t, k / 5); Y.push(y + v, y - v); } }
   /* 窓から九歩外まで広げて、遠い網と重ねる。端の目は二重にし、外の目は地の下へ垂らす（遠い網との境に隙間を見せない） */
   const 詰める = (L, a, b, 間) => { const S = [a, ...L.filter((v) => v > a + 0.5 && v < b - 0.5).sort((p, q) => p - q), b], 出 = [a, a]; for (let i = 1; i < S.length; i++) { const 前 = 出[出.length - 1], d = S[i] - 前; if (d < 0.45 && i < S.length - 1) continue; const n = Math.ceil(d / 間); for (let k = 1; k <= n; k++) 出.push(前 + d * k / n); } 出.push(出[出.length - 1]); return 出; };
-  let 間 = 18, xs, ys; do { xs = 詰める(X, 窓[0] / 尺 - 9, 窓[1] / 尺 + 9, 間); ys = 詰める(Y, -窓[3] / 尺 - 9, -窓[2] / 尺 + 9, 間); 間 *= 1.25; } while (xs.length * ys.length > 65000);
+  let 間 = 折 ? 5 : 18, xs, ys; do { xs = 詰める(X, 窓[0] / 尺 - 9, 窓[1] / 尺 + 9, 間); ys = 詰める(Y, -窓[3] / 尺 - 9, -窓[2] / 尺 + 9, 間); 間 *= 折 ? 1.08 : 1.25; } while (xs.length * ys.length > 65000);
   return { xs, ys, 窓 };
 }
 /* 頂は chi_gl.js の網と同じ七つ組（所・面の向き・地の高さ）。面の向きは、曲輪の段を除いた高さから量る（段の崖は、石垣と土塁の絵が覆う） */

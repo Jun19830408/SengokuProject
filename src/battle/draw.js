@@ -12,6 +12,7 @@ import { 川の流れを描く, 立木を描く } from "./mori.js";
 import { 里を描く } from "./sato.js";
 import { 新絵か, 新絵の兵描き, 新絵の城の地, 新絵の画布上限, 個人で描くか, 近景の肌理, 本陣の所, 川辺の茂り } from "./shinga.js";
 import { 立体を休める } from "./rittai_fuda.js";
+import { 最寄り } from "./kuruwa.js";
 
 /* ------------------------------------------------ 敵味方の色（GDD 8.10）
 
@@ -1629,6 +1630,13 @@ function 門の傷みを一つ描く(ctx, m, g, 揚) {
   const along = a.along === "x";
   const bp = fromUV(m, a, g.off, a.half + m.t + 11);
   if (揚) { ctx.save(); ctx.translate(...揚(bp.x, bp.y)); 門の傷みを一つ描く(ctx, m, g, null); ctx.restore(); return; }
+  if (a.斜) {                                          // 折れ線の縄張りの門。塀の向きに合わせて回す
+    const r = g.hp / g.max, 向 = Math.atan2(a.uy, a.ux);
+    ctx.save(); ctx.translate(bp.x, bp.y); ctx.rotate(向 - Math.round(向 / Math.PI) * Math.PI);
+    ctx.fillStyle = "rgba(255,255,255,0.8)"; ctx.fillRect(-g.w / 2, -2, g.w, 4);
+    ctx.fillStyle = r > 0.5 ? "#5C8C4A" : r > 0.22 ? "#C89A3A" : "#B0483C"; ctx.fillRect(-g.w / 2, -2, g.w * r, 4);
+    ctx.restore(); return;
+  }
   const r = g.hp / g.max;
   ctx.fillStyle = "rgba(255,255,255,0.8)";
   if (along) ctx.fillRect(bp.x - g.w / 2, bp.y - 2, g.w, 4); else ctx.fillRect(bp.x - 2, bp.y - g.w / 2, 4, g.w);
@@ -1674,8 +1682,8 @@ export function 城の傷みを描く(ctx, m, 揚) {
    地は一度焼けば動かぬもの、立つものは戦のあいだ変わるもの。別の画布に住まわせる。 */
 /* 立体 … 斜めの眺めのとき。門・櫓・普請は tachimono.js が立てて描くので、ここでは描かない */
 /* 区 … 広い盤のとき、画布は城山を囲む矩形だけ（castleMap.js の m.区）。原点をずらして描く */
-export function drawCastleBuildings(ctx, m, 画k, 立体, 区) {
-  const k = 画k || 1;
+export function drawCastleBuildings(ctx, m, 画k, 立体0, 区) {
+  const k = 画k || 1, 立体 = 立体0 && !m.折;           // 折れ線の縄張りの城は、斜めの眺めでも塀と門を平らに描く（tachimono.js 城の物を集める は立てない）
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, Math.ceil((区 ? 区.w : FIELD.w) * k) + 2, Math.ceil((区 ? 区.h : FIELD.h) * k) + 2);
   ctx.setTransform(k, 0, 0, k, 区 ? -区.x0 * k : 0, 区 ? -区.y0 * k : 0);
@@ -1759,13 +1767,41 @@ function 出城を描く(ctx, m, t, 新, 立体) {
 
 /* 城に立つもの ── 石垣・門・櫓・天守と、堀を渡る土橋。
    戦の間に破れたり燃えたりして形が変わるので、地とは分けて描く。 */
+/* 折れ線の縄張りの城（battle/nawabari.js）の、塀と門と枡形。四角の城と同じ筆を、塀は輪郭の辺に、門は門の軸に合わせて回して使う。
+   堀と土橋は地の絵（jitsu/hira.js）の側にある。支度の数秒と、遠近のある眺めを描けない機器だけで使う絵 */
+const 回して描く = (ctx, x, y, 向, fn) => { ctx.save(); ctx.translate(x, y); ctx.rotate(向); fn(); ctx.restore(); };
+function 折れ線の囲いを描く(ctx, m, t) {
+  for (const l of m.layers) {
+    const 門ら = l.gates.map((g) => { const a = axisOf(l, g), p = fromUV(m, a, g.off, a.half); return { g, a, x: p.x - m.cx, y: p.y - m.cy }; });
+    for (const e of l.形.辺) 回して描く(ctx, m.cx + e.ax, m.cy + e.ay, Math.atan2(e.uy, e.ux), () => {
+      const 口ら = 門ら.map(({ g, a, x, y }) => ({ s: (x - e.ax) * e.ux + (y - e.ay) * e.uy, 外れ: Math.abs((x - e.ax) * e.nx + (y - e.ay) * e.ny), 合: e.nx * a.vx + e.ny * a.vy, 半: g.w / 2 + (g.broken ? 10 : 0) })).filter((q) => q.外れ < 3 && q.合 > 0.9 && q.s > 0 && q.s < e.L).sort((p, q) => p.s - q.s);
+      let 今 = -t * 0.4; const 塀 = (a, b) => { if (b - a > 1) 石垣を描く(ctx, a, -t, b - a, t, t); };      // 端を少し伸ばして、角の隙間を埋める
+      for (const q of 口ら) { 塀(今, q.s - q.半); 今 = q.s + q.半; } 塀(今, e.L + t * 0.4);
+    });
+    for (const { g, a } of 門ら) {
+      if (g.broken) { for (let k = 0; k < 14; k++) { const q = fromUV(m, a, g.off + ((k * 17) % 27) - 13, a.half + t + 4 + Math.floor(k / 3) * (g.masu / 3.2)); ctx.fillStyle = k % 4 === 0 ? "rgba(70,58,46,0.55)" : "rgba(154,145,126,0.62)"; 回して描く(ctx, q.x, q.y, k * 1.1, () => ctx.fillRect(-3.5, -2.5, 7, 5)); } continue; }
+      const p = gatePos(m, l, g), 向 = Math.atan2(a.uy, a.ux), 返 = Math.abs(向) > Math.PI / 2 ? Math.PI : 0;      // 門の絵の上下を、画面の上下に合わせる
+      回して描く(ctx, p.x, p.y, 向 + 返, () => 門を描く(ctx, { x: 0, y: 0 }, true, g.w, t, g.hp / g.max));
+      ctx.save(); ctx.transform(a.ux, a.uy, a.vx, a.vy, m.cx + a.ox, m.cy + a.oy);                                // u（塀に沿う）が横、v（外へ）が縦の筆
+      const 袖 = (u) => 石垣を描く(ctx, u - t / 2, a.half + t, t, g.masu, t); 袖(g.off - g.w / 2); 袖(g.off + g.w / 2);
+      const [c0, c1] = 枡形の切れ目(g), 正 = (u0, u1) => { if (u1 > u0) 石垣を描く(ctx, u0, a.half + t + g.masu, u1 - u0, t, t); }; 正(g.off - g.w * 1.05, c0); 正(c1, g.off + g.w * 1.05);
+      ctx.restore();
+      const 札 = fromUV(m, a, g.off, a.half + t + g.masu + 18);
+      ctx.font = `${Math.round(11 * (FIELD.w / BASE.w))}px sans-serif`; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 3; ctx.fillStyle = "rgba(58,54,46,0.95)";
+      ctx.save(); ctx.textAlign = "center"; 地の字(ctx, g.name, 札.x, 札.y + 4, true); ctx.restore();
+    }
+    ctx.font = "15px 'Hiragino Mincho ProN',serif"; ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 3; ctx.fillStyle = "rgba(62,64,50,0.9)";
+    const 名所 = l.札 || { x: l.ox || 0, y: l.oy || 0 }; 地の字(ctx, l.name, m.cx + 名所.x, m.cy + 名所.y, true);
+  }
+}
 function 城の立つものを描く(ctx, m, t, cx, cy, 新, 立体) {
   const o = m.layers[0], band = m.moat.band;
   const ob = o.masu + t + 8;
   const tone4 = ["#C6D2A8", "#C0CDA0", "#BACA98", "#B4C592"];
 
   // 各門の土橋。堀を埋め残した土の道で、水面へ影を落とす
-  for (const g of o.gates) {
+  if (m.折) 折れ線の囲いを描く(ctx, m, t);
+  for (const g of m.折 ? [] : o.gates) {
     const a = axisOf(o, g);
     const u0 = gateOpenU(g) - g.w * 0.8, v0 = (a.along === "x" ? o.hh : o.hw) + t + ob;
     const rect = a.along === "x"
@@ -1799,7 +1835,7 @@ function 城の立つものを描く(ctx, m, t, cx, cy, 新, 立体) {
     }
   }
 
-  m.layers.forEach((l, i) => {
+  (m.折 ? [] : m.layers).forEach((l, i) => {
     /* 曲輪ごとに寄せ（縄張り）がある。連郭式なら一列に、梯郭式なら一隅に寄る。
        描くほうも、その層の中心を見て描かねばならない。 */
     const lx = cx + (l.ox || 0), ly = cy + (l.oy || 0);
@@ -1877,10 +1913,11 @@ function 城の立つものを描く(ctx, m, t, cx, cy, 新, 立体) {
 
   /* 城の中の普請（GDD 9.3）。御殿・蔵・井戸・馬屋。絵だけのもので、当たりには関わらない。
      石垣や櫓と同じ光（左上）で描き、瓦は青鈍、白壁は漆喰の色で置く。 */
-  for (const f of m.普請 || []) if (!立体 || f.kind === "井戸") 普請を描く(ctx, f);
+  for (const f of m.普請 || []) if (!立体 || f.kind === "井戸") { if (f.向) 回して描く(ctx, f.x, f.y, f.向, () => 普請を描く(ctx, { ...f, x: 0, y: 0 })); else 普請を描く(ctx, f); }
   /* 天守（data/tenshu.js）。真上からは、重ごとに一回り小さな屋根を重ねて見せる */
-  { const p = 天守の置き場(m);
+  { const 所 = 天守の置き場(m), p = 所 && 所.向 ? { ...所, x: 0, y: 0 } : 所;
     if (p && !立体) {
+      ctx.save(); if (p !== 所) { ctx.translate(所.x, 所.y); ctx.rotate(所.向); }
       ctx.fillStyle = "rgba(74,72,62,0.3)";
       ctx.fillRect(p.x - p.半 + 影.x * 0.9, p.y - p.半 + 影.y * 0.9, p.半 * 2, p.半 * 2);
       ctx.fillStyle = "#A39C8C"; ctx.fillRect(p.x - p.半, p.y - p.半, p.半 * 2, p.半 * 2);
@@ -1894,6 +1931,7 @@ function 城の立つものを描く(ctx, m, t, cx, cy, 新, 立体) {
       ctx.fillStyle = "#525A66"; ctx.fillRect(p.x - r * 1.1, p.y - r * 0.5, r * 2.2, r);
       ctx.strokeStyle = "rgba(40,42,48,0.55)"; ctx.lineWidth = 1;
       ctx.strokeRect(p.x - p.半, p.y - p.半, p.半 * 2, p.半 * 2);
+      ctx.restore();
     } }
 
   出城を描く(ctx, m, t, 新, 立体);
@@ -1930,6 +1968,10 @@ function 城の立つものを描く(ctx, m, t, cx, cy, 新, 立体) {
   ctx.font = "14px 'Hiragino Mincho ProN',serif";
   ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 3;
   ctx.fillStyle = m.moat.空堀 ? "rgba(84,72,50,0.95)" : "rgba(46,66,80,0.95)";
+  if (m.折) {                                          // 折れ線の城では、いちばん外の堀の、左の岸に名を置く
+    if (o.堀 && o.堀.種 !== "切岸") { const p = 最寄り(o.堀.形 || o.形, -9999, 0), d = (o.堀.内 || 0) + o.堀.幅 / 2; 地の字(ctx, m.moat.空堀 ? "空堀" : "堀", cx + p.x + p.nx * d, cy + p.y + p.ny * d, true); }
+    return;
+  }
   地の字(ctx, m.moat.空堀 ? "空堀" : "堀", cx - o.hw - t - o.masu - band / 2 - (m.moat.空堀 ? 14 : 7), cy, true);
 }
 

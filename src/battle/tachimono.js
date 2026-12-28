@@ -19,6 +19,7 @@
 import { axisOf, fromUV, gatePos, 出城の塀, 付城の柵, 枡形の切れ目 } from "./castleMap.js";
 import { 視, 浮き, 縦の縮み, 視の筆へ } from "./naname.js";
 import { 柵の一覧 } from "./saku.js";
+import { 隔, 最寄り, 軸へ } from "./kuruwa.js";
 
 // 光は左上から。屋根の面ごとの色（奥・左・右・手前）
 export const 瓦 = { 奥: "#8A919C", 左: "#7B838F", 右: "#525A66", 前: "#646C78", 縁: "rgba(36,38,44,0.55)" };
@@ -150,8 +151,8 @@ function 板塀(x0, y0, x1, y1, 丈) {
 export function 城壁をよける(m, qx, qy, x, y) {
   if (!m || !m.layers) return null;
   const t = m.t;
-  let r = null;
-  for (const l of (m.出城 ? [...m.layers, m.出城] : m.layers)) {
+  let r = m.折 ? 折れ線をよける(m, qx, qy, x, y) : null;
+  for (const l of (m.折 ? (m.出城 ? [m.出城] : []) : m.出城 ? [...m.layers, m.出城] : m.layers)) {
     const cx = m.cx + (l.ox || 0), cy = m.cy + (l.oy || 0), hw = l.hw + t, hh = l.hh + t;
     const px = r ? r[0] : x, py = r ? r[1] : y;
     const 組内 = Math.abs(qx - cx) < hw && Math.abs(qy - cy) < hh;
@@ -172,7 +173,7 @@ export function 城壁をよける(m, qx, qy, x, y) {
    門の間口では、扉のきわまで（破れた門は、これまでどおり通す）。絵だけで、盤の組の居場所は動かさない */
 const 塀の内の際 = 1.5;
 function 塀の内に立てる(m, qx, qy, x, y) {
-  for (const l of (m.出城 ? [...m.layers, m.出城] : m.layers)) {
+  for (const l of (m.折 ? (m.出城 ? [m.出城] : []) : m.出城 ? [...m.layers, m.出城] : m.layers)) {
     const cx = m.cx + (l.ox || 0), cy = m.cy + (l.oy || 0), dx = x - cx, dy = y - cy; if (Math.abs(qx - cx) >= l.hw + m.t || Math.abs(qy - cy) >= l.hh + m.t || Math.abs(dx) >= l.hw + m.t || Math.abs(dy) >= l.hh + m.t) continue;
     const ex = Math.abs(dx) - (l.hw - 塀の内の際), ey = Math.abs(dy) - (l.hh - 塀の内の際); if (ex <= 0 && ey <= 0) continue;
     const 口 = (面, u) => l.gates.find((g) => g.face === 面 && Math.abs(u - g.off) < g.w / 2 - 1), 横 = ex > 0 ? 口(dx > 0 ? "E" : "W", dy) : null, 縦 = ey > 0 ? 口(dy > 0 ? "S" : "N", dx) : null;
@@ -331,10 +332,32 @@ function 石塁(x0, y0, x1, y1, 石丈, 塀丈) {
   } };
 }
 
+/* 折れ線の縄張りの城（nawabari.js）の、塀のよけ方。決まりは四角の城と同じ（組のいる側にとどめる・破れた門の間口は通す・内の兵は塀のすぐ内まで）。
+   輪郭からの隔たり（kuruwa.js 隔）は、塀の内の面が〇、外の面が t。組ごとに、塀が近くにある曲輪だけを一度だけ選んでおく（兵の数だけ、毎コマ呼ばれるため） */
+const 組の届き = 130;
+let 組の控え = { m: null };
+function 折れ線をよける(m, qx, qy, x, y) {
+  if (組の控え.m !== m || 組の控え.x !== qx || 組の控え.y !== qy) {
+    const 近 = []; for (const l of m.layers) { const d = 隔(l.形, qx - m.cx, qy - m.cy); if (Math.abs(d) < 組の届き) 近.push({ l, 内: d < m.t }); }
+    組の控え = { m, x: qx, y: qy, 近 };
+  }
+  let px = x - m.cx, py = y - m.cy, 替 = false;
+  for (const { l, 内 } of 組の控え.近) {
+    const d = 隔(l.形, px, py), 底 = m.実の地 ? -塀の内の際 : m.t - 1.5;
+    if (内 ? d <= 底 : d >= m.t) continue;
+    let 口 = null; for (const g of l.gates) { const p = 軸へ(g.軸, px, py), v = p.v - g.軸.half, u = Math.abs(p.u - g.off); if (v > -40 && v < 40 + m.t && u < g.w / 2 + 10) { 口 = { g, u, v }; break; } }
+    if (口 && 口.g.broken) continue;
+    const 際 = 内 ? (口 && 口.u < 口.g.w / 2 - 1 && m.実の地 ? 3 : 底) : m.t + 1.2; if (内 && d <= 際) continue;
+    const n = 最寄り(l.形, px, py); px = n.x + n.nx * 際; py = n.y + n.ny * 際; 替 = true;
+  }
+  return 替 ? [px + m.cx, py + m.cy] : null;
+}
+
 /* 天守の置き場。本丸の奥寄り（御殿の北、蔵と井戸のあいだ）。真上の絵と同じ所 */
 export function 天守の置き場(m) {
   if (!m || !m.天守 || !m.layers || !m.layers.length) return null;
   const l = m.layers[m.layers.length - 1];
+  if (m.折 && m.天守所) return { x: m.cx + m.天守所.x, y: m.cy + m.天守所.y, 半: m.天守所.半, 向: m.天守所.向 || 0, 重: Math.max(1, Math.min(5, m.天守.重 || 3)) };
   const lx = m.cx + (l.ox || 0), ly = m.cy + (l.oy || 0);
   const 半 = Math.min(l.hw, l.hh) * 0.26;
   return { x: lx + l.hw * 0.02, y: ly - l.hh * 0.55, 半, 重: Math.max(1, Math.min(5, m.天守.重 || 3)) };
@@ -550,8 +573,10 @@ export function 預けた城を立てる(ctx) { if (預かり) { const m = 預�
 function 城の物を集める(m) {
   const t = m.t, cx = m.cx, cy = m.cy;
   const 物 = [];
+  /* 折れ線の縄張りの城は、塀も門も建物も、平らな地図のほうに描く（draw.js 折れ線の囲いを描く）。ここでは付城だけを立てる */
+  const 折 = !!m.折;
   /* 塀。曲輪ごとに、門の口を抜いて四方へ回す */
-  m.layers.forEach((l) => {
+  (折 ? [] : m.layers).forEach((l) => {
     const lx = cx + (l.ox || 0), ly = cy + (l.oy || 0);
     const x0 = lx - l.hw - t, x1 = lx + l.hw + t, y0 = ly - l.hh - t, y1 = ly + l.hh + t;
     const 厚 = Math.max(2.5, t * 0.4), 丈 = Math.max(5, t * 0.8);   // 塀は人の丈より高い
@@ -586,7 +611,7 @@ function 城の物を集める(m) {
     }
   });
   /* 出城。土塁の天端の外寄りに板塀を回し、前に木の櫓門を構える（castleMap.js 出城を組む） */
-  if (m.出城) {
+  if (m.出城 && !折) {
     const 厚 = Math.max(2.5, t * 0.4), 丈 = Math.max(4.5, t * 0.72);
     for (const { face, r: [a0, b0, a1, b1] } of 出城の塀(m)) {
       const rr = face === "S" ? [a0, b1 - 厚, a1, b1] : face === "N" ? [a0, b0, a1, b0 + 厚]
@@ -617,6 +642,7 @@ function 城の物を集める(m) {
     const ix = f.x + f.hw * 0.55, iy = f.y - f.hh * 0.45, ir = 8;
     物.push(棟(ix - ir, iy - ir, ix + ir, iy + ir, ir * 2.6, ir * 0.6, 1.2, { 壁: "#7E6242", 屋根: 板葺, 陰: true }));
   }
+  if (折) return 物;
   /* 施設。矢倉は二重の櫓、陣鐘は鐘楼 */
   for (const f of m.fac) {
     if (f.hp <= 0) continue;

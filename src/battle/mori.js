@@ -15,7 +15,7 @@ import { FORESTS, WOODS, ROADS, 水際まで, 節までの隔たり } from "./fi
 import { 揚げ, 画の横, 画の縦, 斜め, 見える範囲, 視の筆へ, 縦の縮み, 隠して描く, 隠れの際 } from "./naname.js";
 import { 野の川筋, 野の橋, 川辺の茂り } from "./shinga.js";
 import { 立つ家々, 家の棟, 葦を据える, 葦を描く } from "./sato.js";
-import { MAP } from "./castleMap.js";
+import { MAP, 外の堀から } from "./castleMap.js";
 
 /* ---- 川の流れ ---- */
 export function 川の流れを描く(ctx, 秒, 尺) {
@@ -87,7 +87,7 @@ function 木を置かぬ所か(x, y, R) {
   for (const r of ROADS) if (r.幅 > 0 && 節までの隔たり(r.節, x, y) < r.幅 / 2 + 3) return true;
   /* 平城の堀の四隅は城山の円からはみ出し、野の森の縁に掛かることがある（castleMap.js 城の域か）。堀には立てない */
   const 堀 = MAP && MAP.域 && MAP.堀外;
-  return !!堀 && Math.abs(x - MAP.cx) < 堀.hw + 8 && Math.abs(y - MAP.cy) < 堀.hh + 8;
+  return !!堀 && (MAP.折 ? 外の堀から(MAP, x, y) < 8 : Math.abs(x - MAP.cx) < 堀.hw + 8 && Math.abs(y - MAP.cy) < 堀.hh + 8);
 }
 export function 木立を据える() {
   const 鍵 = [...FORESTS, ...WOODS].map((f) => `${Math.round(f.x)},${Math.round(f.y)},${Math.round(f.r)},${f.密 != null ? f.密 : ""}`).join(";")

@@ -19,7 +19,7 @@ import { 守備隊の統率 } from "./rank.js";
    ただし当主と城主は出城へ出さず、本城の門を受け持つ。真田丸を預かった信繁も
    総大将ではなかった。当主と城主しかいなければ、出城は守備隊が守る */
 export const 門の重み = (gt) => (gt.出城 ? 2.6 : (gt.layer === 0 ? 3.6 : gt.layer === 1 ? 1.5 : 0.85)
-  * (gt.face === "S" ? 1.3 : gt.face === "N" ? 1.0 : 0.85));
+  * (gt.大手 != null ? (gt.大手 ? 1.3 : 0.85) : gt.face === "S" ? 1.3 : gt.face === "N" ? 1.0 : 0.85));      // 折れ線の縄張りの門は、大手の印を持つ（battle/nawabari.js）
 
 export function 守りの割り付け(s, castle, gates) {
   const 順 = [...gates].sort((a, b) => a.layer - b.layer || 門の重み(b) - 門の重み(a));

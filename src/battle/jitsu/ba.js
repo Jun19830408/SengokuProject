@@ -25,7 +25,7 @@
    値はすべて仮。割合や境の値は、その土地の記録によるものではない */
 import { 実を起こす, 均す, 橋を拾う } from "./jitsu.js";
 import { 当時にする } from "./toji.js";
-import { 城を開く } from "./shirogata.js";
+import { 城を開く, 城の隔たり } from "./shirogata.js";
 import { sm, mix } from "./gl.js";
 import { 瀬の節 } from "./se.js";
 import { 渡りを作る } from "./watari.js";
@@ -44,7 +44,7 @@ const 控え = new Map();              // 元 → 場（同じ合戦を何度始
 
 export function 場を起こす(元, 設 = {}) {
   const 前 = 設.窓 ? null : 控え.get(元); if (前) return 前;
-  const 起 = 当時にする(実を起こす(元, 設.窓 || null, 設.城 || null)), 実 = 陣を開く(起.城 ? 城を開く(起) : 起, 設.開け || []), { FW, FH, s, gw, gh } = 実, 丈図 = 均す(実.内, gw, gh, 6), 形 = 実.城 ? 実.城.形 : null;
+  const 起 = 当時にする(実を起こす(元, 設.窓 || null, 設.城 || null)), 実 = 陣を開く(起.城 ? 城を開く(起) : 起, 設.開け || []), { FW, FH, s, gw, gh } = 実, 形 = 実.城 ? 実.城.形 : null, 丈図 = 均す(形 && 形.折 ? 城の段の無い地(実) : 実.内, gw, gh, 6);
   const 引く = (V, x, y) => { const a = x <= 0 ? 0 : x / s, b = y <= 0 ? 0 : y / s, i = a >= gw - 1.001 ? gw - 2 : a | 0, j = b >= gh - 1.001 ? gh - 2 : b | 0, u = Math.min(1, a - i), v = Math.min(1, b - j), o = j * gw + i; return (V[o] * (1 - u) + V[o + 1] * u) * (1 - v) + (V[o + gw] * (1 - u) + V[o + gw + 1] * u) * v; };
   const 丈 = (x, y) => 引く(丈図, x, y), 傾き = (x, y) => Math.hypot(丈(x + 20, y) - 丈(x - 20, y), 丈(x, y + 20) - 丈(x, y - 20)) / 40;
 
@@ -83,14 +83,16 @@ export function 場を起こす(元, 設 = {}) {
   /* 城攻めの盤。城山の円の内なら、坂の足は一。規丈 … 規則の高さ（円の内は、同じ向きの円の縁の高さ。道さがしの網が使う）。
      高 … 高みの利を測る高さ（円の内はどこも同じ。縁の外の三百歩で、土地の高さへ移る） */
   const 芯隔 = 形 ? (x, y) => Math.hypot(x - 形.x, y - 形.y) : null, R = 形 ? 形.域r : 0;
-  const 坂 = !形 ? 土の坂 : (x, y, ux, uy, 半 = 30) => { const k = sm(R - 40, R + 60, 芯隔(x, y)); return k <= 0 ? 1 : mix(1, 土の坂(x, y, ux, uy, 半), k); };
-  const 規丈 = !形 ? 丈 : (x, y) => { const d = 芯隔(x, y); if (d >= R) return 丈(x, y); const a = d > 1 ? (x - 形.x) / d : 0, b = d > 1 ? (y - 形.y) / d : 1; return 丈(形.x + a * R, 形.y + b * R); };
-  const 縁の丈 = 形 ? (() => { let 和 = 0; for (let k = 0; k < 32; k++) { const a = k / 32 * 6.28319; 和 += 丈(形.x + Math.cos(a) * (R + 150), 形.y + Math.sin(a) * (R + 150)); } return 和 / 32; })() : 0;
-  const 高 = !形 ? 丈 : (x, y) => { const d = 芯隔(x, y); return d <= R ? 縁の丈 : mix(縁の丈, 丈(x, y), sm(R, R + 300, d)); };
+  /* 折れ線の縄張りの城（nawagata.js）。城のまわりの斜面も実際の土地のままなので、円ではなく、堀の外の際で分ける。丈 は、段と堀を除いた土地の高さ */
+  const 外れ = 形 && 形.折 ? (x, y) => 城の隔たり(形, x - 形.x, y - 形.y) : null;
+  const 坂 = !形 ? 土の坂 : 外れ ? (x, y, ux, uy, 半 = 30) => { const k = sm(0, 40, 外れ(x, y)); return k <= 0 ? 1 : mix(1, 土の坂(x, y, ux, uy, 半), k); } : (x, y, ux, uy, 半 = 30) => { const k = sm(R - 40, R + 60, 芯隔(x, y)); return k <= 0 ? 1 : mix(1, 土の坂(x, y, ux, uy, 半), k); };
+  const 規丈 = !形 || 外れ ? 丈 : (x, y) => { const d = 芯隔(x, y); if (d >= R) return 丈(x, y); const a = d > 1 ? (x - 形.x) / d : 0, b = d > 1 ? (y - 形.y) / d : 1; return 丈(形.x + a * R, 形.y + b * R); };
+  const 縁の丈 = 形 && !外れ ? (() => { let 和 = 0; for (let k = 0; k < 32; k++) { const a = k / 32 * 6.28319; 和 += 丈(形.x + Math.cos(a) * (R + 150), 形.y + Math.sin(a) * (R + 150)); } return 和 / 32; })() : 0;
+  const 高 = !形 || 外れ ? 丈 : (x, y) => { const d = 芯隔(x, y); return d <= R ? 縁の丈 : mix(縁の丈, 丈(x, y), sm(R, R + 300, d)); };
   /* 高低（段）。a が b より高ければ正。二組のまん中から、二組を結ぶ筋の前後 高低の腕 歩の高さの差で測る */
   const 高低 = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by, L = Math.hypot(dx, dy); if (L < 0.5) return 0; const 半 = Math.max(高低の腕, L / 2), ux = dx / L * 半, uy = dy / L * 半, mx = (ax + bx) / 2, my = (ay + by) / 2, 段 = (高(mx + ux, my + uy) - 高(mx - ux, my - uy)) / (2 * 半) / 高低の一段; return 段 > 2 ? 2 : 段 < -2 ? -2 : 段; };
   /* 見通し。目の高さ三mどうしを結ぶ線が、地に遮られるか */
-  const 遮るか = (x1, y1, x2, y2) => { if (形 && (芯隔(x1, y1) < R || 芯隔(x2, y2) < R)) return false; const D = Math.hypot(x2 - x1, y2 - y1), n = Math.min(40, Math.ceil(D / 40)), a = 丈(x1, y1) + 3, b = 丈(x2, y2) + 3; for (let k = 1; k < n; k++) { const t = k / n; if (丈(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) > a + (b - a) * t) return true; } return false; };
+  const 遮るか = (x1, y1, x2, y2) => { if (形 && (外れ ? 外れ(x1, y1) < 0 || 外れ(x2, y2) < 0 : 芯隔(x1, y1) < R || 芯隔(x2, y2) < R)) return false; const D = Math.hypot(x2 - x1, y2 - y1), n = Math.min(40, Math.ceil(D / 40)), a = 丈(x1, y1) + 3, b = 丈(x2, y2) + 3; for (let k = 1; k < n; k++) { const t = k / n; if (丈(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) > a + (b - a) * t) return true; } return false; };
 
   const 場 = { 元, 設, 実, 橋ら, 格: { ce: 升, w, h, d }, 丈, 傾き, 坂, 坂の割, 水際, 遮るか, 段: (x, y) => 高(x, y) / 一段m, 高低, 規丈,
     /* その所の地の名（格の升）が、流れか、水か、橋か。城山の坂（battle/castleMap.js castleTerrainAt）が、川の通る所だけを土地に譲るために見る */
@@ -109,6 +111,13 @@ export function 場を起こす(元, 設 = {}) {
   場.渡り = 渡りを作る(場, 橋ら, 実.瀬);
   if (!設.窓) 控え.set(元, 場);
   return 場;
+}
+
+/* 盤の高さから、折れ線の城の堀と曲輪の段だけを除いたもの */
+function 城の段の無い地(実) {
+  const { 内, gw, gh, s, 城 } = 実, { 形 } = 城, V = Float32Array.from(内), 余 = 24, 下 = Math.max(形.外[1], 形.出城 ? 形.出城.y + 形.出城.hh + 40 + 形.出城.堀 : 0);
+  for (let j = Math.max(0, Math.floor((形.y - 形.外[1] - 余) / s)); j <= Math.min(gh - 1, (形.y + 下 + 余) / s); j++) for (let i = Math.max(0, Math.floor((形.x - 形.外[0] - 余) / s)); i <= Math.min(gw - 1, (形.x + 形.外[0] + 余) / s); i++) if (城の隔たり(形, i * s - 形.x, j * s - 形.y) < 9) V[j * gw + i] = 城.地丈(i * s, j * s);
+  return V;
 }
 
 /* 陣の所の木を伐り開く。開け … { x, y, 向, 兵 }（隊の前列の中ほど・向き・兵の数）か、{ 線: [x0, y0, x1, y1], 幅 }（柵）の並び。隊の広がり（横陣で、半幅が兵の数の

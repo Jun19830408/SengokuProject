@@ -3,6 +3,9 @@ import { BLOCKED, FIELD, FIELD_SEED, ROAD, TERRAIN, fieldScale, genTerrain, pass
 import { 野の道 } from "./route.js";
 import { U, clamp } from "../core/util.js";
 import { 城の回, 盤の方, 盤の隅 } from "../data/shiro_muki.js";
+import { 隔, 軸へ, 軸から } from "./kuruwa.js";
+import { 形から出す, 形の兵の所, 形の岸へ, 形の持ち場, 形の水か, 形を回る, 形を跨ぐか, 橋の上, 輪の隔 } from "./horiwa.js";
+import { 折れ線の縄を組む } from "./nawabari.js";
 
 /* ==========================================================================
    城郭図（GDD 9.3）。惣構・二の丸・本丸の三層と、門・櫓・堀・狭い曲輪で構成する。
@@ -108,8 +111,10 @@ export function 城の構え(castle) {
   return d >= 66 ? "山城" : d >= 50 ? "平山城" : "平城";
 }
 
-export function buildCastleMap(castle) {
+/* 縄 … 実際の縄張りの分かる城の、折れ線の曲輪（data/nawabari.js 縄張りの元）。渡さなければ、これまでどおり入れ子の四角で組む */
+export function buildCastleMap(castle, 縄 = null) {
   const U = siegeUnit();
+  if (縄 && 縄.層) return 折れ線の縄を組む(castle, 縄, U, 四角の旧(buildCastleMap(castle)));
   const k = 0.88 + castle.def / 420;                     // 城防で一割ほど前後する
   const t = 10;
   /* 城ごとに同じ形にならぬよう、城の名から種を起こす。
@@ -346,6 +351,34 @@ function 出城を組む(castle, layers, moat, t, U, k) {
     口: { off: Math.round(-側 * hw * 0.55), w: 40 }, 落ちた: false };
 }
 
+/* 大手の門。折れ線の縄張りでは、門がどちらを向いていてもよいので、印で選ぶ */
+export const 大手の門 = (l) => l.gates.find((g) => g.大手) || l.gates.find((g) => g.face === "S") || l.gates[0] || null;
+/* 曲輪の輪郭（塀の内の面）からの隔たり。内なら負 */
+export const 曲輪の隔 = (m, l, x, y) => (l.形 ? 隔(l.形, x - m.cx, y - m.cy)
+  : Math.max(Math.abs(x - m.cx - (l.ox || 0)) - l.hw, Math.abs(y - m.cy - (l.oy || 0)) - l.hh));
+/* 城のいちばん外の堀の、外の際からの隔たり（堀の外なら正）。堀が無ければ塀の外の面から */
+export function 外の堀から(m, x, y) {
+  const o = m.layers[0];
+  if (!m.折) return Math.max(Math.abs(x - m.cx) - m.堀外.hw, Math.abs(y - m.cy) - m.堀外.hh);
+  return 隔(o.堀 ? o.堀.形 : o.形, x - m.cx, y - m.cy) - (o.堀 ? o.堀.内 + o.堀.幅 : m.t);
+}
+/* 内の門の前の帯の奥行き。門の軸の v で、ひとつ外の曲輪の塀の内の面まで（外の門・出城の門なら Infinity） */
+export function 門の外の限(m, l, g) {
+  if (g.出城 || !(g.layer > 0)) return Infinity;
+  const a = axisOf(l, g), o = m.layers[g.layer - 1];
+  if (!o.形) return a.along === "x" ? o.hh + a.sgn * ((o.oy || 0) - a.oy) : o.hw + a.sgn * ((o.ox || 0) - a.ox);
+  const ub = gateOpenU(g), v0 = a.half + m.t + g.masu + m.t; let v = v0;
+  for (; v < v0 + 700; v += 6) { const p = 軸から(a, ub, v); if (隔(o.形, p.x, p.y) > -3) break; }
+  return v;
+}
+/* 門の内の帯の奥行き。塀の内の面から、ひとつ内の曲輪の塀の外の面（奥の曲輪なら、向こうの塀）まで */
+export function 門の内の奥(m, l, g) {
+  const a = axisOf(l, g), 次 = m.layers[l.i + 1];
+  if (!l.形) return Math.max(20, a.half - (次 ? (a.along === "x" ? 次.hh : 次.hw) + m.t : 0));
+  let d = 0;
+  for (; d < 600; d += 6) { const p = 軸から(a, g.off, a.half - d - 6); if (隔(l.形, p.x, p.y) > -2 || (次 && 隔(次.形, p.x, p.y) < m.t)) break; }
+  return Math.max(20, d);
+}
 /* 門の輪。門の属する曲輪（出城の門なら出城）。層の門は m.layers[g.layer] と同じ */
 export const 門の輪 = (m, g) => (g && g.出城 ? m.出城 : m.layers[g.layer]);
 /* 出城がまだ保っているか（築かれていて、落ちていない） */
@@ -361,7 +394,7 @@ export function 出城の内か(m, x, y, pad = 0) {
 export function 出城の退き道(m) {
   const 出 = m && m.出城;
   if (!出) return null;
-  const 大手 = m.layers[0].gates.find((g) => g.face === "S") || m.layers[0].gates[0];
+  const 大手 = 大手の門(m.layers[0]);
   const x = m.cx + 出.ox + 出.口.off;
   const 口内 = { x, y: m.cy + 出.oy - 出.hh + 22, r: 26 };
   const 口外 = { x, y: m.cy + 出.oy - 出.hh - m.t - 出.堀 - 24, r: 30 };
@@ -405,10 +438,16 @@ function 出城の地(m, dx, dy) {
   return "demaru";
 }
 
+/* 四角の縄張りの、堀の外の際までの半幅・半高 */
+const 四角の外 = (m) => { const o = m.layers[0], 余 = m.t + o.masu + m.t + 8 + m.moat.band; return { w: o.hw + 余, h: o.hh + 余 }; };
+/* 四角の縄張りの、これまでの城攻めの盤の広さ（足の尺のもと） */
+function 四角の旧(m) {
+  const ext = 四角の外(m), 余 = m.坂 >= 1 ? 0.68 : 0.6, 広 = (v) => Math.round((v + Math.max(m.unit.d * 2.4 + 160, v * 余)) * 2);
+  return { w: 広(ext.w), h: 広(ext.h) };
+}
 // 城の外に、寄せ手が二列並べるだけの余地を取って戦場を決める
 export function layoutCastleField(m, opt = {}) {
-  const o = m.layers[0];
-  const ext = { w: o.hw + m.t + o.masu + m.t + 8 + m.moat.band, h: o.hh + m.t + o.masu + m.t + 8 + m.moat.band };
+  const ext = m.折 ? { ...m.折.広がり } : 四角の外(m);
   // 城の外に、寄せ手が展開して回り込めるだけの野を残す
   /* 城の外に、寄せ手が展開して回り込めるだけの野を残す。
      五隊も出せば城の周りが一杯になり、横に並べて門へ押すのが精一杯だった。
@@ -419,15 +458,12 @@ export function layoutCastleField(m, opt = {}) {
      取り付く前に日が暮れ、一万四千の兵で守兵五百の城を落とせなくなった。
      城攻めは門の押し合いであって、野を駆け回る戦ではない。元の広さに戻す。
      山城だけは坂のぶん、わずかに広く取る。 */
-  const 余 = m.坂 >= 1 ? 0.68 : 0.6;
-  const 旧w = Math.round((ext.w + Math.max(m.unit.d * 2.4 + 160, ext.w * 余)) * 2);
-  const 旧h = Math.round((ext.h + Math.max(m.unit.d * 2.4 + 160, ext.h * 余)) * 2);
-  m.旧 = { w: 旧w, h: 旧h };
+  m.旧 = m.折 ? { ...m.折.旧 } : 四角の旧(m);             // 折れ線の縄張りでも、足の尺は、その城の四角の縄張りのときと同じにする
   if (opt.広く) 広い盤に据える(m, ext, opt);
   else {
     /* 狭い盤には出城を据える余地が無い（堀の外の野は寄せ手の構える所である） */
     if (m.出城) { m.出城 = null; m.fac = m.fac.filter((f) => !f.出城); }
-    FIELD.w = 旧w; FIELD.h = 旧h;
+    FIELD.w = m.旧.w; FIELD.h = m.旧.h;
     尺を据える(0);                                      // 尺は盤の幅のまま
     m.cx = FIELD.w / 2; m.cy = FIELD.h / 2;
     m.域 = null; m.広い = false;
@@ -456,7 +492,7 @@ function 広い盤に据える(m, ext, opt) {
   const 半 = Math.max(ext.w, ext.h) + m.moat.band;
   /* 城山の半径。山城は裾が広く、平山城はそれよりやや狭い。平城は堀の外に城下の
      ぶんを足すだけ */
-  let 域r = Math.round(半 * (m.坂 >= 1 ? 1.34 : m.坂 > 0 ? 1.26 : 1.14) + 60);
+  let 域r = m.折 ? m.折.域r : Math.round(半 * (m.坂 >= 1 ? 1.34 : m.坂 > 0 ? 1.26 : 1.14) + 60);
   /* 出城は城山の内に収める。野の道と城の道の継ぎ目（半径の九割）より内に置かねば、
      寄せ手の道が出城の塀の中で継がれてしまう */
   if (m.出城) {
@@ -465,7 +501,7 @@ function 広い盤に据える(m, ext, opt) {
     域r = Math.max(域r, Math.round((遠 + 70) / 0.88));
   }
   const o = m.layers[0];
-  const 大手 = o.gates.find((g) => g.face === "S") || o.gates[0] || null, 出 = m.出城;
+  const 大手 = 大手の門(o), 出 = m.出城;
   /* 堀の外の際。外の輪の門の土橋は、ここから城の側へ堀の幅だけ伸びる */
   m.堀外 = { hw: ext.w, hh: ext.h };
   const 芯を据える = (cx, cy) => {
@@ -527,8 +563,8 @@ export function 付城を据える(m, n) {
   m.付城 = null;
   if (!m || !m.広い || !(n > 0)) return null;
   const o = m.layers[0];
-  const 大手 = o.gates.find((g) => g.face === "S") || o.gates[0];
-  const x0 = m.cx + (o.ox || 0) + (大手 ? gateOpenU(大手) : 0);
+  const 大手 = 大手の門(o);
+  const x0 = m.折 ? gatePos(m, o, 大手).x : m.cx + (o.ox || 0) + (大手 ? gateOpenU(大手) : 0);
   const y0 = m.域.y + m.域.r + 150;
   const hw = 150, hh = 80, t = 8;
   const 避ける = new Set(["deep", "ford", "bridge", "marsh", "forest", "village", "mountain"]);
@@ -650,6 +686,7 @@ export function 城の域か(x, y, m = MAP) {
   if (!m.域) return true;
   const dx = x - m.域.x, dy = y - m.域.y;
   if (dx * dx + dy * dy <= m.域.r * m.域.r) return true;
+  if (m.折) return false;                                  // 折れ線の縄張りは、堀まで円の内に収まるように円を取る
   return !!m.堀外 && Math.abs(dx) <= m.堀外.hw && Math.abs(dy) <= m.堀外.hh;
 }
 /* 城の区の画と高さの図が効く度（〇〜一）。城山の円の八割六分から九割九分と、堀の外の際から五十歩のあいだで、野へ
@@ -779,28 +816,34 @@ export function 寄せ口(m, gt, rank = 0) {
 export const inRect = (dx, dy, hw, hh) => Math.abs(dx) <= hw && Math.abs(dy) <= hh;
 
 // その曲輪の中にいるか。曲輪の寄せを差し引いて測る。
-export const inLayer = (m, l, x, y, pad = 0) =>
-  inRect(x - m.cx - (l.ox || 0), y - m.cy - (l.oy || 0), l.hw + pad, l.hh + pad);
+export const inLayer = (m, l, x, y, pad = 0) => (l.形 ? 隔(l.形, x - m.cx, y - m.cy) <= pad
+  : inRect(x - m.cx - (l.ox || 0), y - m.cy - (l.oy || 0), l.hw + pad, l.hh + pad));
 
 
 /* 門は四方にあるので、壁沿いの座標 u と壁からの距離 v で扱う */
 /* 門は四方にあるので、壁沿いの座標 u と壁からの距離 v で扱う。
    曲輪ごとに寄せ（ox, oy）があるので、軸にそれを載せて持ち回る。
-   こうしておけば、門を扱う側は縄張りの形を知らずに済む。 */
+   こうしておけば、門を扱う側は縄張りの形を知らずに済む。
+   折れ線の縄張りの門は、斜めの軸を自分で持つ（kuruwa.js 門の軸を作る。g.軸）。 */
 export function axisOf(l, g) {
+  if (g.軸) return g.軸;
   const along = (g.face === "S" || g.face === "N") ? "x" : "y";
   return { along, half: along === "x" ? l.hh : l.hw, sgn: (g.face === "S" || g.face === "E") ? 1 : -1,
     ox: l.ox || 0, oy: l.oy || 0 };
 }
 
 export const toUV = (a, dx, dy) => {
+  if (a.斜) return 軸へ(a, dx, dy);
   const ex = dx - (a.ox || 0), ey = dy - (a.oy || 0);
   return a.along === "x" ? { u: ex, v: ey * a.sgn } : { u: ey, v: ex * a.sgn };
 };
 
 export const fromUV = (m, a, u, v) =>
-  a.along === "x" ? { x: m.cx + (a.ox || 0) + u, y: m.cy + (a.oy || 0) + a.sgn * v }
-    : { x: m.cx + (a.ox || 0) + a.sgn * v, y: m.cy + (a.oy || 0) + u };
+  a.斜 ? { x: m.cx + a.ox + a.ux * u + a.vx * v, y: m.cy + a.oy + a.uy * u + a.vy * v }
+    : a.along === "x" ? { x: m.cx + (a.ox || 0) + u, y: m.cy + (a.oy || 0) + a.sgn * v }
+      : { x: m.cx + (a.ox || 0) + a.sgn * v, y: m.cy + (a.oy || 0) + u };
+/* 門の正面から内へ向かう向き */
+export const 門の内向き = (a) => (a.斜 ? Math.atan2(-a.vy, -a.vx) : Math.atan2(a.along === "x" ? -a.sgn : 0, a.along === "x" ? 0 : -a.sgn));
 
 export const gatePos = (m, l, g) => { const a = axisOf(l, g); return fromUV(m, a, g.off, a.half + m.t / 2); };
 
@@ -835,6 +878,7 @@ export function gateOpenU(g) {
    立ち所は虎口の開き口の正面。取り付いた隊が退けば、次の隊がそのまま前へ出る。 */
 export function 門の控え口(m, l, g, 順 = 0) {
   const a = axisOf(l, g);
+  if (m.折 && !g.出城) return 折れ線の控え口(m, l, g, Math.max(0, 順));
   // 外周の門には堀が回る。内の門に堀は無い。出城の門の前には出城の空堀がある
   const 堀 = g.出城 ? (l.堀 || 0) + 8 : g.layer === 0 ? (m.moat ? m.moat.band : 0) + 8 : 0;
   /* 取り付いた隊の弓・鉄砲の組は、堀の外の岸に四列ほどで並ぶ（battle/monzeme.js）。順を待つ隊は、その後ろに控える（もとは堀の際から
@@ -864,6 +908,35 @@ export function 門の控え口(m, l, g, 順 = 0) {
   return fromUV(m, a, gateOpenU(g), v0 + 順 * 70);
 }
 
+/* 折れ線の縄張りの控え口。門の口から外へ歩いた道のりで、七十歩ごとに一か所ずつ、門の正面に近く、塀と急な坂から離れた所を選ぶ。
+   内の門では、ひとつ外の曲輪の内を先に使い、入りきらなければ、その曲輪の破れた門の外へ下がる。門と格子ごとに一度だけ選ぶ */
+const 控えの覚え = new WeakMap();
+function 折れ線の控え口(m, l, g, 順) {
+  const nv = m.nav || buildNav(m), 覚 = 控えの覚え.get(g);
+  let 列 = 覚 && 覚.nv === nv ? 覚.列 : null;
+  if (!列) {
+    const a = axisOf(l, g), 堀 = l.堀 ? l.堀.幅 + 8 : 0, ub = gateOpenU(g), 口v = a.half + m.t + g.masu + m.t + 堀 + 10, 口 = fromUV(m, a, ub, 口v);
+    const 外 = g.layer > 0 ? m.layers[g.layer - 1] : null, { CS, w, 重, 際 } = nv, 流 = 流れを作る(m, 口.x, 口.y);
+    列 = [];
+    if (流) {
+      const 良 = new Array(18).fill(null), 半幅 = 4;
+      for (let k = 0; k < 流.距.length; k++) {
+        const d = 流.距[k]; if (d < 0) continue;
+        const n0 = Math.round((d * CS - 124) / 70); if (n0 < 0 || n0 >= 良.length || Math.abs(d * CS - 124 - n0 * 70) > CS + 半幅) continue;
+        const x = nv.x0 + (k % w) * CS + CS / 2, y = nv.y0 + ((k / w) | 0) * CS + CS / 2;
+        const uv = toUV(a, x - m.cx, y - m.cy), 内 = 外 ? 隔(外.形, x - m.cx, y - m.cy) : -99;
+        const 点 = Math.abs(uv.u - ub) * 0.5 + (重[k] - 1) * 70 + (際[k] ? 90 : 0) + (外 && 内 > -24 ? 60 + Math.min(300, Math.max(0, 内) * 2) : 0) + (uv.v < 口v ? 160 : 0);
+        if (!良[n0] || 点 < 良[n0].点) 良[n0] = { x, y, 点 };
+      }
+      for (const p of 良) if (p) 列.push({ x: p.x, y: p.y });
+    }
+    if (!列.length) 列.push(fromUV(m, a, ub, 口v + 60));
+    控えの覚え.set(g, { nv, 列 });
+  }
+  const p = 列[Math.min(順, 列.length - 1)], 余 = Math.max(0, 順 - 列.length + 1);
+  return 余 ? { x: p.x + (余 % 2 ? 1 : -1) * 34 * Math.ceil(余 / 2), y: p.y + 18 * 余 } : { x: p.x, y: p.y };
+}
+
 /* ------------------------------------------------------------ 堀の輪と橋（GDD 9.3）
 
    遊ぶ人の申し出は「城攻めの堀に落ちまくっているのが気になります。堀に落ちないような移動と
@@ -883,7 +956,11 @@ export function 堀の輪ら(m) {
   if (m.堀輪) return m.堀輪;
   const 輪 = [], t = m.t;
   const o = m.layers[0], band = m.moat ? m.moat.band : 0;
-  if (o && band > 0) {
+  if (m.折) {
+    /* 折れ線の曲輪ごとの堀（horiwa.js）。橋は、その曲輪の門の前 */
+    for (const l of m.layers) if (l.堀) 輪.push({ cx: m.cx, cy: m.cy, 形: l.堀.形, 内: l.堀.内, 幅: l.堀.幅, 種: l.堀.種, 帯: 0,
+      橋: l.gates.map((g) => { const a = axisOf(l, g), ub = gateOpenU(g), v0 = a.half + t + g.masu + l.堀.内; return { a, u0: ub - g.w * 0.8, u1: ub + g.w * 0.8, v0, v1: v0 + l.堀.幅 }; }) });
+  } else if (o && band > 0) {
     const out = o.masu + t + 8;
     輪.push({ cx: m.cx, cy: m.cy, 内w: o.hw + t + out, 内h: o.hh + t + out, 外w: o.hw + t + out + band, 外h: o.hh + t + out + band,
       内口: -3,                                             // 橋の内の口は、堀と枡形のあいだの帯（八歩）の中
@@ -916,7 +993,10 @@ function 輪の水か(R, dx, dy) {
 /* その所が、どれかの堀の帯に掛かるか（橋も含む。engine が地を引く前の早見） */
 export function 堀の帯か(m, x, y) {
   const 輪 = m.堀輪 || 堀の輪ら(m);
-  for (let i = 0; i < 輪.length; i++) if (輪の側(輪[i], x - 輪[i].cx, y - 輪[i].cy) === 1) return true;
+  for (let i = 0; i < 輪.length; i++) {
+    const R = 輪[i];
+    if (R.形) { const d = 輪の隔(R, x - R.cx, y - R.cy); if (d > 0 && d <= R.幅) return true; } else if (輪の側(R, x - R.cx, y - R.cy) === 1) return true;
+  }
   return false;
 }
 /* 堀に掛かった持ち場（陣形の席）を、橋の幅か岸へ寄せる。寄せるまでもなければ null。
@@ -940,7 +1020,13 @@ export function 堀の帯か(m, x, y) {
 export function 堀の持ち場(m, 隊x, 隊y, 半x, 半y, x, y) {
   const 輪 = m.堀輪 || 堀の輪ら(m);
   for (let i = 0; i < 輪.length; i++) {
-    const R = 輪[i], dx = x - R.cx, dy = y - R.cy, 席側 = 輪の側(R, dx, dy);
+    const R = 輪[i], dx = x - R.cx, dy = y - R.cy;
+    if (R.形) {
+      const p = 形の持ち場(R, 隊x - R.cx, 隊y - R.cy, 半x, 半y, dx, dy);
+      if (p === undefined) continue;
+      return p && { x: p.x + R.cx, y: p.y + R.cy };
+    }
+    const 席側 = 輪の側(R, dx, dy);
     const cdx = 隊x - R.cx, cdy = 隊y - R.cy, 余 = 5;
     let 隊側 = 輪の側(R, cdx, cdy);
     if (隊側 === 1 && 輪の水か(R, cdx, cdy)) {
@@ -1025,6 +1111,11 @@ export function 堀を回る(m, x, y, tx, ty) {
   const 輪 = m.堀輪 || 堀の輪ら(m);
   for (let i = 0; i < 輪.length; i++) {
     const R = 輪[i], qx = x - R.cx, qy = y - R.cy, gx = tx - R.cx, gy = ty - R.cy;
+    if (R.形) {
+      const p = 形を回る(R, qx, qy, gx, gy);
+      if (p === undefined) continue;
+      return { x: p.x + R.cx, y: p.y + R.cy };
+    }
     const q側 = 輪の側(R, qx, qy), g側 = 輪の側(R, gx, gy);
     if (q側 === 0 && g側 === 0) continue;
     if (Math.min(qx, gx) > R.外w || Math.max(qx, gx) < -R.外w || Math.min(qy, gy) > R.外h || Math.max(qy, gy) < -R.外h) continue;
@@ -1070,6 +1161,7 @@ export function 堀を跨ぐか(m, x0, y0, x1, y1) {
   const 輪 = m.堀輪 || 堀の輪ら(m);
   for (let i = 0; i < 輪.length; i++) {
     const R = 輪[i], ax = x0 - R.cx, ay = y0 - R.cy, bx = x1 - R.cx, by = y1 - R.cy;
+    if (R.形) { if (形を跨ぐか(R, ax, ay, bx, by)) return true; continue; }
     if (Math.min(ax, bx) > R.外w || Math.max(ax, bx) < -R.外w || Math.min(ay, by) > R.外h || Math.max(ay, by) < -R.外h) continue;
     const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 6));
     for (let k = 0; k <= n; k++) if (輪の水か(R, ax + (bx - ax) * k / n, ay + (by - ay) * k / n)) return true;
@@ -1082,6 +1174,11 @@ export function 堀の岸へ(m, x, y, 隊x, 隊y) {
   const 輪 = m.堀輪 || 堀の輪ら(m);
   for (let i = 0; i < 輪.length; i++) {
     const R = 輪[i], dx = x - R.cx, dy = y - R.cy;
+    if (R.形) {
+      if (!形の水か(R, dx, dy)) continue;
+      const p = 形の岸へ(R, dx, dy, 隊x - R.cx, 隊y - R.cy);
+      return { x: p.x + R.cx, y: p.y + R.cy };
+    }
     if (!輪の水か(R, dx, dy)) continue;
     const 外まで = Math.min(R.外w - Math.abs(dx), R.外h - Math.abs(dy));        // 外の際までの深さ
     const 内まで = Math.max(Math.abs(dx) - R.内w, Math.abs(dy) - R.内h);        // 内の際からの隔たり
@@ -1116,6 +1213,7 @@ export function 堀のきわか(m, x, y, 幅) {
   const 輪 = m.堀輪 || 堀の輪ら(m);
   for (let i = 0; i < 輪.length; i++) {
     const R = 輪[i], ax = Math.abs(x - R.cx), ay = Math.abs(y - R.cy);
+    if (R.形) { const d = 輪の隔(R, x - R.cx, y - R.cy); if (d > -幅 && d < R.幅 + 幅) return true; continue; }
     if (ax <= R.外w + 幅 && ay <= R.外h + 幅 && (ax >= R.内w - 幅 || ay >= R.内h - 幅)) return true;
   }
   return false;
@@ -1125,6 +1223,7 @@ export function 堀の兵の所(m, qx, qy, x, y) {
   let r = null;
   for (let i = 0; i < 輪.length; i++) {
     const R = 輪[i], dx = (r ? r[0] : x) - R.cx, dy = (r ? r[1] : y) - R.cy, ax = Math.abs(dx), ay = Math.abs(dy), cx = qx - R.cx, cy = qy - R.cy;
+    if (R.形) { const p = 形の兵の所(R, cx, cy, dx, dy, 兵の際, 兵の折, 兵の広げ); if (p) r = [p[0] + R.cx, p[1] + R.cy]; continue; }
     const 側 = 輪の側(R, cx, cy), 内 = ax <= R.内w - 兵の際 && ay <= R.内h - 兵の際, 外 = ax >= R.外w + 兵の際 || ay >= R.外h + 兵の際;
     if ((内 && 側 !== 2) || (外 && 側 !== 0) || (側 === 1 && 輪の水か(R, cx, cy))) continue;
     /* 橋の幅の内なら、そのまま（橋の口の前も） */
@@ -1165,13 +1264,18 @@ export function 堀の兵の所(m, qx, qy, x, y) {
 export function 堀の兵の道(m, x, y, tx, ty) {
   if (!堀を跨ぐか(m, x, y, tx, ty)) return null;
   const 輪 = m.堀輪 || 堀の輪ら(m);
-  for (let i = 0; i < 輪.length; i++) if (輪の水か(輪[i], x - 輪[i].cx, y - 輪[i].cy)) return null;   // すでに水の中なら、まっすぐ上がる
+  for (let i = 0; i < 輪.length; i++) if ((輪[i].形 ? 形の水か : 輪の水か)(輪[i], x - 輪[i].cx, y - 輪[i].cy)) return null;   // すでに水の中なら、まっすぐ上がる
   return 堀を回る(m, x, y, tx, ty);
 }
 export function 堀から出す(m, x, y, 幅 = 3) {
   const 輪 = m.堀輪 || 堀の輪ら(m);
   for (let i = 0; i < 輪.length; i++) {
     const R = 輪[i], dx = x - R.cx, dy = y - R.cy;
+    if (R.形) {
+      if (!形の水か(R, dx, dy)) continue;
+      const p = 形から出す(R, dx, dy, 幅);
+      return p && [p[0] + R.cx, p[1] + R.cy];
+    }
     if (!輪の水か(R, dx, dy)) continue;
     const 余 = 0.8, sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1, 越x = Math.max(0, sx * dx - R.内w), 越y = Math.max(0, sy * dy - R.内h);
     let 良 = Math.hypot(越x, 越y), 先 = [R.cx + (越x > 0 ? sx * (R.内w - 余) : dx), R.cy + (越y > 0 ? sy * (R.内h - 余) : dy)];
@@ -1226,6 +1330,7 @@ export function castleTerrainAt(x, y) {
   if (m.付城) { const 付 = 付城の地(m, x, y); if (付) return 付; }   // 付城は城山の外にある
   /* 広い盤では、城山の外は野の地で判ずる（null を返せば field.js が野を引く） */
   if (m.域 && !城の域か(x, y, m)) return null;
+  if (m.折) return 折れ線の地(m, x, y, dx, dy);
   for (const l of m.layers) for (const g of l.gates) if (masuWall(m, l, g, dx, dy)) return "wall";
   // 施設は壁より先に判定する。崩れた施設はもう塞がない。
   for (const f of m.fac) {
@@ -1269,6 +1374,30 @@ export function castleTerrainAt(x, y) {
   return m.域 ? null : "plain";                       // 広い盤の平城の城下は野の地（道も通る）
 }
 
+/* 折れ線の縄張りの地。堀の外は、実際の土地の野の地（登り道・森・急な斜面）のまま（null を返す） */
+function 折れ線の地(m, x, y, dx, dy) {
+  const t = m.t, 輪 = m.堀輪 || 堀の輪ら(m);
+  if (m.出城) { const 出 = 出城の地(m, dx, dy); if (出) return 出; }
+  if (隔(m.layers[0].形, dx, dy) > m.折.限) return null;      // 外の堀より外
+  for (const l of m.layers) for (const g of l.gates) if (masuWall(m, l, g, dx, dy)) return "wall";
+  for (const f of m.fac) if (f.hp > 0 && Math.hypot(x - f.x, y - f.y) < f.r * 1.5) return "tower";
+  let 奥 = -1;                                              // いちばん奥の、内にいる層
+  for (const l of m.layers) {
+    const d = 隔(l.形, dx, dy);
+    if (d <= 0) { 奥 = l.i; continue; }
+    if (d <= t) {
+      for (const g of l.gates) {
+        const { u, v } = 軸へ(g.軸, dx, dy);
+        if (v > g.軸.half - 1 && v < g.軸.half + t + 3 && Math.abs(u - g.off) <= g.w / 2 + (g.broken ? 10 : 0)) return g.broken ? "gateopen" : "gate";
+      }
+      return "wall";
+    }
+    break;                                                  // 曲輪は入れ子なので、ここに入っていなければ、奥の曲輪にもいない
+  }
+  for (const R of 輪) if (R.形) { const d = 輪の隔(R, dx, dy); if (d > 0 && d <= R.幅) return 橋の上(R, dx, dy) ? "bridge" : R.種; }
+  return 奥 < 0 ? null : 奥 === m.layers.length - 1 ? "honmaru" : "kuruwa";
+}
+
 // 攻城の道具。槍組の一部を割いて担がせる。効くのは門を破る速さと、矢倉からの被害だけ。
 export const SIEGE_KIT = {
   なし:   { gate: 1.0, guard: 1.0, note: "手勢のみ。" },
@@ -1289,6 +1418,8 @@ export const 塀ぎわの重み = [0, 2, 1, 0.3];
    八十なら、堀の幅（五十歩ほど）を渡るのが四千歩ぶんで、城をひと回りするより重い。値は仮。
    塞ぎ切らないのは、枡形の前の帯（八歩）のように、升目では堀としか見えない細い所を通すため */
 export const 堀の道の重み = 80;
+/* その所の坂の緩さ（一 … 平ら）。四方へ歩むときの坂の足の、いちばん遅いもの */
+const 緩さ = (x, y) => Math.min(坂の足(x, y, 1, 0, 30), 坂の足(x, y, -1, 0, 30), 坂の足(x, y, 0, 1, 30), 坂の足(x, y, 0, -1, 30));
 export function buildNav(m) {
   /* 格子は二十二歩四方。ところが城壁は十歩しかない。
      升目の真ん中だけを見ていたので、壁は升目と升目のあいだをすり抜け、
@@ -1327,6 +1458,7 @@ export function buildNav(m) {
       if (t === "moat" || t === "karabori" || (m.実の地 && t === "deep")) 堀升[j * w + i] = 1;   // 実際の土地の盤の淵は、海と湖と大河。渡らない
       const 足 = (TERRAIN[t] || {}).speed;
       重[j * w + i] = 1 / clamp(足 == null ? 1 : 足, 0.25, 1);
+      if (m.折) 重[j * w + i] /= clamp(緩さ(X0 + i * CS + CS / 2, Y0 + j * CS + CS / 2), 0.2, 1);   // 実際の山の斜面は、急なほど重くする（尾根と登り道を通る）
     }
   }
   // 継ぎ目。eR は右隣へ、eD は下隣へ渡れるか
@@ -1396,7 +1528,16 @@ export function buildNav(m) {
   /* 堀の升目そのものは、渡らぬものとして重くする（際の升目は、上で揃えたもとの重みのまま） */
   for (let k = 0; k < w * h; k++) if (堀升[k] && 重[k] < 堀の道の重み) 重[k] = 堀の道の重み;
   for (let k = 0; k < w * h; k++) if (際[k]) 重[k] += 塀ぎわの重み[際[k]];
-  m.nav = { CS, w, h, ok, eR, eD, 重, 際, x0: X0, y0: Y0 };
+  /* 折れ線の縄張りの堀は斜めにも走り、尾根の堀切は升目より細い（十八から二十四歩）。升目の真ん中だけを見ていると、
+     斜めの一歩が堀をすり抜けるので、堀に掛かる継ぎ目（右・下・右下・左下）にも印を付け、渡る重みを足す */
+  const 輪ら = m.折 ? (m.堀輪 || 堀の輪ら(m)).filter((R) => R.形) : [], 堀継 = 輪ら.length ? new Uint8Array(w * h) : null;
+  if (堀継) for (let j = 0; j + 1 < h; j++) for (let i = 0; i + 1 < w; i++) {
+    const k = j * w + i, x = X0 + i * CS + CS / 2, y = Y0 + j * CS + CS / 2;
+    if (!輪ら.some((R) => Math.abs(輪の隔(R, x + CS / 2 - m.cx, y + CS / 2 - m.cy) - R.幅 / 2) < R.幅 / 2 + CS * 1.5)) continue;
+    const 掛かる = (x0, y0, x1, y1) => { for (let q = 1; q < 6; q++) { const t = terrainAt(x0 + (x1 - x0) * q / 6, y0 + (y1 - y0) * q / 6); if (t === "moat" || t === "karabori") return true; } return false; };
+    堀継[k] = (掛かる(x, y, x + CS, y) ? 1 : 0) | (掛かる(x, y, x, y + CS) ? 2 : 0) | (掛かる(x, y, x + CS, y + CS) ? 4 : 0) | (掛かる(x + CS, y, x, y + CS) ? 8 : 0);
+  }
+  m.nav = { CS, w, h, ok, eR, eD, 重, 際, 堀継, x0: X0, y0: Y0 };
   return m.nav;
 }
 
@@ -1423,10 +1564,16 @@ function 継ぎ目(m, x, y, 先) {
     const k = j * nv.w + i;
     if (!nv.ok[k] || (nv.際 && nv.際[k]) || 跨がぬ地[terrainAt(p.x, p.y)]) return false;
     // 堀の内の帯は開けた所に数えない（堀を越えてしか継げない）
+    if (m.折) return 外の堀から(m, p.x, p.y) > 0;
     return !m.堀外 || Math.abs(p.x - m.域.x) > m.堀外.hw || Math.abs(p.y - m.域.y) > m.堀外.hh;
   };
   const 探す = (角) => { for (let f = 0.9; f < 0.995; f += 0.01) { const p = 点(f, 角); if (開けた(p)) return p; } return null; };
   const 直 = 探す(a);
+  /* 折れ線の縄張りは、実際の斜面の上にある。まっすぐ入る所が急なら、門の道が城山の縁を横切る所（折.口ら）へ回る */
+  if (m.折 && m.折.口ら && m.折.口ら.length) {
+    const 費 = (p) => Math.hypot(p.x - x, p.y - y) + (先 ? Math.hypot(p.x - 先.x, p.y - 先.y) : 0) + (1 - 緩さ(p.x, p.y)) * 1500;
+    return [...(直 ? [直] : []), ...m.折.口ら.map(([dx, dy]) => ({ x: m.cx + dx, y: m.cy + dy }))].sort((p, q) => 費(p) - 費(q))[0];
+  }
   if (直) return 直;
   /* 平城の堀の四隅は城山の円からはみ出すので、その向きには開けた所が無い。左右へ少しずつ向きを振って、
      先に近いほうの辺の前で継ぐ */
@@ -1568,7 +1715,8 @@ export function navPath(m, x0, y0, x1, y1) {
         if (!縦横 && !横縦) continue;
       } else if (!継(ci, cj, di, dj)) continue;
       /* 一歩の重さは、出る升目と入る升目の重みの中ほど（重みの無い古い格子なら一） */
-      const 歩 = (di && dj ? Math.SQRT2 : 1) * (重 ? (重[cur] + 重[nk]) / 2 : 1);
+      let 歩 = (di && dj ? Math.SQRT2 : 1) * (重 ? (重[cur] + 重[nk]) / 2 : 1);
+      if (nv.堀継 && nv.堀継[Math.min(cj, nj) * w + Math.min(ci, ni)] & (!dj ? 1 : !di ? 2 : di === dj ? 4 : 8)) 歩 += 堀の道の重み;
       const cost = g[cur] + 歩;
       if (cost < g[nk]) { g[nk] = cost; prev[nk] = cur; 山.積む(nk, cost + hOf(nk)); }
     }
@@ -1932,7 +2080,9 @@ export function 押した門(m, x, y, 幅) {
   return 選;
 }
 
-export const gateReachable = (m, g) => !!g.出城 || g.layer === 0 || m.layers[g.layer - 1].gates.some((x) => x.broken);
+/* 枝 … 折れ線の縄張りで、尾根ごとに分かれた曲輪の列。枝のある門は、同じ枝の（か、枝の印の無い）外の門が破れて初めて寄せられる */
+export const gateReachable = (m, g) => !!g.出城 || g.layer === 0
+  || m.layers[g.layer - 1].gates.some((x) => x.broken && (!g.枝 || !x.枝 || g.枝 === x.枝));
 
 /* 本丸へ攻め入る道（GDD 9.3）。城攻めの第一の的は本丸に入ることである。
    本丸の門が一つでも破れていれば、近いほうの破れた門をくぐり、本丸の中ほどまで

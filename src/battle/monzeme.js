@@ -19,7 +19,7 @@
    隊の代表点（将と旗）の立ち所は、これまでどおり門の前（engine.js 城門を破る）。
 
    絵だけの話ではなく盤の決まりなので、乱数は引かない（組ごとに決まった散らばり）。数はすべて仮。 */
-import { axisOf, fromUV, toUV, gateOpenU, 枡形の切れ目, 見通せる } from "./castleMap.js";
+import { axisOf, fromUV, toUV, gateOpenU, 枡形の切れ目, 見通せる, 門の外の限, 門の内向き } from "./castleMap.js";
 import { ROW, SP } from "./corps.js";
 import { ARM_STATS, passable, terrainAt } from "./field.js";
 
@@ -54,15 +54,12 @@ function 寸法を測る(m, l, g) {
   /* 堀の内の際と外の際。内の門（と、堀の無い城）には無い */
   let 堀外 = null;
   if (出) 堀外 = v0 + (l.堀 || 0);
+  else if (m.折) 堀外 = l.堀 ? v2 + 8 + l.堀.幅 : null;       // 折れ線の縄張りでは、内の曲輪にも堀がありうる
   else if (g.layer === 0 && m.moat && m.moat.band > 0) 堀外 = v2 + 8 + m.moat.band;
   /* 内の門の前は、ひとつ外の曲輪の帯。外の塀の内の面まで */
-  let 限 = Infinity;
-  if (!出 && g.layer > 0) {
-    const o = m.layers[g.layer - 1];
-    限 = (a.along === "x" ? o.hh + a.sgn * ((o.oy || 0) - a.oy) : o.hw + a.sgn * ((o.ox || 0) - a.ox)) - 10;
-  }
+  const 限 = 門の外の限(m, l, g) - 10;
   return { a, t, 出, 枡, v0, v1, v2, gL, gR, 口0, 口1, 口: (口0 + 口1) / 2, 開: gateOpenU(g), 堀外, 限,
-    向き: Math.atan2(a.along === "x" ? -a.sgn : 0, a.along === "x" ? 0 : -a.sgn) };      // 門の正面から内へ向かう向き
+    向き: 門の内向き(a) };
 }
 const 寸の控え = new WeakMap();
 const 寸法 = (m, l, g) => { let e = 寸の控え.get(g); if (!e || e.m !== m) 寸の控え.set(g, e = { m, D: 寸法を測る(m, l, g), 席: new Map() }); return e.D; };

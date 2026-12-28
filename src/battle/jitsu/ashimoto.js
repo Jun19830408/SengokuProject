@@ -22,6 +22,7 @@ import { 実の地図を描く } from "./hira.js";
 import { 揺らぎ } from "./buhin.js";
 import { 瀬の浅さ } from "./se.js";
 import { 城の隔たり, 矩の隔たり } from "./shirogata.js";
+import { 折の土か } from "./nawagata.js";
 import { 水堀の面, 曲輪の土 } from "./shiroe.js";
 
 const 桶の升 = 64, 及 = 30, 岸 = 9;
@@ -64,7 +65,7 @@ export function 足もとを作る(場) {
   /* 城。堀の外の際から十四歩の内は、細かな段の式で引く（盤の高さは八歩おきで、塀や堀の際が鈍るため）。土地の高さ（台丈）はそのままに、段だけを縮める */
   const 城 = 実.城 || null, 城の内 = 城 ? (x, y) => 城の隔たり(城.形, x - 城.形.x, y - 城.形.y) < 14 : () => false, 城の高 = (x, y, 堀だけ, 立つ) => 城.台丈(x, y) + 城.段(x, y, 堀だけ, 立つ) * 城の丈の割 - 低;
   const 城の丈 = (x, y, h) => { const 台 = 城.台丈(x, y); return 台 + (h - 台) * 城の丈の割 - 低; };
-  const 堀の位 = 城 && 城.水堀 ? 水堀の面(実)[0][4] - 低 : null, 堀の内 = (x, y) => { const X = x - 城.形.x, Y = y - 城.形.y; return 矩の隔たり(X, Y, 城.形.外[0], 城.形.外[1]) < 0 && 矩の隔たり(X, Y, 城.形.内[0], 城.形.内[1]) > 0; };
+  const 折 = 城 && 城.形.折, 堀の位 = 城 && 城.水堀 ? (折 && 城.形.平 ? 城.水位 : 水堀の面(実)[0][4]) - 低 : null, 堀の内 = 折 ? (x, y) => 城.台丈(x, y) + 城.段(x, y, false, true) < 堀の位 + 低 - 0.2 : (x, y) => { const X = x - 城.形.x, Y = y - 城.形.y; return 矩の隔たり(X, Y, 城.形.外[0], 城.形.外[1]) < 0 && 矩の隔たり(X, Y, 城.形.内[0], 城.形.内[1]) > 0; };
   const 高 = (x, y) => {
     if (外か(x, y)) return 外の高(x, y);
     if (城の内(x, y)) return 城の高(x, y, false, true);
@@ -108,8 +109,8 @@ export function 足もとを作る(場) {
   /* 草を生やしてよい所か（草・枯れ草・草山・森の下草。土の道・川原・刈り跡・田には生やさない）。細かい画の外なら null */
   /* 城の内で、土の出ている所（本丸・門の前・出城）と、塀の足もと（石垣と土塁の裾・塀の裏の踏み固めた高まり）には生やさない */
   const 土ら = 城 ? 曲輪の土(実).矩ら.filter((q) => q[4] > 0.6) : [], 塀ら = 城 ? [...城.形.層, ...(城.形.出城 ? [城.形.出城] : [])] : [];
-  if (城) for (const l of 城.形.層) for (const g of l.門) if (g.masu > 0) { const 横 = g.face === "S" || g.face === "N", s = g.face === "S" || g.face === "E" ? 1 : -1, 半 = 横 ? l.hh : l.hw, 奥 = (城.形.t * 2 + g.masu + 8) / 2, 幅 = g.w * 1.5 + 8, 芯 = 半 + 奥; 土ら.push(横 ? [城.形.x + l.x + g.off, 城.形.y + l.y + s * 芯, 幅, 奥] : [城.形.x + l.x + s * 芯, 城.形.y + l.y + g.off, 奥, 幅]); }     // 枡形の内と、その塀の裾
-  const 城の土か = (x, y) => 土ら.some(([a, b, hw, hh]) => Math.abs(x - a) < hw && Math.abs(y - b) < hh) || 塀ら.some((l) => { const d = 矩の隔たり(x - 城.形.x - l.x, y - 城.形.y - l.y, l.hw, l.hh); return d > -8 && d < 13.5; });
+  if (城 && !折) for (const l of 城.形.層) for (const g of l.門) if (g.masu > 0) { const 横 = g.face === "S" || g.face === "N", s = g.face === "S" || g.face === "E" ? 1 : -1, 半 = 横 ? l.hh : l.hw, 奥 = (城.形.t * 2 + g.masu + 8) / 2, 幅 = g.w * 1.5 + 8, 芯 = 半 + 奥; 土ら.push(横 ? [城.形.x + l.x + g.off, 城.形.y + l.y + s * 芯, 幅, 奥] : [城.形.x + l.x + s * 芯, 城.形.y + l.y + g.off, 奥, 幅]); }     // 枡形の内と、その塀の裾
+  const 城の土か = 折 ? (x, y) => 折の土か(城.形, x - 城.形.x, y - 城.形.y) : (x, y) => 土ら.some(([a, b, hw, hh]) => Math.abs(x - a) < hw && Math.abs(y - b) < hh) || 塀ら.some((l) => { const d = 矩の隔たり(x - 城.形.x - l.x, y - 城.形.y - l.y, l.hw, l.hh); return d > -8 && d < 13.5; });
   const 草か = (x, y) => { if (!今) return null; if (城 && 城の内(x, y) && 城の土か(x, y)) return false; const k = 画の素 / 画の幅, i = Math.floor((x - 今.窓.x0) * k), j = Math.floor((y - 今.窓.y0) * k); if (i < 0 || j < 0 || i >= 画の素 || j >= 画の素) return null; const o = (j * 画の素 + i) * 4, r = 今.素[o], g = 今.素[o + 1], b = 今.素[o + 2]; return g >= b && (g > r + 3 || (r - b > r * 0.28 && g > r * 0.94)); };
 
   /* 盤の外の色。森と草だけ（遠くて霞むので、粗くてよい） */

@@ -1,5 +1,5 @@
 import { MAX_CORPS, fieldScale } from "./field.js";
-import { axisOf, fromUV, inLayer, 門の輪, 出城が保つ, 出城の内か } from "./castleMap.js";
+import { axisOf, fromUV, inLayer, 門の輪, 出城が保つ, 出城の内か, 門の内の奥 } from "./castleMap.js";
 import { makeCorps } from "./corps.js";
 import { rosterTake } from "../core/roster.js";
 import { 守りの割り付け } from "../core/garrison.js";
@@ -24,10 +24,7 @@ import { 守備隊の統率 } from "../core/rank.js";
 export function 持ち場を並べる(map) {
   const guard = [];
   for (const l of map.layers) for (const gt of l.gates) {
-    const a = axisOf(l, gt);
-    const nx = map.layers[l.i + 1];
-    const innerEdge = nx ? (a.along === "x" ? nx.hh : nx.hw) + map.t : 0;
-    const band = Math.max(20, a.half - innerEdge);
+    const a = axisOf(l, gt), band = 門の内の奥(map, l, gt);
     const inset = Math.min(44 * fieldScale(), band * 0.5);
     const p = fromUV(map, a, gt.off, a.half - inset);
     // 立たせた場所だけでなく、受け持ちの門そのものを控えておく。
@@ -42,7 +39,8 @@ export function 持ち場を並べる(map) {
     const p = fromUV(map, a, gt.off, a.half - 30);
     guard.push({ x: p.x, y: p.y, f: Math.PI / 2, gate: gt });
   }
-  guard.push({ x: map.cx, y: map.cy, f: Math.PI / 2, gate: null });   // 余った隊は本丸に控える
+  const 奥 = map.折 ? map.layers[map.layers.length - 1] : { ox: 0, oy: 0 };
+  guard.push({ x: map.cx + 奥.ox, y: map.cy + 奥.oy, f: Math.PI / 2, gate: null });   // 余った隊は本丸に控える
   return guard;
 }
 
@@ -51,7 +49,8 @@ export function 城方の隊を立てる(s, castle, map, { defGens, 割り付け
   const 門ら = guard.filter((x) => x.gate);
   const 本丸 = guard[guard.length - 1];
   const 守統 = 守備隊の統率(s, castle);
-  const 割 = (割り付け && 割り付け.門)
+  /* 実際の縄張りの城は、土地の元が取り寄せられないと、もとの四角い縄張りで組む。そのときは門の名が違うので、決めておいた割り付けは使えず、采配の案に任せる */
+  const 割 = (割り付け && 割り付け.門 && Object.keys(割り付け.門).every((k) => 門ら.some((x) => x.gate.key === k)))
     ? 割り付け : 守りの割り付け(s, castle, 門ら.map((x) => x.gate));
 
   // 誰がどの門を受け持つか

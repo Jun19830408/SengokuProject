@@ -11,7 +11,7 @@
    確かめられておらず、推し量って作ったものである。
 
    絵にするのは jitsu/dougu.js（遠近のある眺め）と hitori/chi_shiro.js（背中越し）。兵をよけさせるのは shinga.js。 */
-import { axisOf, fromUV, toUV, 門の輪, gateOpenU, 枡形の切れ目, inLayer, 堀の兵の道 } from "./castleMap.js";
+import { axisOf, fromUV, toUV, 門の輪, gateOpenU, 枡形の切れ目, inLayer, 堀の兵の道, 門の内向き } from "./castleMap.js";
 import { terrainAt } from "./field.js";
 import { 動時 } from "./rittai_fuda.js";
 import { 城の作り, 枡形の筋 } from "./jitsu/shiroe.js";
@@ -54,7 +54,7 @@ const 門を並べる = (m) => { const 作 = 城の作り({ m, 層: m.layers }),
     let u0 = gL + 7, u1 = gL + g.w - 7; if (枡) { const [c0, c1] = 枡形の切れ目(g); u0 = Math.max(gL + t / 2 + 5.8, c0 + 5.8); u1 = Math.min(gL + g.w - t / 2 - 5.8, c1 - 5.8); } if (u0 > u1) u0 = u1 = (u0 + u1) / 2;
     const 中 = (u0 + u1) / 2, 外れ = (i) => Math.max(0, u0 - 芯(i), 芯(i) - u1) * 10 + Math.abs(芯(i) - 中), 順 = Array.from({ length: 口数 }, (_, i) => i).sort((p, q) => 外れ(p) - 外れ(q));
     出.push({ g, l, a, 口数, 間, gL, 順, 主: 順[0], 槌u: 順.slice(0, 2).map((i) => clamp(芯(i), u0, u1)), 扉v: a.half + t / 2 + (仕.櫓 && !出城か ? 2.7 : 0.2), 前v: 枡 ? a.half + t * 2 + g.masu + 2 : a.half + t + 3, 所: (u, v) => { const p = fromUV(m, a, u, v); return [p.x, p.y]; },
-      向き: Math.atan2(a.along === "x" ? -a.sgn : 0, a.along === "x" ? 0 : -a.sgn), 堅: g.hp, 打t: -1e9, 攻: false, 破刻: g.broken ? -1e9 : null, 打刻: new Float64Array(口数).fill(-1e9), 打力: new Float32Array(口数), 次: 0, 番: 0, 槌打ち: false }); };
+      向き: 門の内向き(a), 堅: g.hp, 打t: -1e9, 攻: false, 破刻: g.broken ? -1e9 : null, 打刻: new Float64Array(口数).fill(-1e9), 打力: new Float32Array(口数), 次: 0, 番: 0, 槌打ち: false }); };
   m.layers.forEach((l, i) => l.gates.forEach((g) => 足す(g, 作.層[i], false))); if (m.出城) for (const g of m.出城.gates || []) 足す(g, 作.出城, true);
   return 出; };
 
@@ -91,7 +91,7 @@ const 門を見る = (S, b, m, 飛) => { for (const 門 of S.門ら) { const { g
 
 /* ---- 置ける所 ---- */
 const 置けぬ地 = { wall: 1, gate: 1, tower: 1, moat: 1, karabori: 1, deep: 1, ford: 1, kido: 1 };
-const 建の内か = (m, x, y) => { for (const f of m.普請 || []) if (Math.abs(x - f.x) < f.w / 2 + 2 && Math.abs(y - f.y) < f.h / 2 + 2) return true; return false; };
+const 建の内か = (m, x, y) => { for (const f of m.普請 || []) { let dx = x - f.x, dy = y - f.y; if (f.向) { const c = Math.cos(f.向), s = Math.sin(f.向); [dx, dy] = [dx * c + dy * s, dy * c - dx * s]; } if (Math.abs(dx) < f.w / 2 + 2 && Math.abs(dy) < f.h / 2 + 2) return true; } return false; };
 const 置けるか = (m, x, y, 向, 横, 前, 後 = -前) => { const fx = Math.cos(向), fy = Math.sin(向); for (const a of [前, 0, 後]) for (const s of [-横, 0, 横]) { const px = x + fx * a - fy * s, py = y + fy * a + fx * s; if (置けぬ地[terrainAt(px, py)] || 建の内か(m, px, py)) return false; } return true; };
 
 /* ---- 運ぶ道 ----

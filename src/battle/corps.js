@@ -1,4 +1,4 @@
-import { MAP, axisOf, fromUV, gateOpenU, gatePos, navPath, nearestOpenGate, routeToCastleGate, 門の輪, 出城が保つ, 出城の退き道, 城の中の道, 堀の岸へ } from "./castleMap.js";
+import { MAP, axisOf, fromUV, gateOpenU, gatePos, gateReachable, navPath, nearestOpenGate, routeToCastleGate, 門の輪, 出城が保つ, 出城の退き道, 城の中の道, 堀の岸へ } from "./castleMap.js";
 import { ARM_STATS, FORESTS, HILLS, MAX_CORPS_MEN, RIVER, VILLAGES, WOODS, fieldScale, hasRiver, nearestOf, riverShift, terrainAt, 実の場, 高み, 高みの格 } from "./field.js";
 import { clamp } from "../core/util.js";
 import { ARMS } from "../data/roads.js";
@@ -1103,7 +1103,7 @@ export function issueOrder(b, c, patch, { 即 } = {}) {
 export function 門へ向かわせる(b, c, gate, 命じる = issueOrder) {
   const m = b && b.map;
   if (!m || !c) return null;
-  const 届く = (g2) => (g2.出城 ? 出城が保つ(m) : (g2.layer === 0 || m.layers[g2.layer - 1].gates.some((x) => x.broken)));
+  const 届く = (g2) => (g2.出城 ? 出城が保つ(m) : gateReachable(m, g2));
   const gt = gate || ((c.gate && !c.gate.broken && 届く(c.gate)) ? c.gate : nearestOpenGate(m, c.x, c.y));
   if (!gt) return null;
   c.gate = gt; c.siegeAuto = true;      // 破ったら次の門へ自ら進む

@@ -1428,7 +1428,7 @@ export function battleAI(b) {
         if (!g2 || g2.broken) {
           const keep = MAP.layers[MAP.layers.length - 1];
           if (keep) {
-            const kx = MAP.cx, ky = MAP.cy;      // 本丸の中心
+            const kx = MAP.cx + (MAP.折 ? keep.ox : 0), ky = MAP.cy + (MAP.折 ? keep.oy : 0);      // 本丸の中心
             /* 本丸の外にいれば、手近な本丸の門まで道を辿って入る（まっすぐ歩けば塀に貼りつく） */
             if (!c.引き取り && !inLayer(MAP, keep, c.x, c.y)) {
               const 入 = keep.gates.slice().sort((x, y) => {

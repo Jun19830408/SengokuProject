@@ -1,4 +1,5 @@
 import { 天守を見る } from "../data/tenshu.js";
+import { 縄張りを引く } from "../data/nawabari.js";
 import * as 政務 from "../govern/commands.js";
 import * as 月送り from "../govern/month.js";
 import * as 合戦裁定 from "../govern/war.js";
@@ -1297,7 +1298,8 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   const 門の備えを問う = (sg, gateParty, kits) => {
     const castle = g.castles.find((x) => x.id === sg.castleId);
     if (!castle || castle.faction !== g.player || g.autoPlay) { startAssault(sg, gateParty, kits); return; }
-    const map = buildCastleMap(castle);
+    /* 門の並びは、盤と同じ縄張りで決める（実際の縄張りの分かる城は、土地の元が手もとにあるか、取り寄せられるときだけ折れ線で組む。下の startAssault と同じ） */
+    const 場名 = 城の場の名(castle.id), map = buildCastleMap(castle, 持つ場(場名) || 場を取り寄せるべきか(場名) ? 縄張りを引く(castle.id) : null);
     const gates = [...(map.出城 ? map.出城.gates : []), ...map.layers.flatMap((l) => l.gates)];   // 出城の門も持ち場に入れる
     set門の帳({ sg, gateParty, kits, castle, gates });
   };
@@ -1328,7 +1330,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
        野の種と街道の質は、野戦と同じく寄せ手の来た道から決める */
     setFieldSeed(army.from, castle.id);
     { const r = roadBetween(army.from, castle.id); setFieldKind(r ? r[3] : "街道"); }
-    const 縄 = buildCastleMap(castle); 縄.天守 = 天守を見る(g, castle);      // 史実に天守のある城、盤で大きな家の本拠になった城（data/tenshu.js）。据える前に決める（曲輪の木を、天守の所に植えないように）
+    const 縄 = buildCastleMap(castle, 場の元 ? 縄張りを引く(castle.id) : null); 縄.天守 = 天守を見る(g, castle);      // 史実に天守のある城、盤で大きな家の本拠になった城（data/tenshu.js）。据える前に決める（曲輪の木を、天守の所に植えないように）
     const map = layoutCastleField(縄, { 広く: true, 城id: castle.id, 実: 場の元 ? (m, 域r, 開き口) => 城の野を組む(m, 場の元, 域r, 開き口) : null });
     setBattleMap(map);
     /* 城の前の川の橋（field.js 橋を落とす）。遊ぶ側の城なら囲みの札の印（「橋を落とす」）、

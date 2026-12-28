@@ -1437,7 +1437,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     } else if (kind === "施設を崩す") {
       c.siegeAuto = false;
       const cand = m.fac.filter((f) => f.hp > 0 && (f.出城 ? 出城が保つ(m) : f.layer === 0 ? m.layers[0].gates.some((x) => x.broken)
-        : m.layers[f.layer].gates.some((x) => x.broken) || m.layers[f.layer - 1].gates.some((x) => x.broken)));
+        : m.layers[f.layer].gates.some((x) => x.broken || gateReachable(m, x))));
       const f = cand.sort((x, y2) => Math.hypot(x.x - c.x, x.y - c.y) - Math.hypot(y2.x - c.x, y2.y - c.y))[0];
       if (f) 城の中を動かす(b, c, f.x, f.y, 下知, "前進");     // 塀の向こうの施設へは、塀を回り込む道で
       else castleGo(c, "門を破る");
@@ -1757,7 +1757,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
                 城門の押し合い（城の傾き {Math.round((b.press || 0) * 100)}%）
               </div>
               {[...(出城が保つ(b.map) ? b.map.出城.gates : []), ...b.map.gates]
-                .filter((gt) => !gt.broken && (gt.出城 || gt.layer === 0 || b.map.layers[gt.layer - 1].gates.some((x) => x.broken))).map((gt) => {
+                .filter((gt) => !gt.broken && gateReachable(b.map, gt)).map((gt) => {
                 /* 門前の列に並んでいる隊の数（engine.js の gate待ち） */
                 const q = b.corps.filter((c) => c.side === b.attacker && corpsMen(c) > 0 && c.id !== gt.slot
                   && c.gate === gt && c.gate待ち > 0).length;
