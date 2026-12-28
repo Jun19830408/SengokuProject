@@ -148,12 +148,9 @@ console.log('■ 二、はぐれた組は、隊の道筋を辿って歩いて戻
   確('歩いて持ち場へ戻る', 戻った >= 0, 戻った >= 0 ? `${戻った.toFixed(1)}秒` : '十二秒たっても戻らない');
 }
 
-console.log('■ 三、斬り結ぶ隊の持ち場は、その場で行きつ戻りつしない');
-{
-  /* 二隊ずつが名指しで当たる（tests/butsukari と同じ野）。槍を合わせた隊の代表点は、敵の前面へ
-     じりじり寄っては、縄で十歩あまり引き戻される。席を代表点から測っていたころは、槍を
-     合わせていない組がそのたび席を追って行き来した */
-  種 = 0x91;
+/* 二隊ずつが名指しで当たる場（三）。種を渡せるようにしてある */
+function 四隊(種値) {
+  種 = 種値;
   H.setFieldSeed('a', 'b'); H.setFieldKind('街道'); H.setBattleMap(null);
   H.layoutField(6000, 4);
   const W = H.FIELD.w, Hh = H.FIELD.h;
@@ -173,6 +170,15 @@ console.log('■ 三、斬り結ぶ隊の持ち場は、その場で行きつ戻
     H.issueOrder(b, P[i], { order: '接戦', tx: E[i].x, ty: E[i].y, target: E[i].id, 狙い: E[i].id });
     H.issueOrder(b, E[i], { order: '接戦', tx: P[i].x, ty: P[i].y, target: P[i].id, 狙い: P[i].id });
   }
+  return { b, 全 };
+}
+
+console.log('■ 三、斬り結ぶ隊の持ち場は、その場で行きつ戻りつしない');
+{
+  /* 二隊ずつが名指しで当たる（tests/butsukari と同じ野）。槍を合わせた隊の代表点は、敵の前面へ
+     じりじり寄っては、縄で十歩あまり引き戻される。席を代表点から測っていたころは、槍を
+     合わせていない組がそのたび席を追って行き来した */
+  const { b, 全 } = 四隊(0x91);
   for (let k = 0; k < 1334; k++) H.stepBattle(b, 0.03);
   const 噛 = 全.filter((c) => c.squads.some((q) => q.men > 0 && q.engaged)).length;
   確('四十秒ののち、隊は槍を合わせている', 噛 >= 2, `槍を合わせている隊 ${噛}／${全.length}`);
@@ -213,11 +219,28 @@ console.log('■ 三、斬り結ぶ隊の持ち場は、その場で行きつ戻
      足らずで延べ九百から千四百度） */
   const 度 = (v) => v * 180 / Math.PI;
   const 延べ = [...向き延べ.values()].map(度).sort((a, z) => z - a);
-  const 平 = 延べ.reduce((a, v) => a + v, 0) / Math.max(1, 延べ.length);
+  /* 延べの回りは、戦の流れ（隊が相手の横へ回り込むか）で種ごとに大きく揺れる。八つの種で測ると、版を変える前は二十六〜五十七度、
+     後は十七〜八十三度で、平均はどちらも三十七度であった。一つの種では、決まりが変わったのか流れが変わったのかを見分けられないので、
+     八つの種の平均で見る（上限の四十度は変えない） */
+  const 種ごと = [延べ.reduce((a, v) => a + v, 0) / Math.max(1, 延べ.length)];
+  for (let n = 1; n < 8; n++) {
+    const 場 = 四隊(0x1000 + n * 97), 和 = new Map();
+    for (let k = 0; k < 1334; k++) H.stepBattle(場.b, 0.03);
+    for (let i = 0; i < 500; i++) {
+      const 前 = new Map(); for (const c of 場.全) for (const q of c.squads) if (q.men > 0) 前.set(q.id, q.facing);
+      H.stepBattle(場.b, 0.02);
+      for (const c of 場.全) if (!c.routed && !c.withdraw && !c.dead && !c.destroyed) for (const q of c.squads) {
+        if (q.men <= 0 || !前.has(q.id)) continue; let 回 = q.facing - 前.get(q.id); 回 -= Math.round(回 / (Math.PI * 2)) * Math.PI * 2;
+        和.set(q.id, (和.get(q.id) || 0) + Math.abs(回));
+      }
+    }
+    種ごと.push([...和.values()].map(度).reduce((a, v) => a + v, 0) / Math.max(1, 和.size));
+  }
+  const 平 = 種ごと.reduce((a, v) => a + v, 0) / 種ごと.length;
   確('組の向きは、一刻みに一度より大きく変わらない', 度(向き跳び) <= 1,
     `一刻みの最大 ${度(向き跳び).toFixed(2)}度`);
   確('組の向きは、十秒のあいだに延べ四十度も回らない', 平 < 40,
-    `一組あたり延べ ${平.toFixed(0)}度（最も回った組 ${延べ.length ? 延べ[0].toFixed(0) : 0}度・${延べ.length}組）`);
+    `一組あたり延べ ${平.toFixed(0)}度（種ごと ${種ごと.map((v) => v.toFixed(0)).join('・')}度）`);
 }
 
 if (咎.length) { console.log('★背いた事:'); for (const s of 咎) console.log('   ' + s); }
