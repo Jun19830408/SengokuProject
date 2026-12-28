@@ -160,7 +160,9 @@ const 楼を進める = (S, b, m, c, R, dt, 飛, 捨) => { let o = R.物[0]; con
 /* ---- 竹束 ---- */
 /* いちばん前に立つ組ら。前の六十歩の内に味方の組がいない組 */
 const 前の組ら = (c) => { const L = []; for (const q of c.squads) if (q.men > 0 && q.type !== "kiba") { const [a, l] = 組の位(c, q); L.push([q, a, l]); } return L.filter(([q, a, l]) => !L.some(([r, a2, l2]) => r !== q && a2 > a + 4 && a2 < a + 60 && Math.abs(l2 - l) < 19)).sort((p, q) => Math.abs(p[2]) - Math.abs(q[2])).map((v) => v[0]); };
-const 束の席 = (m, q, 控) => { const f = q.facing || 0, 鍵 = Math.round(q.x / 3) * 7919 + Math.round(q.y / 3) * 104729 + Math.round(f / 0.15); let e = 控.get(q); if (!e || e.鍵 !== 鍵) { const fx = Math.cos(f), fy = Math.sin(f), 席 = []; for (let k = 0; k < 3; k++) { const s = (k - 1) * 束の寸.幅; let 良 = null; for (const d of [束の寸.前, 11.8, 10.2, -13, -17]) if (置けるか(m, q.x + fx * d - fy * s, q.y + fy * d + fx * s, f, 2.6, 0.8)) { 良 = d; break; } 席.push(良); } 控.set(q, e = { 鍵, 席 }); } return e.席; };
+/* 組の前（塞がっていれば後ろ）の、番 と 段 の竹束の立ち所。組の芯からの隔たり [前後, 横]。どこにも立てなければ null。
+   段ごとに横へ半分ずつずらして立てるので、立てるかどうかも段ごとに見る（もとは一段目だけを見ていたので、枡形の塀のすぐ手前に組が並ぶと、二段目が塀の中に立った） */
+const 束の席 = (m, q, 控, 番, 段) => { const f = q.facing || 0, 鍵 = Math.round(q.x / 3) * 7919 + Math.round(q.y / 3) * 104729 + Math.round(f / 0.15); let e = 控.get(q); if (!e || e.鍵 !== 鍵) 控.set(q, e = { 鍵, 席: [] }); const i = 番 + 段 * 3; if (e.席[i] === undefined) { const fx = Math.cos(f), fy = Math.sin(f), s = (番 - 1) * 束の寸.幅 + (段 & 1 ? 束の寸.幅 / 2 : 0); e.席[i] = null; for (const v of [束の寸.前, 11.8, 10.2, -13, -17]) { const d = v + (v > 0 ? 段 : -段) * 3.2; if (置けるか(m, q.x + fx * d - fy * s, q.y + fy * d + fx * s, f, 2.6, 0.8)) { e.席[i] = [d, s]; break; } } } return e.席[i]; };
 const 束を進める = (S, b, m, c, R, dt, 飛, 捨) => { if (!R.席控) R.席控 = new WeakMap(); const U = R.束;
   if (!捨 && (飛 || b.t - R.前t > 0.5 || !U.length)) { R.前t = b.t; const 前 = 前の組ら(c); if (!U.length) { const n = Math.min(束の限, 前.length * 3); for (let k = 0; k < n; k++) U.push({ x: c.x, y: c.y, 向: c.facing || 0, 組: null, 番: 0, 段: 0, 初: true, 倒: 0, 種: 鳴(k, c.x * 0.01), 鳴: 鳴(k, 7.7) }); }
     /* 席を割り振る。前に立つ組が替わらないうちは、持ち場を替えない（少しのあいだ後ろへ下がっただけなら待つ） */
@@ -172,8 +174,8 @@ const 束を進める = (S, b, m, c, R, dt, 飛, 捨) => { if (!R.席控) R.席�
     for (const u of U) { if (u.組 || !空.length) continue; let 良 = 0, 近 = 1e18; for (let i = 0; i < 空.length; i++) { const [q, k, , 罰] = 空[i], f = q.facing || 0, s = (k - 1) * 束の寸.幅, d = (q.x - Math.sin(f) * s - u.x) ** 2 + (q.y + Math.cos(f) * s - u.y) ** 2 + 罰; if (d < 近) { 近 = d; 良 = i; } } [u.組, u.番, u.段] = 空[良]; 空.splice(良, 1); } }
   for (const u of U) { const q = u.組; if (捨) { u.倒 = Math.min(1, u.倒 + dt * 1.6); continue; } u.倒 = Math.max(0, u.倒 - dt * 1.6);
     /* 塀や閉じた門に掛かった所で持ち手や席を失えば、いちばん近い過去の良い所（良x, 良y）まで引き戻す */
-    if (!(b.t < u.良刻)) { u.良刻 = b.t + 0.2; if (!(u.悪 = !!越えぬ地[terrainAt(u.x, u.y)])) { u.良x = u.x; u.良y = u.y; } } const f = q ? q.facing || 0 : 0, d0 = q && q.men > 0 ? 束の席(m, q, R.席控)[u.番] : null; if (d0 == null) { if (u.悪 && !u.初 && u.良x != null) { const dx = u.良x - u.x, dy = u.良y - u.y, e = Math.hypot(dx, dy), 歩 = Math.min(e, 30 * dt); if (e > 1e-3) { u.x += dx / e * 歩; u.y += dy / e * 歩; } } if (q && q.men > 0) u.初 = false; continue; }
-    const s = (u.番 - 1) * 束の寸.幅 + (u.段 & 1 ? 束の寸.幅 / 2 : 0), d = d0 + (d0 > 0 ? u.段 * 3.2 : -u.段 * 3.2), tx = q.x + Math.cos(f) * d - Math.sin(f) * s, ty = q.y + Math.sin(f) * d + Math.cos(f) * s;
+    if (!(b.t < u.良刻)) { u.良刻 = b.t + 0.2; if (!(u.悪 = !!越えぬ地[terrainAt(u.x, u.y)])) { u.良x = u.x; u.良y = u.y; } } const f = q ? q.facing || 0 : 0, 席 = q && q.men > 0 ? 束の席(m, q, R.席控, u.番, u.段) : null; if (!席) { if (u.悪 && !u.初 && u.良x != null) { const dx = u.良x - u.x, dy = u.良y - u.y, e = Math.hypot(dx, dy), 歩 = Math.min(e, 30 * dt); if (e > 1e-3) { u.x += dx / e * 歩; u.y += dy / e * 歩; } } if (q && q.men > 0) u.初 = false; continue; }
+    const [d, s] = 席, tx = q.x + Math.cos(f) * d - Math.sin(f) * s, ty = q.y + Math.sin(f) * d + Math.cos(f) * s;
     if (飛 || u.初) { u.x = tx; u.y = ty; u.向 = f; u.初 = false; continue; }
     /* 斬り合いのあいだは、置いた所に立てたままにする（二十六歩までは引きずらない。塀や堀の上には残さない）。
        進むあいだも兵の列より前に立つよう、遅れは七分の一秒ぶんに抑える（遅いと、列の中に埋もれた） */

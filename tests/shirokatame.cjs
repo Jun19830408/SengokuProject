@@ -205,7 +205,10 @@ function 城を攻める(i, opt = {}) {
         }
         if (c.見た && !c.測った && c.立て直し) {
           c.測った = true;
-          if (c.退き門 && c.退き門.layer >= c.崩れ層) 内へ++;
+          /* 破れていない門が一つも残らないときは、本丸へ籠る（corps.js 内の門へ退く）。門の無い下がり先も、
+             いちばん内の輪の内であれば「内へ下がった」と数える */
+          const 籠る = !c.退き門 && map.gates.every((g) => g.broken) && A.inLayer(map, map.layers[map.layers.length - 1], c.立て直し.x, c.立て直し.y);
+          if (籠る || (c.退き門 && c.退き門.layer >= c.崩れ層)) 内へ++;
           if (c.holdGate) 門を受け持つ++;
         }
       }

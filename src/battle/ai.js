@@ -1554,6 +1554,10 @@ export function battleAI(b) {
           }
           continue;
         }
+        /* 門に取り付いた隊は、門の前に留まって門を打つ（立ち所は engine.js 城門を破る・battle/monzeme.js）。もとは、守り手が門の近くに
+           いないあいだ、門の前に着いた隊にも門への道を引き直していた。その道は枡形の外の開き口から始まるので、隊は枡形を出ては
+           入り直し、門を打つ手が止まった（遊ぶ人の申し出：「途中からさっと後方に逃げて」） */
+        if (g && g.slot === c.id && near > 130 && (c.pinned || c.門席)) continue;
         if (g && near > 130) {
           if (!c.wp || !c.wp.length) {
             const wp = routeToCastleGate(MAP, g, c.x, c.y);

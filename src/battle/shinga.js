@@ -24,6 +24,7 @@ import { 里を並べる, 葦を描く, 村の道は横か, 家をよける, 家
 import { gateOpenU, 区の縁の度, 堀のきわか, 堀の兵の所, 堀の兵の道, 堀から出す } from "./castleMap.js";
 import { 城の物を並べる, 城壁をよける, 柵の物を並べる } from "./tachimono.js";
 import { 攻めの様を進める, 眺めを控える, 近い道具, 道具をよける, 楼の射手, 楼の寸 } from "./kougu.js";
+import { 門に手が届くか } from "./monzeme.js";
 import { 槍の寸, 指物の寸, 馬印の寸, 色組, GZ as 写しの奥, 影X as 日影の横, 影Z as 日影の奥 } from "./rittai.js";
 import { 立体の寄り, 一m, 種番, 側番, 鍵を組む, 動時, 動きの時を進める, 動き席, 席を移す, 足を進める, 徒の姿, 構えて歩む姿, 見回し, 騎の立ち, 倒れの姿, 旗のコマ, 馬印の姿,
   札を取る, 札を取り直す, 取った頭, 急ぎ焼く, 段を選ぶ, 線の下限, 段の焼き寄り, 枚の始め, 足りぬ札を焼く, 影の板を始める, 影の板を重ねる, 立体の計, 棚の具合 } from "./rittai_fuda.js";
@@ -3745,13 +3746,15 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
           s.構 = Math.abs(差) < (前構 ? 1.25 : 1.05);
         } }
       槍を向けるか(b, c, q, s.dx, s.dy, s.向, s);
-      s.敵角 = q.foe ? Math.atan2(q.foe.y - s.dy, q.foe.x - s.dx) : NaN;
+      /* 門を打つ槍組（battle/monzeme.js）。門の前の席に着いた組の前の二列は、噛み合う敵がいなくても、門へ向いて槍を繰り出す */
+      s.門打 = !c.routed && !噛み中 && !!c.門席 && 門に手が届くか(q);
+      s.敵角 = s.門打 ? q.門席.向 : q.foe ? Math.atan2(q.foe.y - s.dy, q.foe.x - s.dx) : NaN;
       /* 向き合う的。噛み合っている組は相手の組を、射かけている組は狙った敵を、構えた槍組は
          前に来た敵の組を向く。足を細かく直すたびに体が足の向きへ回り、槍を横や後ろへ
          突いていた（遊ぶ側の申し出：「槍隊は敵が近くにきて攻撃するときはちゃんと槍を
          前に突き出すように」） */
       const 的 = c.routed ? null : 噛み中 && q.link ? q.link
-        : q.aim && b.t - q.aim.t < 3 ? q.aim : s.構 || s.槍先 ? q.foe : null;
+        : s.門打 ? null : q.aim && b.t - q.aim.t < 3 ? q.aim : s.構 || s.槍先 ? q.foe : null;
       const 押残 = Math.exp(-dt / 押しの戻り秒);
       let 壁際 = false, 芯の地 = null;
       s.堀際 = !!b.map && (堀のきわか(b.map, q.x, q.y, 30) || 堀のきわか(b.map, s.dx, s.dy, 30));          // 堀のきわの組だけ、兵を岸か橋へ寄せる（castleMap.js 堀と兵の絵）
@@ -4511,8 +4514,8 @@ function 立体の兵(s, n, q, 頭か, 側, 前列, 尺2, b, 目, h, 癖, 段, �
       /* 構え：いちばん前に出ている槍の組の前の二列は、敵が近づけば槍を敵へ下ろす（上の 槍を向けるか）。歩きながらでも、
          体が敵のほう（左右六十度の内。下ろしたのちは七十五度の内）を向いていれば下ろしたまま寄る。横や後ろへ歩み直す兵は
          立てる。噛み合えば突く――一人ずつ間合いを変えて繰り出す（一.七〜二.八秒に一度。動きの刻で回す） */
-      構的 = 前列 && !!(s.噛 || s.槍先) && (止 || Math.cos(s.描[n] - s.敵角) > (st.構[n] > 0.5 ? 0.26 : 0.5));
-      if (構的 && 止 && s.噛) { const 周期 = 1.7 + ((h >>> 5) % 97) / 97 * 1.1, u = (動時.刻 / 周期 + ((h >>> 12) % 89) / 89) % 1; 突 = u < 0.62 ? u / 0.62 : -1; }
+      構的 = 前列 && !!(s.噛 || s.槍先 || s.門打) && (止 || Math.cos(s.描[n] - s.敵角) > (st.構[n] > 0.5 ? 0.26 : 0.5));
+      if (構的 && 止 && (s.噛 || s.門打)) { const 周期 = 1.7 + ((h >>> 5) % 97) / 97 * 1.1, u = (動時.刻 / 周期 + ((h >>> 12) % 89) / 89) % 1; 突 = u < 0.62 ? u / 0.62 : -1; }
     } else if (q.type === "yumi" || q.type === "teppo") {
       /* 放ち：組が放った刻（s.撃刻）から、一人ずつ半秒までずらして放つ。放ったあと八秒（盤の刻）は構えたまま次を待つ */
       const 経 = b.t - s.撃刻;
@@ -4730,7 +4733,7 @@ export function 新絵の兵描き(ctx, b, 隊ら, cam, W, H, nowSec) {
            それ以外で足が出ているときだけ歩く――働きのほうが先である。
            噛み合いは均した印（s.噛）で見る。生の engaged は刻ごとに立ったり消えたり
            するので、突きが出たり引っ込んだりしていた。 */
-        if (s.噛 && 場[n][2] < 2 && 歩速 < 14 * 尺2) {
+        if ((s.噛 || s.門打) && 場[n][2] < 2 && 歩速 < 14 * 尺2) {
           /* 突き：合戦の刻で回す。盤を遅くすれば、槍もゆっくり繰り出される */
           const ph = (b.t * 0.55 + (q.seed || 0) + n * 0.17) % 1;
           fr = 骨度 > 0 ? 3 + ph * 3.999 : 3 + Math.min(3, (ph * 4) | 0);
@@ -5135,7 +5138,8 @@ const 遠い歩み = (q, b) => { let e = 遠態.get(q); if (!e) 遠態.set(q, e 
 const 遠い姿 = (q, e, h, 騎, 尺2, 先) => {
   if (e.速 > 3 * 尺2) { const 走 = e.速 > 30 * 尺2 ? 1 : 0, 周 = (騎 ? [4, 9.6] : [3.7, 7.4])[走], 歩姿 = 32 + 走 * 24 + ((((e.距 / 周 + (h % 97) / 97) % 1) * 24) | 0); return 先 && !騎 ? 構えて歩む姿(歩姿) : 歩姿; }
   if (騎) return (h >>> 4) & 3;
-  if (!q.engaged) return 先 ? 5 : 0;
+  const 門打 = !q.engaged && 先 && 門に手が届くか(q);                    // 門を打つ槍組の前の二列（battle/monzeme.js）
+  if (!q.engaged && !門打) return 先 ? 5 : 0;
   if (q.type !== "yari") return 5;
   const u = (動時.刻 / 2.2 + ((h >>> 12) % 89) / 89) % 1; return u < 0.62 ? 8 + Math.min(9, (u / 0.62 * 10) | 0) : 5; };
 const 名の鍵 = (c) => { let k = 7; for (const ch of String(c.name || "")) k = (Math.imul(k, 31) + ch.codePointAt(0)) | 0; return k >>> 0; };   // 立体の本陣 と同じ（馬の毛色が、近くと遠くで替わらないように）
@@ -5165,7 +5169,7 @@ export function 遠近の兵(b, nowSec, 目所, 範, 映る, 出) {
         /* 遠い組 */
         if (!映る(q.x, q.y, 60)) continue;
         const 飛 = 出.間引く ? 出.間引く(Math.hypot(q.x - 目所[0], q.y - 目所[1])) : 1, 倍 = 間引きの倍(飛), 騎隊 = q.type === "kiba", alive = Math.max(0, Math.min(50, Math.round(q.men))), 場 = 騎隊 ? 馬持場 : 持場;
-        const 頭 = 組頭の番(q, c, alive), 変わり = 変わり者(q, 頭), 歩 = 遠い歩み(q, b), th = q.facing || 0, fx = Math.cos(th), fy = Math.sin(th), 向 = th / 角 + 見向き(q.x, q.y), 種 = q.type === "yumi" ? 種番.yumi : q.type === "teppo" ? 種番.teppo : 騎隊 ? 種番.kiba : 種番.yari, 先 = 種 === 種番.yari && 槍を向けるか(b, c, q, q.x, q.y, th, 歩);
+        const 頭 = 組頭の番(q, c, alive), 変わり = 変わり者(q, 頭), 歩 = 遠い歩み(q, b), th = q.facing || 0, fx = Math.cos(th), fy = Math.sin(th), 向 = th / 角 + 見向き(q.x, q.y), 種 = q.type === "yumi" ? 種番.yumi : q.type === "teppo" ? 種番.teppo : 騎隊 ? 種番.kiba : 種番.yari, 先 = 種 === 種番.yari && (槍を向けるか(b, c, q, q.x, q.y, th, 歩) || 門に手が届くか(q));
         const 堀際 = !!b.map && 堀のきわか(b.map, q.x, q.y, 30);
         for (let n = 0; n < alive; n++) {
           if (飛 > 1 && n % 飛 && n !== 頭) continue;

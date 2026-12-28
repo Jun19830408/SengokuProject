@@ -837,7 +837,9 @@ export function 門の控え口(m, l, g, 順 = 0) {
   const a = axisOf(l, g);
   // 外周の門には堀が回る。内の門に堀は無い。出城の門の前には出城の空堀がある
   const 堀 = g.出城 ? (l.堀 || 0) + 8 : g.layer === 0 ? (m.moat ? m.moat.band : 0) + 8 : 0;
-  const v0 = a.half + m.t + g.masu + m.t + 堀 + 54;
+  /* 取り付いた隊の弓・鉄砲の組は、堀の外の岸に四列ほどで並ぶ（battle/monzeme.js）。順を待つ隊は、その後ろに控える（もとは堀の際から
+     五十四歩。並びの奥行きぶん、八十歩下げた） */
+  const 並び = 80, v0 = a.half + m.t + g.masu + m.t + 堀 + 54 + 並び;
   順 = Math.max(0, 順);
   /* 内の門の前は、ひとつ外の曲輪の帯である。列を門の正面へ七十歩ずつ伸ばして
      いたので、三番手の控え口は外の塀の向こう（清洲の二の丸裏門なら惣構の塀の外、
@@ -849,13 +851,15 @@ export function 門の控え口(m, l, g, 順 = 0) {
     const 外 = a.along === "x" ? o.hh + a.sgn * ((o.oy || 0) - a.oy) : o.hw + a.sgn * ((o.ox || 0) - a.ox);
     const vmax = Math.max(a.half + m.t + g.masu + m.t + 8, 外 - U.d / 2 - 4);
     const 段数 = Math.max(1, Math.floor((vmax - v0) / 70) + 1);
-    const 段 = 順 % 段数, 列 = Math.floor(順 / 段数);
+    /* 帯が浅くて並びの後ろに控える所が無ければ、並びの両脇（弓の列の端から先）に控える */
+    const 脇 = vmax < v0;
+    const 段 = 順 % 段数, 列 = Math.floor(順 / 段数) + (脇 ? 1 : 0);
     const 幅 = U.w * 0.7;
-    const du = 列 ? (列 % 2 ? 1 : -1) * Math.ceil(列 / 2) * 幅 : 0;
+    const du = 列 ? (列 % 2 ? 1 : -1) * (Math.ceil(列 / 2) * 幅 + (脇 ? 130 + U.w / 2 - 幅 : 0)) : 0;
     const 寄 = a.along === "x" ? (o.ox || 0) - a.ox : (o.oy || 0) - a.oy;
     const 半 = (a.along === "x" ? o.hw : o.hh) - U.w / 2 - 8;
     const u = clamp(gateOpenU(g) + du, 寄 - 半, 寄 + 半);
-    return fromUV(m, a, u, Math.min(v0 + 段 * 70, vmax));
+    return fromUV(m, a, u, Math.min((脇 ? v0 - 並び : v0) + 段 * 70, vmax));
   }
   return fromUV(m, a, gateOpenU(g), v0 + 順 * 70);
 }
@@ -1189,6 +1193,19 @@ export function 見通せる(x0, y0, x1, y1) {
     if (!passable(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)) return false;
   }
   return true;
+}
+
+/* 外の組（x0, y0）から見て、内の組（x1, y1）が、塀と閉じた門の向こうの曲輪にいるか。engine.js は、組どうしの線の途中を二か所だけ
+   見て塀を確かめていた。塀は厚みが十歩しかないので、たいていすり抜ける。門の外の弓・鉄砲の組は、塀の向こうの守り手を、野と同じ
+   当たりで射ていた（観音寺城で二百六十秒のあいだに千射ほど）。どの曲輪の内にいるかで判じ、門の破れた曲輪だけ、線の上に塀が
+   掛かるかを見る。門ごしに射かけるのは、門に取り付いた隊の弓の組の、門ごしの矢だけ（battle/monzeme.js） */
+export function 塀の向こうか(m, x0, y0, x1, y1) {
+  for (const l of m.layers) {
+    if (!inLayer(m, l, x1, y1, m.t)) return false;              // 曲輪は入れ子なので、ここに入っていなければ、奥の曲輪にもいない
+    if (inLayer(m, l, x0, y0, 0)) continue;
+    return l.gates.some((g) => g.broken) ? !見通せる(x0, y0, x1, y1) : true;
+  }
+  return false;
 }
 
 export function masuWall(m, l, g, dx, dy) {
@@ -1779,6 +1796,11 @@ export function routeToCastleGate(m, g, cx, cy) {
      破った門の内へ入れず、その場で押し合っていた。 */
   if (g.broken) tail.push({ ...fromUV(m, a, g.off, a.half - 20), r: 22 });
   if (Math.hypot(cx - open.x, cy - open.y) < 46) return tail;
+  /* もう枡形の中にいる隊は、外の開き口へ出直さず、そのまま門の前へ（門が破れていれば、そのまま通り抜ける） */
+  if (!g.出城) {
+    const p = toUV(a, cx - m.cx, cy - m.cy);
+    if (p.v > a.half && p.v < a.half + t + g.masu && Math.abs(p.u - g.off) < g.w / 2) return tail.slice(g.broken ? -2 : -1);
+  }
   const path = navPath(m, cx, cy, open.x, open.y);
   if (!path) return tail;
   return [...道の頭を詰める(path, cx, cy), ...tail];

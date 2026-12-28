@@ -1,6 +1,6 @@
 import { 木立を焼く } from "../battle/mori.js";
 import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
-import { MAP, axisOf, fromUV, gatePos, gateReachable, inLayer, 本丸への道, 門の輪, 出城が保つ, 出城の内か, 押した門, 押せる門, 攻め口を割り振る } from "../battle/castleMap.js";
+import { MAP, axisOf, fromUV, gateReachable, inLayer, 本丸への道, 出城が保つ, 出城の内か, 押した門, 押せる門, 攻め口を割り振る } from "../battle/castleMap.js";
 import { corpsMen, detachOptions, issueOrder, makeDetachment, 転回させる, moveToGate, notify, outOfCommand, placeSquads, recallDetachment, reformTime, returnToGate, sallyOut, 手綱を取り戻す, 狙いの組, 狙う所, 門へ向かわせる, 城の中を動かす, 陸に置く } from "../battle/corps.js";
 import { drawBattle, drawCastleBuildings, drawCastleTerrain, drawFieldTerrain, inOwnZone, 跡を焼き足す } from "../battle/draw.js";
 import { 結えるか, 結える長さ, 結った長さ, 結える地か, 柵を足す, 柵の線を外す, 柵を整える, 柵の費え, 柵を締める, 一歩の費え, 隊の前に結う } from "../battle/saku.js";
@@ -1758,9 +1758,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
               </div>
               {[...(出城が保つ(b.map) ? b.map.出城.gates : []), ...b.map.gates]
                 .filter((gt) => !gt.broken && (gt.出城 || gt.layer === 0 || b.map.layers[gt.layer - 1].gates.some((x) => x.broken))).map((gt) => {
-                const gp = gatePos(b.map, 門の輪(b.map, gt), gt);
+                /* 門前の列に並んでいる隊の数（engine.js の gate待ち） */
                 const q = b.corps.filter((c) => c.side === b.attacker && corpsMen(c) > 0 && c.id !== gt.slot
-                  && Math.hypot(c.x - gp.x, c.y - gp.y) < 104 * fieldScale()).length;
+                  && c.gate === gt && c.gate待ち > 0).length;
                 return (
                   <div key={gt.key} style={{ borderBottom: `1px solid ${U.line2}`, padding: "4px 0" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>

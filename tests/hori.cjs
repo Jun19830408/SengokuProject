@@ -252,7 +252,9 @@ function 攻める(名, 出城あり, 賽, 秒) {
         }
         if (m.出城 && !m.出城.落ちた && c.side === 'P') {
           const mx = c.mx == null ? c.x : c.mx, my = c.my == null ? c.y : c.my;
-          if (A.出城の内か(m, mx, my, m.t + m.出城.堀 + 4) && !A.出城の内か(m, mx, my, m.t)) 底++;
+          /* engine.js「空堀の底」と同じ見方。門に就いた隊は、前の列が堀の帯に立っていれば底にいるものとする */
+          const 底に立つ = (x, y) => A.出城の内か(m, x, y, m.t + m.出城.堀 + 4) && !A.出城の内か(m, x, y, m.t);
+          if (底に立つ(mx, my) || (c.門席 && c.門席.門.出城 && c.squads.some((q) => q.men > 0 && 底に立つ(q.x, q.y)))) 底++;
         }
       }
       寄の堀 += 今; 峰 = Math.max(峰, 今);

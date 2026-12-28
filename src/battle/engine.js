@@ -1,11 +1,12 @@
 import { battleAI } from "./ai.js";
-import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 足で量る, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る } from "./castleMap.js";
+import { MAP, SIEGE_KIT, 城の域か, axisOf, buildNav, fromUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 足で量る, 見通せる, 塀の向こうか, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る } from "./castleMap.js";
 import { ROW, SP, corpsMax, corpsMen, notify, placeSquads, 前列を入れ替える, 支えの向き数, 支えの幅, 空 } from "./corps.js";
 import { 組の鍵 } from "../core/roster.js";
 import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 高低の段, 坂の足, 実の場, 仮橋を架ける, 率いの刻比 } from "./field.js";
 import { clamp, fmt } from "../core/util.js";
 import { 角を切るか, 細かく回る, 繕いの輪, 野の道 } from "./route.js";
 import { 柵を踏めるか, 柵を挟む, 突撃を阻む, 柵越しの倍, 柵を斬る, 柵を整える, 柵を解く, 柵を置く } from "./saku.js";
+import { 席に就く頃か, 門攻めに就く, 門席を解く, 門席への道, 門を打つ手, 打ち手の数, 門を守る組, 門ごしの的, 門の陰, 門ごしの間, 槌の疲れの限り, 門の疲れ秒, 席への足 } from "./monzeme.js";
 import { px, py } from "../data/geo.js";
 import { 盤の方 } from "../data/shiro_muki.js";
 import { delegated, issueOrder, 内の門へ退く, 退き場, 退き先, 退かせる, 引き取りを進める, 後詰を据える } from "./corps.js";
@@ -690,7 +691,40 @@ export function 放った跡(b, 型, x, y, x2, y2, 射手 = null, 的 = null) {
 export const 城攻めの日数 = 3;
 /* 門を破る速さの倍（城攻めの四つの直し。上の 城の射の倍 を見よ）。門の硬さは「三倍で六割」の折に
    二倍にしてあった（castleMap.js）。矢玉を抑えたので、押す速さもそれに見合うだけ上げる */
-export const 門を破る倍 = 2;
+export const 門を破る倍 = 5.2;
+/* 門を打つ者を、門の前に着いた槍の組と、その後ろの交代の者だけにした（下の「城門を破る」・battle/monzeme.js）。隊の総勢の五割五分ほどに
+   当たるので、門を破る倍を二から上げ、内から支える城方の重さと、門ごしに城方の失う兵も、それに合わせて直した（もとは総勢に対して
+   一.一と〇.〇〇一六）。塀をすり抜けていた矢玉を止めた（下の 隔てる）ぶん、押し合いと門ごしの矢を重くした。値は、落城の割合と掛かる刻がこれまでと同じほどになるところに置く。どれも仮 */
+const 支えの重さ = 0.6, 門ごしの押し損 = 0.0036, 門の順の届き = 420;
+/* 取り付いた隊が浴びる矢倉の矢玉の割。順を待つ隊を弓の列の後ろへ八十歩下げた（castleMap.js 門の控え口）ので、これまで待つ隊
+   （下の 控えの陰 で三割五分）に散っていた矢が、取り付いた隊に集まる。そのぶんを戻し、寄せ手の損をこれまでと同じほどに保つ。値は仮 */
+const 門前の受け = 0.85;
+/* 門前を次の隊に譲る。隊の代表点は枡形の中にあるので、そのままだと弓の組まで代表点の周りの席へ向かって橋を渡りかけ、すぐ引き返す。
+   代表点を、組の並びの中どころ（将の居所）へ移してから退く。一足で跳ばず、寄せて来た道を一秒に二百歩で戻る（下の 芯を寄せる）。
+   陣形の席は、先に中どころへ据える（下の「持ち場の元」）ので、兵は動じない */
+const 芯の足 = 200;
+const 門前を退く = (c) => {
+  if (!c.門席) return;
+  const g = c.門席.門;
+  門席を解く(c); c.pinned = false; c.wp = null;
+  if (c.gx == null || !passable(c.gx, c.gy) || 堀の地[terrainAt(c.gx, c.gy)]) return;
+  const 道 = routeToCastleGate(MAP, g, c.gx, c.gy).map((p) => ({ x: p.x, y: p.y })).reverse();
+  let 始 = 0, 近 = 1e9;
+  道.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y); if (d < 近) { 近 = d; 始 = i; } });
+  c.芯寄せ = [...道.slice(始), { x: c.gx, y: c.gy }];
+};
+/* 門前を譲った隊の代表点を、決めた道に沿って滑らせる。滑っているあいだは、自分の足では歩まない。着いたか（滑っていなければ false） */
+const 芯を寄せる = (c, dt) => {
+  if (!c.芯寄せ) return false;
+  if (c.routed || c.withdraw || c.門席) { c.芯寄せ = null; return false; }
+  for (let 余 = 芯の足 * dt; 余 > 0 && c.芯寄せ.length;) {
+    const p = c.芯寄せ[0], dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
+    if (d <= 余) { c.x = p.x; c.y = p.y; 余 -= d; c.芯寄せ.shift(); }
+    else { c.x += dx / d * 余; c.y += dy / d * 余; 余 = 0; }
+  }
+  if (!c.芯寄せ.length) { c.席x = c.x; c.席y = c.y; c.芯寄せ = null; }
+  return true;
+};
 /* 門の順を待つ隊が浴びる矢玉の割（竹束と仕寄りの陰に控える）。門に取り付けるのは一隊だけなので、
    残りの隊は堀の外に列を作って待つ。これまでは列ごと矢倉と狭間に射られ、取り付く前に崩れる隊が
    出ていた */
@@ -1936,6 +1970,12 @@ export function stepBattle(b, dt) {
     /* 背中越しに率いている手勢は、足の慣性と向き直りを実の秒で効かせる（field.js 率いの刻比）。率いていなければ null。
        向きを保つ（hitori/tezei.js 手勢へ下知：写しの手前へ押したとき）なら、向き直らずに前を向いたまま下がる */
     const 率刻 = 率いの刻比(b, c), 向きを保つ = !!(率刻 && c.向きを保つ);
+    /* 門に取り付いた隊の組は、陣形の席でなく、門の前の席に立つ（battle/monzeme.js。席は下の「城門を破る」で割り振る）。別の下知を
+       受けた隊、崩れた隊・退く隊、背中越しに率いている手勢は、席を解いて陣形の席へ戻る */
+    const 門席中 = !!(c.門席 && !c.routed && !c.withdraw && !率刻 && !c.従い && c.gate === c.門席.門 && !c.gate.broken && c.gate.slot === c.id);
+    if (c.門席 && !門席中) 門席を解く(c);
+    const 滑る = 芯を寄せる(c, dt);                                      // 門前を譲ったばかりの隊（上の 門前を退く）
+    const 門輪 = 門席中 ? 門の輪(MAP, c.gate) : null, 門前 = 門席中 && Math.hypot(c.tx - c.x, c.ty - c.y) < 90 && !(c.wp && c.wp.length > 1);
     /* 与平に付く（hitori/tezei.js 手勢へ下知。遊ぶ人の答え：「案Aでいきましょう」）。背中越しに方向キーで与平を歩ませている
        あいだ、手勢は与平の前の陣の所（c.tx）へ寄る。行き先は与平とともに一コマごとに動くので、ふだんの隊のように六歩のうちで
        足を止めず（〇.六歩まで寄る）、残りの隔たりに見合う足（寄せ秒で寄り切る足。隊の足の 倍 まで）で歩む。向きは歩む向きでなく、
@@ -1963,7 +2003,7 @@ export function stepBattle(b, dt) {
        そのまま入る */
     const 渡り場 = 実の場 && !MAP && !率刻 && !(c.wp && c.wp.length) ? 実の場.渡り : null;
     const 渡り口 = 渡り場 && 渡り場.近い(c.x, c.y) ? 渡り場.口へ(c.x, c.y, c.tx, c.ty) : null;
-    const dx = (渡り口 ? 渡り口.x : c.tx) - c.x, dy = (渡り口 ? 渡り口.y : c.ty) - c.y, dist = Math.hypot(dx, dy);
+    const dx = (渡り口 ? 渡り口.x : c.tx) - c.x, dy = (渡り口 ? 渡り口.y : c.ty) - c.y, dist = 滑る ? 0 : Math.hypot(dx, dy);
     if (!(dist > 歩み出す隔) || HOLD || (c.ambush && !c.revealed)) {
       // 止まる隊の足は、すっと止まらず、少しずつ落ちる
       if (c.速) { c.速.x *= Math.max(0, 1 - dt / 0.4); c.速.y *= Math.max(0, 1 - dt / 0.4); }
@@ -2005,7 +2045,7 @@ export function stepBattle(b, dt) {
       /* 上司の隊について歩む手勢（hitori/tezei.js 手勢を親に付ける の c.従い）も待たない。十人から三百人の小さな隊で、組は隊に
          ぴたりと付いて追う（下の 追いつき）。待てば、座へ追い付くあいだに隊が組を待って足を落とし、盤の視点で自隊だけが
          遅れて見えた（遊ぶ人の申し出：「盤にしても自隊だけ遅れており変です」） */
-      const lag = (engaged || c.withdraw || c.routed || (c.手勢 && c.従い) || 付く) ? 1
+      const lag = (engaged || c.withdraw || c.routed || (c.手勢 && c.従い) || 付く || 門席中) ? 1
         : far <= room ? 1 : far > room * 1.8 ? 0.12 : 0.55;
       /* 隊は、いちばん遅い兵科の足に合わせて進む。
 
@@ -2338,7 +2378,7 @@ export function stepBattle(b, dt) {
          敵のほうへ向き直ってしまう。兵がそちらへ顔を向けるのはよいが、陣ごと
          向き直るには「転回」の下知が要る（tests/sokumen.cjs）。 */
       /* 背中越しに率いている手勢は、実の秒で一秒に二.四（九十度をおよそ〇.七秒。値は仮）。向きを保つなら向き直らない */
-      if (!c.squads.some((q) => q.engaged) && !向きを保つ && !付く) {
+      if (!c.squads.some((q) => q.engaged) && !向きを保つ && !付く && !門前) {
         const want = Math.atan2(dy, dx);
         const diff = ((want - c.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         const 回 = 率刻 ? 2.4 * (c.統率の効き ? c.統率の効き.回り : 1) / 率刻 : 1.4;   // 率いている手勢は統率で遅くなる（hitori/tezei.js 統率の効き）
@@ -2402,6 +2442,11 @@ export function stepBattle(b, dt) {
       c.facing += clamp(diff, -回 * dt, 回 * dt);
       if (c.squads.filter((q) => q.men > 0).length <= 1) c.陣向き = c.facing;
     }
+    /* 門に取り付いた隊は、門の正面を向く。枡形の口は門の正面から片側へずれているので、歩いた向きのままだと横を向いて止まる */
+    if (門前 && !c.squads.some((q) => q.engaged)) {
+      const diff = ((c.門席.向き - c.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      c.facing += clamp(diff, -1.4 * dt, 1.4 * dt); c.陣向き = c.facing; c.faceTo = null;
+    }
     placeSquads(c, false);
     // 「移動」は行き先へ進む命令。近くの敵に食いつくのは接戦・突撃・前進・射撃のとき。
     // 移動でも敵を追わせると、指示した場所へ着かずに流れていってしまう。
@@ -2444,7 +2489,8 @@ export function stepBattle(b, dt) {
     {
       const 前x = c.席前x == null ? c.x : c.席前x, 前y = c.席前y == null ? c.y : c.席前y;
       c.席前x = c.x; c.席前y = c.y;
-      if (c.席x == null || 城内(c.x, c.y) || c.routed || c.withdraw) { c.席x = c.x; c.席y = c.y; }
+      if (c.芯寄せ) { const 末 = c.芯寄せ[c.芯寄せ.length - 1]; c.席x = 末.x; c.席y = 末.y; }      // 門前を譲った隊の席は、滑り着く先に据えておく
+      else if (c.席x == null || 城内(c.x, c.y) || c.routed || c.withdraw) { c.席x = c.x; c.席y = c.y; }
       else {
         /* 歩ける幅は、騎馬の足と、隊がこの刻に自分の足で進んだ幅の一倍半の、大きいほう。
            突撃の隊は騎馬の足より速い（一.三五倍から、騎馬ばかりなら一.七倍。上の 突撃の足）。騎馬の足だけで限ると、突撃のあいだ席が
@@ -2476,6 +2522,7 @@ export function stepBattle(b, dt) {
       /* 騎馬の組の持ち場は、先駆けのぶん前へ出る（上の 先駆け）。控えの組は出ない */
       const 出x = q.type === "kiba" && !q.reserve ? 先x : 0, 出y = q.type === "kiba" && !q.reserve ? 先y : 0;
       let targetX = 元x + q.slotX + 出x, targetY = 元y + q.slotY + 出y;
+      const 席 = 門席中 ? q.門席 : null;                 // 門の前の席（battle/monzeme.js）
       const st0 = ARM_STATS[q.type];
       /* 前列は戦の線を作る（GDD 8.3）。
 
@@ -2490,7 +2537,11 @@ export function stepBattle(b, dt) {
          後列は席を保ち、押し支えながら前が空くのを待つ。 */
       const 前列か = c.線の敵 && !q.reserve && st0.range === 0
         && (q.座席 ? (q.座席.y || 0) <= 最前座 + ROW * 1.2 : false);
-      if (c.線の敵 && 前列か) {
+      if (席) {
+        targetX = 席.x; targetY = 席.y;
+        const 道 = 門席への道(MAP, 門輪, c.gate, q.x, q.y, 席);   // 枡形の中へは、枡形の口を通る
+        if (道) { targetX = 道.x; targetY = 道.y; }
+      } else if (c.線の敵 && 前列か) {
         const o = c.線の敵;
         // 線も、持ち場の元どうしのあいだに引く（代表点が跳んでも線は跳ばない）
         const ex = (o.席x == null ? o.x : o.席x) - 元x, ey = (o.席y == null ? o.y : o.席y) - 元y, ed = Math.hypot(ex, ey) || 1;
@@ -2542,7 +2593,17 @@ export function stepBattle(b, dt) {
       let 回り先 = null;
       /* 門をくぐる列の途中の組（上の 門の列を見る）は、下で列の道を辿る。回り道も据え直しもしない */
       const 列 = c.門の列, 列中 = !!(列 && q.列抜け !== 列.id && q.列k != null);
-      if (流 && !列中) {
+      if (席) {
+        /* 席（かその寄り道）が見通せない所にいる組――城の向こう側から来た組――だけ、将への流れを下る。見通しは〇.四秒ごとに量る */
+        const 覚 = q.席見;
+        if (!覚 || 覚.席 !== 席 || b.t - 覚.t > 0.4) q.席見 = { 席, t: b.t, 可: 見通せる(q.x, q.y, targetX, targetY) };
+        if (流 && !列中 && !q.席見.可 && 回り道か(流, q.x, q.y)) {
+          const 前 = q.回り先;
+          if (前 && b.t - 前.t < 0.4 && Math.hypot(前.x - q.x, 前.y - q.y) > 14) 回り先 = 前;
+          else { 回り先 = 流れの先(流, q.x, q.y); if (回り先) 回り先.t = b.t; }
+        }
+        q.回り先 = 回り先;
+      } else if (流 && !列中) {
         if (回り道か(流, targetX, targetY) && (将は内 || 曲輪の内(targetX, targetY))) {
           /* 引き寄せた所は、将からのずれとして〇.五秒覚える（将が同じ升目にいて、
              持ち場のずれが四歩の内なら使い回す）。塀のこちらは十一歩ごとに地を
@@ -2566,7 +2627,7 @@ export function stepBattle(b, dt) {
       }
       /* 堀に掛かった持ち場は、橋の幅か岸へ寄せる（castleMap.js 堀の持ち場）。門をくぐる列と、
          塀を回っている組（回り先）は、それぞれの道のまま */
-      if (堀あり && !列中 && !回り先 && !c.routed) {
+      if (堀あり && !列中 && !回り先 && !c.routed && !席) {
         const p = 堀の持ち場(MAP, c.x, c.y, 陣半x, 陣半y, targetX, targetY);
         if (p) { targetX = p.x; targetY = p.y; }
       }
@@ -2584,8 +2645,8 @@ export function stepBattle(b, dt) {
          噛み合っている組と、離れたばかりの組は、はぐれとしない。 */
       const homeD = Math.hypot(q.x - targetX, q.y - targetY);
       const 噛み最近 = q.engaged || (b.t - (q.噛み刻 == null ? -99 : q.噛み刻) < 3);
-      if (homeD > 110 && !噛み最近) q.lost = true;
-      else if (homeD < 40 || 噛み最近) q.lost = false;
+      if (homeD > 110 && !噛み最近 && !席) q.lost = true;
+      else if (homeD < 40 || 噛み最近 || 席) q.lost = false;
       // それでも大きく離れたままなら、武将のそばへ引き戻す。
       // 壁や堀を挟んで取り残された一組が、隊全体の足を止めてしまうのを防ぐ。
       /* ただし城の盤で、組と持ち場のあいだに塀や閉じた門があるときは、すぐには飛ばさない。
@@ -2606,8 +2667,8 @@ export function stepBattle(b, dt) {
          三秒のあいだ離れたままのときにだけ据え直す。そのあいだは歩いて追う。 */
       q.遠い刻 = homeD > 190 && !列中 ? (q.遠い刻 || 0) + dt : 0;
       if (回り先) { q.lost = false; targetX = 回り先.x; targetY = 回り先.y; }
-      else if (塀越し && q.塀越し刻 <= 25) q.lost = true;
-      else if (homeD > 190 && q.遠い刻 >= 据え直す猶予) {
+      else if (塀越し && q.塀越し刻 <= 25) q.lost = !席;
+      else if (homeD > 190 && q.遠い刻 >= (席 ? 25 : 据え直す猶予)) {
         q.塀越し刻 = 0; q.遠い刻 = 0;
         let put = null;
         for (let k = 0; k < 18 && !put; k++) {
@@ -2617,7 +2678,7 @@ export function stepBattle(b, dt) {
              掛かっていると、閉じた本丸の内へ組を置いてしまい、門も破らずに本丸を
              押さえたことになった */
           if (passable(nx2, ny2) && 淵を踏めるか(c, b, nx2, ny2, null) && 堀を踏めるか(c, nx2, ny2, null)
-            && (!MAP || 見通せる(c.x, c.y, nx2, ny2))) put = { x: nx2, y: ny2 };
+            && (!MAP || (席 ? 見通せる(targetX, targetY, nx2, ny2) : 見通せる(c.x, c.y, nx2, ny2)))) put = { x: nx2, y: ny2 };
         }
         if (put) { q.x = put.x; q.y = put.y; q.lost = false; q.cohesion = Math.max(0, q.cohesion - 8); }
       }
@@ -2746,7 +2807,7 @@ export function stepBattle(b, dt) {
          読むだけなので、いつでも同じ速さ（一秒に百五十度まで）で寄せる。 */
       const 顔 = q.顔敵 && q.顔敵.men > 0 && Math.hypot(q.顔敵.x - q.x, q.顔敵.y - q.y) < 140 ? q.顔敵 : null;
       {
-        let 的 = c.facing;
+        let 的 = 席 ? 席.向 : c.facing;
         if (顔) {
           /* 隊と隊の方角は、兵の重心（将の居所）どうしで測る。代表点は陣の前列にあり、
              斬り結べば相手の代表点と擦れ違うので、代表点どうしで測ると向きが裏返る */
@@ -2778,12 +2839,12 @@ export function stepBattle(b, dt) {
            持ち場から遅れているぶんだけ、足を速められるようにする。
            駆け足で列に戻る、というだけのことである。追いついた組は元の速さに戻り、
            行き過ぎることもない（歩幅は残りの隔たりで頭打ちにしてある）。 */
-        const 遅れ = Math.hypot(q.x - (元x + q.slotX + 出x), q.y - (元y + q.slotY + 出y));
+        const 遅れ = 席 ? qd : Math.hypot(q.x - (元x + q.slotX + 出x), q.y - (元y + q.slotY + 出y));
         /* 門をくぐる列の組は、列の足（一.四倍まで）で歩く。持ち場から遠いからといって駆け込むと、
            狭い門の口で組が重なり合う */
         /* 背中越しに率いている手勢（上の 率刻）は、遅れ六歩で倍の足（ふだんは三十四歩）。遅れを溜めたまま歩むと、
            止めたあとも組が持ち場へ向けて数m 歩き続けた */
-        const 追いつき = c.routed ? 1 : clamp(1 + 遅れ / (率刻 || (c.手勢 && c.従い) ? 6 : 34), 1, 列中 ? 1.4 : 2.4);   // 上司の隊について歩む手勢の組も、隊にぴたりと付く
+        const 追いつき = c.routed ? 1 : clamp(1 + 遅れ / (率刻 || (c.手勢 && c.従い) ? 6 : 34), 1, 列中 ? 1.4 : 席 ? 1.2 : 2.4) * (席 ? 席への足 : 1);   // 上司の隊について歩む手勢の組も、隊にぴたりと付く。門の前の席へは、楯を並べて寄せる足
         // 斬り結びながら寄り直すのだから、足は半ばである
         const v = st0.speed * 坂の足(q.x, q.y, (targetX - q.x) / qd, (targetY - q.y) / qd, 15) * 追いつき * (噛みでも戻る ? 0.45 : 1) * fieldScale() * (b.足の手加減 || 1) * 水馴れの足(c, q.地, terr.speed, b) * (q.type === "kiba" ? terr.horse : 1) * WEATHER[b.weather].speed * (0.7 + q.cohesion / 300)
           * (率刻 && c.駆け足 ? 2 : 1);           // 背中越しに率いている手勢の駆け足（組も隊と同じく倍の足）
@@ -2911,25 +2972,50 @@ export function stepBattle(b, dt) {
       const gp = gatePos(MAP, l, g);
       const R = 104 * fieldScale();
       const near = atkC.filter((c) => (c.gate === g || !c.gate)
-        && Math.hypot((c.mx == null ? c.x : c.mx) - gp.x, (c.my == null ? c.y : c.my) - gp.y) < R);
+        && Math.hypot((c.mx == null ? c.x : c.mx) - gp.x, (c.my == null ? c.y : c.my) - gp.y) < (c.gate === g ? Math.max(R, 門の順の届き) : R));
       // 内側で門を支える城方の兵。多いほど門は破れない。
       const a2 = axisOf(l, g);
       const ins = fromUV(MAP, a2, g.off, a2.half - 52 * fieldScale());
       g.def = defC.filter((c) => Math.hypot((c.mx == null ? c.x : c.mx) - ins.x, (c.my == null ? c.y : c.my) - ins.y) < 120 * fieldScale())
         .reduce((t2, c) => t2 + corpsMen(c), 0);
       if (!near.length) { g.slot = null; g.hold = null; continue; }
+      const 槌の力 = (c) => (SIEGE_KIT[c.kit] ? SIEGE_KIT[c.kit].gate : 1), 目指す = (c) => (c.gate === g ? 1 : 0);
+      /* 打ち手が百人を割った隊は、槌を担いでいても先手に数えない。数えると、力尽きて譲った槌の隊が、槌を持つというだけで
+         すぐ呼び戻され、一刻みごとに入れ替わり続けた（小谷城で二百六十秒に百度あまり） */
+      const 槌の番 = (c) => (打ち手の数(c) < 100 ? 1 : 槌の力(c));
+      /* 破城槌の隊が門の近くまで来たら、槌を持たずに取り付いている隊は門前を譲る。この門を目指していない隊が塞いでいるときも、
+         目指して来た隊へ譲る（遊ぶ人の申し出：「破城槌や槍隊が門前で門を壊す様子があり」） */
+      {
+        const 今 = g.slot ? near.find((c) => c.id === g.slot) : null;
+        const 代 = 今 && near.filter((c) => c.id !== 今.id && c.gate === g && !c.detach && (!目指す(今) || (槌の番(今) < 2 && 槌の番(c) >= 2))
+          && !c.squads.some((q) => q.engaged) && Math.hypot((c.mx == null ? c.x : c.mx) - gp.x, (c.my == null ? c.y : c.my) - gp.y) < Math.max(R * 0.8, 340))
+          .sort((x, y2) => 槌の番(y2) - 槌の番(x) || (x.gateFat || 0) - (y2.gateFat || 0))[0];
+        if (代) {
+          門前を退く(今); g.slot = 代.id;
+          if (槌の番(代) >= 2) b.log.push({ t: b.t, text: `${代.gen.name}隊が、破城槌を${g.key}の前へ進めた。` });
+        }
+      }
       if (!g.slot || !near.some((c) => c.id === g.slot)) {
-        // 破城槌を担ぐ隊が先手。次に疲れの少ない大きな隊。
-        const pick = [...near].sort((x, y2) =>
-          ((SIEGE_KIT[y2.kit] ? SIEGE_KIT[y2.kit].gate : 1) - (SIEGE_KIT[x.kit] ? SIEGE_KIT[x.kit].gate : 1))
-          || ((x.gateFat || 0) - (y2.gateFat || 0)) || (corpsMen(y2) - corpsMen(x)))[0];
+        // この門を目指す隊、なかでも破城槌を担ぐ隊が先手。次に疲れの少ない、打ち手（槍）の多い隊。
+        const pick = [...near].sort((x, y2) => (目指す(y2) - 目指す(x)) || (槌の番(y2) - 槌の番(x))
+          || ((x.gateFat || 0) - (y2.gateFat || 0)) || (打ち手の数(y2) - 打ち手の数(x)))[0];
         if (g.slot) b.log.push({ t: b.t, text: `${pick.gen.name}隊が${g.key}に取り付いた。` });
         g.slot = pick.id;
       }
       const holder = near.find((c) => c.id === g.slot);
       if (!holder) continue;
-      attached.add(holder.id); g.hold = holder.gen.name;
-      if (b.日の構え) b.日の構え.取り付いた = true;     // この日に門へ取り付いた（日の引き際）
+      attached.add(holder.id);
+      /* 門攻めの並び（battle/monzeme.js）。堀の手前まで来たら、槍の組は橋を渡って門の前へ、弓・鉄砲の組は堀の外の岸へ、それぞれの
+         席に就く。門を打つのは、門の前に着いた槍の組（と槌）だけ。着くまでは門も傷まず、隊も疲れない。もとは門まで四百五十歩余りの
+         所から削れ始め、弓鉄砲の者まで打つ手に数えていた。門の前へ入れないまま二十五秒たった隊は、もとの決まりに近い形で打つ（止まり切らないため） */
+      const 率いる = holder.従い || !!率いの刻比(b, holder);           // 背中越しに率いている手勢は、席に縛らない（率いるとおりに動く。門の前に立てば門を打つ）
+      if (holder.gate === g && !率いる && 席に就く頃か(MAP, l, g, holder)) 門攻めに就く(b, MAP, l, g, holder);
+      if (holder.門席 && holder.門席.門 === g && b.t - holder.門席.守刻 > 0.5) { holder.門席.守 = 門を守る組(MAP, l, g, defC); holder.門席.守刻 = b.t; }
+      const 打 = 門を打つ手(MAP, l, g, holder);
+      holder.門待ち = 打.前 > 0 || !(holder.pinned || holder.門席) ? 0 : (holder.門待ち || 0) + dt;
+      const 着いた = 打.前 > 0 || holder.門待ち > 25;
+      g.hold = holder.門席 || 着いた ? holder.gen.name : null;
+      if (着いた && b.日の構え) b.日の構え.取り付いた = true;     // この日に門へ取り付いた（日の引き際）
       列に着く(holder, g, gp, b.t);                     // 取り付きを外れたら列の先頭へ（castleMap.js 列の順）
       // 取り付いた隊は門の前に据わる。押し合いで少しずつ流されて、
       // いつのまにか門から離れてしまわないようにする。
@@ -2937,9 +3023,17 @@ export function stepBattle(b, dt) {
       const stand = fromUV(MAP, a3, g.off, a3.half + MAP.t + 22);
       // 別の命令を受けた隊は据え置かない（門の前で操作できなくなるのを防ぐ）
       if (holder.gate === g && !holder.wp) {
-        holder.tx = stand.x; holder.ty = stand.y;
-        holder.pinned = true;
-      }
+        /* 控え口から門前へ出る隊は、橋と枡形の口を通る道を引いて入る。控え口は枡形の口の真正面とは限らないので、まっすぐ向かうと
+           枡形の正面の塀や堀の際に当たり、門前の番を持ったまま、その場に止まり続けた */
+        const 遠い = Math.hypot(holder.x - stand.x, holder.y - stand.y) > 60;
+        if (遠い) holder.pinned = false;                 // 門前まで来ていない隊は、据え置かない（道の途中で据え置くと、そこで動かなくなる）
+        if (遠い && b.t >= (holder.門道刻 || 0)) {
+          const p = routeToCastleGate(MAP, g, holder.x, holder.y);
+          holder.門道刻 = b.t + 6;
+          if (p.length) { holder.wp = p; holder.tx = p[0].x; holder.ty = p[0].y; holder.stuck = 0; holder.lastD = null; }
+        }
+        if (!holder.wp) { holder.tx = stand.x; holder.ty = stand.y; holder.pinned = !遠い; }
+      } else if (holder.gate === g && holder.wp && holder.pinned) holder.pinned = false;
       /* 後続は橋の手前で待つ（GDD 9.3）。
 
          門に取り付けるのは一隊だけである。ところが「全軍門を破る」と下知すれば、
@@ -2990,16 +3084,19 @@ export function stepBattle(b, dt) {
         }
       });
       holder.gate待ち = 0;
-      holder.gateFat = Math.min(100, (holder.gateFat || 0) + 5.0 * dt);
+      if (!着いた) continue;
+      /* 疲れ。槌の隊は、隊の内で担ぎ手を替えながら打ち続けるので、六割で止まる（門前を離れない）。ほかの隊は七割で次の隊と入れ替わる */
+      { const 疲 = holder.gateFat || 0, 次 = Math.min(100, 疲 + 門の疲れ秒 * dt); holder.gateFat = 槌の力(holder) >= 2 ? Math.max(疲, Math.min(槌の疲れの限り, 次)) : 次; }
       // 破れる手応えが士気を支える。ただし〇.四では、門を押すだけで士気が
       // 満ちきってしまい、寄せ手が終始百のまま崩れなくなる。
       holder.morale = Math.min(100, holder.morale + 0.16 * dt);
-      /* 出城の門の前は狭い土橋である。門を押せるのは七百人まで、残りは空堀に溢れて
+      /* 出城の門の前は狭い土橋である。門を押せるのは七百人の隊の打ち手（四百人）まで、残りは空堀に溢れて
          狭間と矢倉に射られる（大坂冬の陣の真田丸の前で、寄せ手はこうして討たれた） */
-      const men = g.出城 ? Math.min(corpsMen(holder), 700) : corpsMen(holder);
+      const 手 = 打.前 > 0 ? 打.手 : 打ち手の数(holder) * 0.5;
+      const men = g.出城 ? Math.min(手, 400) : 手;
       const eff = 1 - (holder.gateFat / 100) * 0.66;
       // 内から支える兵が門を保たせる。ただし支える側も無傷では済まない。
-      const push = men / (men + g.def * 1.1);
+      const push = men / (men + g.def * 支えの重さ);
       const kit = SIEGE_KIT[holder.kit] || SIEGE_KIT["なし"];
       g.hp -= men * 0.016 * 門を破る倍 * kit.gate * eff * push * (b.gateParty ? 1.25 : 1) * dt;
       // 門を隔てた押し合いは、支える城方にも損害を与える。
@@ -3009,7 +3106,8 @@ export function stepBattle(b, dt) {
         const ins2 = fromUV(MAP, a4, g.off, a4.half - 52 * fieldScale());
         const guards = defC.filter((c2) => Math.hypot((c2.mx == null ? c2.x : c2.mx) - ins2.x,
           (c2.my == null ? c2.y : c2.my) - ins2.y) < 120 * fieldScale());
-        let hurt = men * 0.0016 * eff * dt;
+        let hurt = men * 門ごしの押し損 * eff * dt;
+        b.門押し損 = (b.門押し損 || 0) + (guards.length ? hurt : 0);      // 門の押し合いで城方の失った兵（試験と記録のため）
         for (const c2 of guards) {
           const share = hurt / guards.length;
           let left2 = share;
@@ -3032,12 +3130,13 @@ export function stepBattle(b, dt) {
             t: 0, life: 0.5 + Math.random() * 0.3 });
         }
       }
-      if (holder.gateFat > 70) {
-        const next = near.filter((c) => c.id !== holder.id && (c.gateFat || 0) < 32)
-          .sort((x, y2) => ((SIEGE_KIT[y2.kit] ? SIEGE_KIT[y2.kit].gate : 1) - (SIEGE_KIT[x.kit] ? SIEGE_KIT[x.kit].gate : 1))
+      /* 槌の隊も、打ち手が百人を割れば力尽きたと見て、次の隊に譲る */
+      if ((holder.gateFat > 70 && 槌の力(holder) < 2) || (槌の力(holder) >= 2 && 打ち手の数(holder) < 100)) {
+        const next = near.filter((c) => c.id !== holder.id && (c.gateFat || 0) < 32 && (目指す(c) || !目指す(holder)))
+          .sort((x, y2) => ((打ち手の数(y2) >= 100 ? 1 : 0) - (打ち手の数(x) >= 100 ? 1 : 0)) || (槌の番(y2) - 槌の番(x))
             || ((x.gateFat || 0) - (y2.gateFat || 0)))[0];
         if (next) {
-          g.slot = next.id;
+          門前を退く(holder); g.slot = next.id;
           b.log.push({ t: b.t, text: `${holder.gen.name}隊が疲れ、${next.gen.name}隊と入れ替わった。` });
         }
       }
@@ -3196,8 +3295,16 @@ export function stepBattle(b, dt) {
        に寄せて定めた。清洲・小谷・稲葉山・岡崎の四城（城方千五百）を采配の寄せ手に二度ずつ攻め
        させると、三倍で八度のうち六度、四倍で八度とも落ち、落とした寄せ手の損は三倍で五割、四倍で
        四割ほど（〇.六なら三倍で十二度のうち七度、四倍の損は四割七分）。二倍では、采配の寄せ手は
-       一日目に引き鉦を打って兵糧攻めに移る（下の 日の引き際・上の 寄せ手の夜の思案）ので落ちない */
-    const 城の射の倍 = 0.5;
+       一日目に引き鉦を打って兵糧攻めに移る（下の 日の引き際・上の 寄せ手の夜の思案）ので落ちない。
+
+       そのあと、塀と閉じた門の向こうを射る矢玉を敵味方とも止めた（castleMap.js 塀の向こうか）。曲輪の
+       中の城方の組は、それまで狭間と矢倉に重ねて塀ごしにも射ていたので、そのぶん城方の手数が減る。
+       埋め合わせに0.5から0.58へ少し戻した。十城を采配の寄せ手に攻めさせると（道具なし）、三倍（城方
+       二千三百・寄せ手七千）で三十度のうち二十一度、四.七倍（千五百・七千）で二十度のうち十八度落ちる
+       （七尾と小谷は0.5でも三倍では一度も落ちなかったので、三倍の六度は落ちない数に入れてある）。
+       0.5なら三倍で八割、0.6なら三倍で六割七分ほどだが四.七倍も八割に下がる。塀ごしの矢玉を止める前は、
+       三倍で十度のうち九度、四.七倍で二十度のうち十八度であった */
+    const 城の射の倍 = 0.58;
     for (const f of MAP.fac) {
       if (f.hp <= 0) continue;
       if (f.kind === "矢倉") {
@@ -3219,9 +3326,12 @@ export function stepBattle(b, dt) {
                持ち場を出ては呼び戻される往き来を止めると、本城の守りが固くなり、出城に将と兵を
                割いた城のほうが寄せ手の損が軽くなった（出城の有無で〇.九八倍。tests/demaru）。
                出城の値打ちは寄せ手を引きつけて射ることにあるので、出城の矢倉を一.五倍から上げた */
-            let hit = 11 * kit.guard * (f.出城 ? 3 : 1) * 城の射の倍 * (tgt.gate待ち > 0 ? 控えの陰 : 1) * (tgt.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える（applyDamage と同じ）
+            let hit = 11 * kit.guard * (f.出城 ? 3 : 1) * 城の射の倍 * (tgt.gate待ち > 0 ? 控えの陰 : tgt.門席 ? 門前の受け : 1) * (tgt.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える（applyDamage と同じ）
             const qs = tgt.squads.filter((q) => q.men > 0)
               .sort((a, b) => Math.hypot(a.x - f.x, a.y - f.y) - Math.hypot(b.x - f.x, b.y - f.y));
+            /* 門に取り付いた隊（battle/monzeme.js の並び）には、近い組から順にではなく、並び全体へ散らして射る。並びは動かないので、
+               いちばん近い組だけを狙うと、門の前の槍の組が一つずつ消えていき、打つ手がたちまち半分になった */
+            if (tgt.門席 && qs.length > 1) qs.unshift(...qs.splice(Math.floor(b.t / 2.6 * 5 + Math.abs(f.x + f.y)) % qs.length, 1));
             for (const q of qs) {
               if (hit <= 0) break;
               const take = Math.min(q.men, hit);
@@ -3316,8 +3426,11 @@ export function stepBattle(b, dt) {
       /* 出城は寄せ手を引きつけて射るための曲輪である。狭間は三方に切られ、土塁の上から
          撃ち下ろす。城の塀の狭間の三倍の矢玉を浴びせ、空堀に落ちた寄せ手にはさらに
          一.五倍（大坂冬の陣の真田丸。寄せ手は空堀の底から撃ち上げることもできなかった） */
-      const 空堀の底 = 出城の守り && 出城の内か(MAP, 的.mx == null ? 的.x : 的.mx, 的.my == null ? 的.y : 的.my, MAP.t + MAP.出城.堀 + 4)
-        && !出城の内か(MAP, 的.mx == null ? 的.x : 的.mx, 的.my == null ? 的.y : 的.my, MAP.t);
+      const 底に立つ = (x, y) => 出城の内か(MAP, x, y, MAP.t + MAP.出城.堀 + 4) && !出城の内か(MAP, x, y, MAP.t);
+      /* 出城の門に就いた隊（monzeme.js）は、前の列が土橋と堀のきわに詰め、隊の芯はその後ろにある。芯だけで見ると、
+         門に取り付いた隊がこの射を免れてしまうので、就いた組のどれかが堀の帯に立っていれば、底にいるものとする */
+      const 空堀の底 = 出城の守り && (底に立つ(的.mx == null ? 的.x : 的.mx, 的.my == null ? 的.y : 的.my)
+        || !!(的.門席 && 的.門席.門.出城 && 的.squads.some((q) => q.men > 0 && 底に立つ(q.x, q.y))));
       let hit = 射手 * 0.0095 * kit.guard * (出城の守り ? (空堀の底 ? 4.5 : 3) : 1) * 城の射の倍 * (的.gate待ち > 0 ? 控えの陰 : 1) * (的.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える
       const qs = 的.squads.filter((q) => q.men > 0)
         .sort((x, y2) => Math.hypot(x.x - c.x, x.y - c.y) - Math.hypot(y2.x - c.x, y2.y - c.y));
@@ -3423,8 +3536,12 @@ export function stepBattle(b, dt) {
       }
       if (best && bd <= ring * CS) break;      // この輪より外に、より近い敵はいない
     }
-    // 壁や閉じた門を隔てていれば、その相手とは戦えない
-    if (best && MAP && wallBetween(q.x, q.y, best.e.x, best.e.y)) return [null, 1e9];
+    /* 壁や閉じた門を隔てていれば、その相手とは戦えない。寄せ手の弓・鉄砲は塀の向こうの曲輪の敵を狙えず、城方の組も塀ごしには
+       狙えない（castleMap.js 塀の向こうか）。塀を隔てた射ち合いは、城方は下の「矢倉」と「狭間からの射撃」、寄せ手は門ごしの矢
+       （battle/monzeme.js）だけになる。もとは城方の組も、狭間の射とは別に塀ごしに射ており、同じ射手の矢玉を二重に数えていた */
+    const 隔てる = (x, y) => !!MAP && (c.side === b.attacker ? 塀の向こうか(MAP, q.x, q.y, x, y) : 塀の向こうか(MAP, x, y, q.x, q.y));
+    if (best && MAP && (wallBetween(q.x, q.y, best.e.x, best.e.y)
+      || (bd >= 噛み間 && 隔てる(best.e.x, best.e.y)))) return [null, 1e9];
     /* 組み合った相手は、そう易々と取り替えない（GDD 8.3）。
 
        毎瞬いちばん近い敵を選び直していた。門前のように敵味方が密集する場では、
@@ -3438,7 +3555,8 @@ export function stepBattle(b, dt) {
     if (前) {
       const [pf, pe] = 前;
       const pd = Math.hypot(pe.x - q.x, pe.y - q.y);
-      const 見える = pe.men > 0 && !(MAP && wallBetween(q.x, q.y, pe.x, pe.y));
+      const 見える = pe.men > 0 && !(MAP && (wallBetween(q.x, q.y, pe.x, pe.y)
+        || (pd >= 噛み間 && 隔てる(pe.x, pe.y))));
       const 間合 = Math.max(46, (ARM_STATS[q.type].range || 0) * 1.2);
       if (見える && pd < 間合 && (!best || bd > pd * 0.8)) {
         return [{ f: pf, e: pe, d: pd }, pd];
@@ -3501,6 +3619,22 @@ export function stepBattle(b, dt) {
       }
       if (melee && mdist < (c.組の最近次 == null ? Infinity : c.組の最近次)) c.組の最近次 = mdist;
       q.link = null;
+      /* 門ごしの矢（battle/monzeme.js）。門に取り付いた隊の弓の組は、見えている敵が射程にいなければ、門のすぐ内で守る城方へ、門の上を
+         越して射かける。門と塀に遮られるので、当たりは野で射るときの二割ほど（遊ぶ人の申し出：「後方から弓隊が門を守っている敵兵に
+         矢を撃ちかける」「門を隔てているので限定的にしてほしい」）。門は矢では傷まない。鉄砲は門を越して撃てない */
+      if (c.門席 && c.門席.守 && q.type === "yumi" && q.門席 && q.門席.役 === "射" && q.cool <= 0 && !(melee && mdist < st.range)
+        && Math.hypot(q.x - q.門席.x, q.y - q.門席.y) < 24) {
+        const 的 = 門ごしの的(b, q, c.門席.守);
+        if (的) {
+          q.cool = st.rof * 門ごしの間; q.放った刻 = b.t; q.aim = { x: 的.e.x, y: 的.e.y, t: b.t };
+          b.発射数 = b.発射数 || {}; b.発射数[c.id] = (b.発射数[c.id] || 0) + 1;
+          if (c.side === "P" || c.seen) 放った跡(b, q.type, q.x, q.y, 的.e.x, 的.e.y, q, 的.e);
+          const 前の数 = 的.e.men;
+          applyDamage(b, 的.f, 的.e, st.vol * (q.men / 50) * (0.5 + q.cohesion / 150) * TERRAIN[q.地].fight * 門の陰, 1, c.gen.valor, c, q);
+          b.門ごし損 = (b.門ごし損 || 0) + Math.max(0, 前の数 - 的.e.men);
+          continue;
+        }
+      }
       if (!melee) continue;
       const terr = TERRAIN[q.地];
       /* 噛み合う間合い。ふだんは二十二歩だが、槍衾は穂先が長い。
