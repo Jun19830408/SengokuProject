@@ -21,7 +21,7 @@ import { BASE, 格種, 筋書きの野を組む, 野の広さ } from "../field.j
 import { 場を起こす } from "./ba.js";
 
 /* 元のデータの出典。出陣前の画面（ui/Shutsujin.jsx）と説明書（data/manual.js「合戦」）に示す。推しはかった所と、おおよその所も併せて書く */
-const 元の出典 = "標高 SRTM・GMTED2010（U.S. Geological Survey。AWS Terrain Tiles より）　森・海・湖 © ESA WorldCover project 2021, Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium（CC BY 4.0。この今の森を元に、合戦の頃の林・草山・松・田を推しはかって置き換えた。当時の記録によるものではない。海と湖の岸は今のもの）", 足した物 = "川筋・街道は、土地の形から起こしたおおよその位置。村・畑・小道・小さな林と、平地の小さな高低、川や街道の細かな曲がりは、想像で足したもの";
+const 元の出典 = "標高 SRTM・GMTED2010（U.S. Geological Survey。AWS Terrain Tiles より）　森・海・湖 © ESA WorldCover project 2021, Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium（CC BY 4.0。この今の森を元に、合戦の頃の林・草山・松・田を推しはかって置き換えた。海と湖の岸も、今の形から、港や埋立地の形と当時なかった湖・池を除いて均した。いずれも当時の記録によるものではない）", 足した物 = "川筋・街道は、土地の形から起こしたおおよその位置。村・畑・小道・小さな林と、平地の小さな高低、川や街道の細かな曲がりは、想像で足したもの";
 export const 街道の場の出典 = 元の出典 + "　" + 足した物 + "。戦場の所は、名のある古戦場のそばを通る街道の一部ではその古戦場のあたり、ほかは街道の道筋から選んだ所で、合戦のあった所とは限らない";
 /* 城攻めの盤（shiroba.js）。城の所の確かめ方は tools/chizu2/shiro_koko.json（二百七十一城のうち三十七城は、よりどころが薄い） */
 export const 城の場の出典 = 元の出典 + "　城の所は、城跡の名（Overture Maps Foundation の places で確かめた）や山の形から定めたもので、三十七の城は推測による。土地は、城が載るように二倍に引き延ばし、城の山の頂と高さ、城のそばの水を直した。曲輪・堀・門・建物の並びと、寄せ手の来る側は、この遊びの決まりで定めたもので、実際の縄張りとは違う。" + 足した物;

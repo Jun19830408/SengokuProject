@@ -145,6 +145,10 @@ export function drawShip(ctx, s, col, mine) {
     for (let k = 0; k < (s.t === "atake" ? 4 : 2); k++) {
       ctx.fillRect(-bw / 2 - L * 0.04 + 3 + k * (bw - 6) / (s.t === "atake" ? 4 : 2), -bh / 2 + 2, 1.8, 3);
     }
+  } else if (s.t === "kobune") {
+    // 徴した小舟。矢倉も艪の並びも無い。乗せた兵の笠だけが見える
+    ctx.fillStyle = "rgba(222,210,178,0.9)";
+    for (const k of [-0.3, -0.06, 0.18]) { ctx.beginPath(); ctx.arc(L * k, 0, W * 0.15, 0, 7); ctx.fill(); }
   } else {
     // 小早は艪。両舷から櫂を出す
     ctx.strokeStyle = "rgba(60,50,38,0.75)"; ctx.lineWidth = 1;
@@ -156,16 +160,18 @@ export function drawShip(ctx, s, col, mine) {
     }
   }
 
-  // 帆柱と旗。船団の色を掲げる
-  ctx.strokeStyle = "rgba(70,58,44,0.9)"; ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.moveTo(L * 0.06, 0); ctx.lineTo(L * 0.06, -W * 0.9); ctx.stroke();
-  ctx.fillStyle = col;
-  ctx.beginPath();
-  ctx.moveTo(L * 0.06, -W * 0.9);
-  ctx.lineTo(L * 0.06 + st.的 * 0.55, -W * 0.72);
-  ctx.lineTo(L * 0.06, -W * 0.56);
-  ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 0.8; ctx.stroke();
+  // 帆柱と旗。船団の色を掲げる（徴した小舟は旗を立てない）
+  if (s.t !== "kobune") {
+    ctx.strokeStyle = "rgba(70,58,44,0.9)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(L * 0.06, 0); ctx.lineTo(L * 0.06, -W * 0.9); ctx.stroke();
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(L * 0.06, -W * 0.9);
+    ctx.lineTo(L * 0.06 + st.的 * 0.55, -W * 0.72);
+    ctx.lineTo(L * 0.06, -W * 0.56);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 0.8; ctx.stroke();
+  }
   ctx.restore();
 
   // 燃えている船。炎と煙を上げる

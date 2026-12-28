@@ -65,10 +65,14 @@ const 名 = (f) => (s.factions[f] || {}).name || f;
   const 三好 = H.navalPower(s, 'miyoshi');
   const 織田 = H.navalPower(s, 'oda');
   const 武田 = H.navalPower(s, 'takeda');
-  確('畿内の海を扼する三好に、相応の水軍がある', 三好.ships >= 40,
-    `${三好.ships}艘・技量${三好.skill}`);
+  /* 軍船の数は、味方にした水軍衆と湊だけで決まる（第三試作版）。もとは城の商いからも船が出て、
+     三好は四十艘を超えていた。いまは安宅水軍（もとの縁で半分）と兵庫津のぶんである。 */
+  確('畿内の海を扼する三好に、水軍衆と湊のぶんの軍船がある', 三好.ships >= 12
+    && 三好.衆.some((v) => v.id === 'ataka_sui') && 三好.湊.some((v) => v.id === 'hyogo_t')
+    && 三好.ships === [...三好.衆, ...三好.湊].reduce((a, v) => a + v.艘, 0),
+    `${三好.ships}艘・技量${三好.skill}（${[...三好.衆, ...三好.湊].map((v) => `${v.名}${v.艘}`).join('・')}）`);
   確('水軍衆を抱える家は技量も高い', 三好.skill > 55, `技量${三好.skill}`);
-  確('山国の武田に水軍はない', 武田.ships <= 3, `${武田.ships}艘`);
+  確('山国の武田に水軍はない', 武田.ships === 0, `${武田.ships}艘`);
   確('海のある家と無い家で、はっきり差が付く', 三好.ships > 武田.ships * 8,
     `三好${三好.ships}艘 対 武田${武田.ships}艘`);
   console.log(`  （織田 ${織田.ships}艘・技量${織田.skill}）`);
@@ -99,13 +103,31 @@ const 名 = (f) => (s.factions[f] || {}).name || f;
   console.log(`  （小早川 ${H.navalPower(s, 三原.faction).ships}艘 対 河野 ${H.navalPower(s, 川之江.faction).ships}艘`
     + `／迎え撃たれる割 ${(100 * 出 / 3000).toFixed(1)}%）`);
 
-  // 攻める側が海を握っていれば、迎え撃つ船は出てこない
+  /* 水軍衆のいる家は、攻める側が海を握っていても必ず迎え撃つ（第三試作版。ご了承をいただいた決まりの三）。
+     もとは、軍船の力が四割二分に届かない家は湊に留まっていた。 */
   const t = JSON.parse(JSON.stringify(s));
-  for (const c of t.castles.filter((x) => x.faction === "miyoshi")) c.faction = 三原.faction;
+  for (const id of ["ataka_sui", "innoshima", "noshima", "shiwaku"]) t.specials[id] = { state: "支援", faction: 三原.faction, anger: 0, months: 0 };
   let 出2 = 0;
-  for (let i = 0; i < 2000; i++) if (H.seaInterception(t, army, "海路")) 出2++;
-  確('攻める側が海を握れば、迎え撃つ船は出てこない', 出2 === 0,
-    `小早川が三好の海を併せると ${H.navalPower(t, 三原.faction).ships}艘。河野は湊に留まる`);
+  for (let i = 0; i < 400; i++) if (H.seaInterception(t, army, "海路")) 出2++;
+  const 我 = H.渡海の船立て(t, 三原.faction, 4000), 彼 = H.迎え撃つ船立て(t, 川之江.faction);
+  確('水軍衆のいる家は、大きく劣っていても必ず迎え撃つ', 出2 === 400 && 彼.軍力 < 我.軍力 * 0.42 && 彼.衆.length > 0,
+    `小早川${我.軍船}艘（力${Math.round(我.軍力)}） 対 河野${彼.軍船}艘（力${Math.round(彼.軍力)}）で ${(100 * 出2 / 400).toFixed(0)}%`);
+
+  /* 湊の船しか無い家は、数が足りないか、大きく劣れば湊に留まる。
+     伊勢の松ヶ島城を織田に持たせ、神戸家（安濃津の湊の船だけ）に渡らせて測る。 */
+  const u = JSON.parse(JSON.stringify(s)), 松 = u.castles.find((x) => x.name === "松ヶ島城"), 神 = u.castles.find((x) => x.name === "神戸城");
+  松.faction = "oda";
+  const 軍 = { faction: 神.faction, men: 3000, local: 3000, path: [神.id, 松.id], target: 松.id };
+  const 薄い = H.navalPower(u, "oda");
+  確('湊の船が五艘に届かない家は、迎え撃てない', !薄い.衆.length && 薄い.ships > 0 && 薄い.ships < 5 && !H.seaInterception(u, 軍, "海路"),
+    `織田${薄い.ships}艘`);
+  for (const id of ["atsuta", "ominato"]) u.specials[id] = { state: "従属", faction: "oda", anger: 0, months: 0 };
+  const 厚い = H.navalPower(u, "oda"), 神の船 = H.navalPower(u, 神.faction);
+  確('湊を従えて船を増やせば、水軍衆がいなくても迎え撃てる', !厚い.衆.length && 厚い.ships >= 5 && !!H.seaInterception(u, 軍, "海路"),
+    `織田${厚い.ships}艘 対 神戸${神の船.ships}艘`);
+  u.specials.shima_kaizoku = { state: "支援", faction: 神.faction, anger: 0, months: 0 };
+  確('渡る側の軍船に大きく劣れば、湊に留まる', !H.seaInterception(u, 軍, "海路"),
+    `織田${厚い.ships}艘 対 神戸${H.navalPower(u, 神.faction).ships}艘`);
 }
 
 /* ------------- 六、どの家も渡海のときは船を出すこと（船が無いほうが得、を直す）
@@ -140,7 +162,7 @@ const 名 = (f) => (s.factions[f] || {}).name || f;
   const 三好軍 = { faction: 'miyoshi', men: 6000, local: 6000, path: ['sumoto', 'miki'], target: 'miki' };
   let 出2 = 0;
   for (let i = 0; i < 400; i++) if (H.seaInterception(s, 三好軍, '海路')) 出2++;
-  確('海を握る家が渡るなら、船は出てこない', 出2 === 0, `三好→三木 ${(100 * 出2 / 400).toFixed(0)}%`);
+  確('軍船を持たない家へ渡るなら、迎え撃たれない', 出2 === 0 && H.navalPower(s, 'bessho').ships === 0, `三好→三木 ${(100 * 出2 / 400).toFixed(0)}%`);
 
   // 互いに水軍を持つ家どうしは、どちらから渡っても阻まれる
   const 往 = { faction: 'kobayakawa', men: 4000, local: 4000, path: ['mihara', 'kawanoe'], target: 'kawanoe' };

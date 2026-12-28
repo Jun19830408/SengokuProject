@@ -27,6 +27,8 @@ export const SPECIAL_OPTIONS = {
     { key: "支援", cost: 700, desc: "船を与えて水軍とする。維持費がかかるが海路を握る。", gold: 60, comm: 0.34, troops: 320, anger: 0.1, upkeep: 80 },
     { key: "放置", cost: 0, desc: "捨て置く。海賊働きが商いを妨げる。", gold: 0, comm: -0.12, anger: 0.2 },
     { key: "討伐", cost: 520, once: 700, desc: "海賊を討つ。海路は静まるが船手を失う。", gold: 30, comm: 0.1, anger: 0.7 },
+    /* 土地を持たない家が、年月をかけて誘った縁（第三試作版。govern/suigun.js）。選んで結ぶものではないので、画面の手には並べない */
+    { key: "合力", 遠: true, cost: 0, desc: "土地を持たぬまま、船の半分を借りる。月々の銭が要る。", upkeep: 100, anger: 0 },
   ],
   /* 牧（GDD 6.3）。馬は買うものであり、育てるものでもある。
      ここを押さえれば、城の蓄えに馬が積み増される。 */

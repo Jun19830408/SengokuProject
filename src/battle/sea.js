@@ -66,12 +66,12 @@ let 通し = 0;
    その結果をそのまま受け取れるようにしてある。 */
 export function makeFleet(side, gen, 艘, skill, x, y, facing, color, 内訳) {
   const n = 内訳
-    ? { tekko: 内訳.tekko || 0, atake: 内訳.atake || 0, seki: 内訳.seki || 0, kobaya: 内訳.kobaya || 0 }
+    ? Object.fromEntries(SHIP_KINDS.map((k) => [k, 内訳[k] || 0]))
     : 船を並べる(Math.max(1, Math.round(艘)), skill);
   const ships = [];
   let i = 0;
   for (const t of SHIP_KINDS) {
-    for (let k = 0; k < n[t]; k++) {
+    for (let k = 0; k < (n[t] || 0); k++) {
       const st = SHIPS[t];
       ships.push({
         id: `s${++通し}`, t, x, y, facing,
@@ -102,10 +102,15 @@ export function makeFleet(side, gen, 艘, skill, x, y, facing, color, 内訳) {
 export function 並べ直す(f, 置く) {
   const live = f.ships.filter((s) => !s.sunk);
   if (!live.length) return;
-  const 順 = [...live].sort((a, b) => SHIPS[b.t].的 - SHIPS[a.t].的);
-  const 列 = Math.max(3, Math.round(Math.sqrt(順.length * 1.9)));
-  順.forEach((s, i) => {
-    const 段 = Math.floor(i / 列), 位 = i % 列;
+  /* 徴した小舟（兵を運ぶ漁船）は、軍船の後ろに別の列で従う。軍船の列の幅は軍船の数だけで決める。
+     混ぜて並べると、小舟の多い船団ほど軍船が薄く広がり、小早が後ろへ追いやられて、兵を多く連れた側が弱くなった。 */
+  const 順 = [...live].sort((a, b) => SHIPS[b.t].的 - SHIPS[a.t].的), 小舟 = 順.filter((s) => s.t === "kobune");
+  const 軍 = 小舟.length < 順.length ? 順.filter((s) => s.t !== "kobune") : 順, 供 = 軍 === 順 ? [] : 小舟;
+  const 幅 = (n) => Math.max(3, Math.round(Math.sqrt(n * 1.9))), 軍の列 = 幅(軍.length), 供の列 = Math.max(軍の列, 幅(供.length));
+  const 軍の段 = Math.ceil(軍.length / 軍の列);
+  [...軍, ...供].forEach((s, k) => {
+    const 供か = k >= 軍.length, i = 供か ? k - 軍.length : k, 列 = 供か ? 供の列 : 軍の列;
+    const 段 = Math.floor(i / 列) + (供か ? 軍の段 + 0.5 : 0), 位 = i % 列;
     // 中央から外へ振り分ける（大きい船が真ん中に来る）
     const u = ((位 % 2 ? 1 : -1) * Math.ceil(位 / 2)) * 46;
     const v = 段 * 40;
@@ -117,6 +122,10 @@ export function 並べ直す(f, 置く) {
 }
 
 export const fleetShips = (f) => f.ships.filter((s) => !s.sunk).length;
+/* 戦う船だけの数。徴した小舟（兵を運ぶ漁船）は数えない。軍船を持たない船団だけは、小舟をそのまま数える。
+   船団の崩れは、これの減りで見る（漁船が残っていても、軍船が沈めば船戦は終わりである） */
+const 戦う船 = (f) => { const 軍 = f.ships.filter((s) => s.t !== "kobune"); return 軍.length ? 軍 : f.ships; };
+export const 残る軍船の割 = (f) => { const 軍 = 戦う船(f); return 軍.filter((s) => !s.sunk).length / Math.max(1, 軍.length); };
 export const fleetCrew = (f) => f.ships.reduce((a, s) => (s.sunk ? a : a + s.crew), 0);
 export const fleetCrewMax = (f) => f.ships.reduce((a, s) => a + s.crewMax, 0);
 
@@ -167,10 +176,11 @@ export function stepSeaBattle(b, dt) {
     const 引く = f.routed || f.withdraw;
     const 組み合い = !引く && live.some((s) => s.boarding);
     if (dist > 8 && f.order !== "待機" && !組み合い) {
-      const 足 = live.reduce((a, s) => a + SHIPS[s.t].速, 0) / live.length;
+      const 軍 = 戦う船(f).filter((s) => !s.sunk), 漕 = 軍.length ? 軍 : live;     // 船団の足は、軍船の足で決まる
+      const 足 = 漕.reduce((a, s) => a + SHIPS[s.t].速, 0) / 漕.length;
       const 向 = Math.atan2(dy, dx);
       // 帆は風で決まる。追い風なら一.四倍、向かい風なら〇.五五倍ほど。
-      const 帆 = live.reduce((a, s) => a + SHIPS[s.t].帆, 0) / live.length;
+      const 帆 = 漕.reduce((a, s) => a + SHIPS[s.t].帆, 0) / 漕.length;
       const 風 = 1 + 風向き(向) * 0.42 * 海の状.windPow * 帆;
       const v = 足 * clamp(風, 0.5, 1.55) * (0.62 + f.morale / 260) * (f.routed ? 1.2 : 1);
       f.x += (dx / dist) * v * dt;
@@ -237,9 +247,11 @@ export function stepSeaBattle(b, dt) {
       for (const o of foes) for (const e of o.ships) {
         if (e.sunk) continue;
         const d = Math.hypot(e.x - s.x, e.y - s.y);
-        if (d < bd) { bd = d; 的 = { o, e, d }; }
+        // 届く所に軍船がいるかぎり、軍船を狙う（徴した小舟の数が、軍船の盾になって戦の帰趨を変えないように）
+        const w = e.t === "kobune" ? d + 1000 : d;
+        if (d <= st.射 && w < bd) { bd = w; 的 = { o, e, d }; }
       }
-      if (!的 || 的.d > st.射) continue;
+      if (!的) continue;
       s.cool = 2.0 + Math.random() * 1.2;
       // 矢玉。大船ほど多く撃てる。当たりやすさは的の大きさで決まる。
       if (st.矢 > 0) {
@@ -303,12 +315,14 @@ export function stepSeaBattle(b, dt) {
       }
       if (f.order !== "乗り移り") continue;
       if (f.routed || f.withdraw) continue;
+      if (s.t === "kobune") continue;      // 徴した小舟は、鉤縄を掛けに行かない（兵を運ぶだけの舟で、戦力に数えない）
       for (const o of foes) {
         // 退いていく船団に鉤縄は掛からない。舷を寄せる前に離れていく。
         if (o.routed || o.withdraw) continue;
         let 掛かった = false;
         for (const e of o.ships) {
           if (e.sunk || e.boarding) continue;
+          if (e.t === "kobune" && 残る軍船の割(o) > 0 && o.ships.some((v) => v.t !== "kobune")) continue;   // 軍船が残るうちは、小舟に手間を取られない
           if (Math.hypot(e.x - s.x, e.y - s.y) > 28) continue;
           s.boarding = { o, e }; e.boarding = { o: f, e: s };
           掛かった = true;
@@ -322,12 +336,12 @@ export function stepSeaBattle(b, dt) {
   // 五、士気と決着
   for (const f of alive) {
     const live = fleetShips(f);
-    const 割 = live / Math.max(1, f.ships.length);
-    const 燃 = f.ships.filter((s) => !s.sunk && s.fire > 30).length;
+    const 割 = 残る軍船の割(f);
+    const 残 = 戦う船(f).filter((s) => !s.sunk), 燃 = 残.filter((s) => s.fire > 30).length;
     /* 燃えている船の「数」で士気を引いていた。そのため、船が多いほど早く崩れる。
        九十艘を仕立てた船団が十八秒で崩れ、船戦にならなかった。
        目に映るのは何艘燃えているかではなく、どれだけ燃えているかである。割で引く。 */
-    const 燃割 = 燃 / Math.max(1, live);
+    const 燃割 = 燃 / Math.max(1, 残.length);
     f.morale = clamp(f.morale - ((1 - 割) * 2.4 + 燃割 * 7.0) * dt * 手加減 + 0.12 * dt, 0, 100);
     if (!f.routed && (f.morale < 16 || 割 < 0.3)) {
       f.routed = true; f.order = "退く";
@@ -366,7 +380,9 @@ function 沈める(b, f, s, なぜ) {
   if (s.sunk) return;
   s.sunk = true; s.crew = 0; s.hp = 0; s.fire = 0;
   if (s.boarding) { const e = s.boarding.e; if (e) e.boarding = null; s.boarding = null; }
-  f.morale -= 3;
+  /* 船が沈んだときの士気の落ち方は、船団の大きさで割る（八艘の船団で一艘三）。一艘ごとに同じだけ落とすと、
+     同じ船でも将ひとりにまとめた側が、三人に分けた側より早く崩れた。徴した小舟が沈んでも軍船の士気は落ちない。 */
+  const 軍 = 戦う船(f); if (軍.includes(s)) f.morale -= Math.min(4, 24 / Math.max(1, 軍.length));
   b.fx.push({ k: "sink", x: s.x, y: s.y, t: 0, life: 1.6 });
   b.log.push({ t: b.t, text: `${f.gen.name}の${SHIPS[s.t].名}が${なぜ}。` });
   if (b.log.length > 60) b.log.shift();
@@ -385,7 +401,8 @@ export function seaAI(b) {
     const d = Math.hypot(的.x - f.x, 的.y - f.y) || 1;
     /* 小早の多い船団は寄せて焼き、乗り移る。大船の多い船団は間合いを取って撃つ。
        これが海の戦の常道である。 */
-    const 小 = f.ships.filter((s) => !s.sunk && s.t === "kobaya").length / Math.max(1, fleetShips(f));
+    const 小 = f.ships.filter((s) => !s.sunk && s.t === "kobaya").length
+      / Math.max(1, f.ships.filter((s) => !s.sunk && s.t !== "kobune").length);
     const 寄せる = 小 > 0.45 || f.morale > 70;
     const 間 = 寄せる ? 16 : 110;
     f.order = 寄せる && d < 130 ? "乗り移り" : "射かける";

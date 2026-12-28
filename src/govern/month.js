@@ -12,7 +12,9 @@ import { 橋の普請を見る } from "../core/hashi.js";
 import { 付城を築けるか, 付城の普請, 付城の手間, 付城の締め, 付城の限り } from "../core/tsukejiro.js";
 import { 鉄甲 } from "../data/ships.js";
 import { COMING_OF_AGE, bearChild, emergeGenerals, hasHouse, houseName, inheritHouse, isMainClan, is架空, lifeSpan, needsGuardian, ruinedHouse, succeed, 一族の格, 一族の枠, 子の数の限り, 生まれる目, 架空の上限, 親の } from "../core/house.js";
-import { resolveSeaBattle, seaInterception } from "../core/naval.js";
+import { resolveSeaBattle, seaInterception, 寄せる道 } from "../core/naval.js";
+/* 水軍衆の誘いと合力（第三試作版。govern/suigun.js） */
+import { 使者を留める, 海に阻まれる, 海戦の沙汰, 水軍衆の月, 水軍衆の采配 } from "./suigun.js";
 import { findPath, marchMonths, marchMonthsOf, nodeById, roadBetween, 蝦夷の重み } from "../core/paths.js";
 import { courtRank, 旗の下の城数, 天下人の直轄, 天下人の版図, holdsProvince, kenchiCost, kenchiDone, provinceGrip, provincesHeld, runKenchi } from "../core/province.js";
 import { fiefWanted, loyaltyDrift, minGarrison, stipendOf, troopCap , 軍役の器, 出征の余地, 国主を繕う, 寄騎を繕う, 旗頭を繕う, 旗頭の受け持ち, 旗頭の的家, 家の尺を改める } from "../core/rank.js";
@@ -642,6 +644,8 @@ export function advanceMonth(prev, g) {
         }
         r.trust = clamp(r.trust, 0, 100);
       }
+      /* 水軍衆の誘いと合力（第三試作版）。誘いを一月進め、合力の続くかどうかを検める */
+      水軍衆の月(s, { 告げる: (文, 家ら) => { if (家ら.includes(s.player)) events.push(文); } });
       // 調略の進行と成否（GDD 11.2：即時成功にしない）
       const plotBonus = specialBonus(s, s.player, "plot");
       s.plots = s.plots.filter((pl) => {
@@ -923,6 +927,7 @@ export function advanceMonth(prev, g) {
             }
             if (inter) {
               const res = resolveSeaBattle(s, a, inter);
+              海戦の沙汰(s, res.win ? a.faction : inter.by, res.win ? inter.by : a.faction);
               const from = nodeById(a.path[0]), to = nodeById(a.path[1]);
               const txt = res.win
                 ? `${from.name}と${to.name}の間の海で${s.factions[a.faction].name}が${res.foeName}の水軍を破った（${fmt(res.lost)}人を失う）。`
@@ -1405,7 +1410,7 @@ export function advanceMonth(prev, g) {
           const send = Math.min(Math.round(spare * 0.6), c2.local);
           if (send < 200) continue;
           // 他家の領を素通りしては行けない。道が無ければ出さない（GDD 7.1）
-          const 道 = 軍の道(s, a.faction, c2.id, a.target);
+          const 道 = 寄せる道(s, a.faction, c2.id, a.target, 軍の道(s, a.faction, c2.id, a.target));   // 負ける海は渡らない
           if (!道) continue;
           c2.local -= send;
           for (const t2 of take) t2.at = null;
@@ -1772,7 +1777,10 @@ export function advanceMonth(prev, g) {
             },
           });
           調略の采配(s, fid, { 告げる: (t) => { if (関(t)) events.push(t); } });
-          特殊勢力の采配(s, fid, { 告げる: (t) => { if (関(t)) events.push(t); } });
+          /* 海で行き詰まった家は、まず水軍を調える（第三試作版）。ほかの特殊勢力との誼は、そのあと */
+          if (!水軍衆の采配(s, fid, { 告げる: (t) => { if (関(t)) events.push(t); } })) {
+            特殊勢力の采配(s, fid, { 告げる: (t) => { if (関(t)) events.push(t); } });
+          }
         }
         // 気性ごとの振る舞い
         if (fa.temper === "陰謀" && fa.aim && fa.gold > 500 && Math.random() < 0.3 * lv(s).aiPlot) {
@@ -1980,12 +1988,24 @@ export function advanceMonth(prev, g) {
             && [天下の段.上洛, 天下の段.五畿, 天下の段.天下].includes((天下の道.get(fid) || {}).段);
           const 要る余り = (天下の段にある && GOKINAI.includes(c.kuni)) ? 400 : 700;
           if (avail < 要る余り) continue;
+          /* この城から寄せる道。海を渡るなら船戦の勝ち目まで見て、六割に届かなければ陸の道に替える
+             （第三試作版。core/naval.js 寄せる道）。陸の道も無ければ、その城は狙わない */
+          const 路の控え = new Map(), 陸に替えた = new Set();
+          const 路 = (id) => {
+            if (!路の控え.has(id)) {
+              const 素 = 軍の道(s, fid, c.id, id);
+              const 路 = 寄せる道(s, fid, c.id, id, 素, (的id) => 海に阻まれる(s, fid, 的id));
+              if (路 && 路 !== 素) 陸に替えた.add(id);
+              路の控え.set(id, 路);
+            }
+            return 路の控え.get(id);
+          };
           const passable2 = (t2) => {
             /* 他家の領を素通りしてはならない（GDD 7.1）。遊ぶ側の画面には
                この掟が入っていたが、他家の采配には入っていなかった。
                蘆名の軍が二階堂と白河結城の領を素通りして那須を攻める、
                ということが起きていた。 */
-            const path = 軍の道(s, fid, c.id, t2.id);
+            const path = 路(t2.id);
             if (!path) return false;
             /* 遠征の限り（GDD 7.1）。常は六月まで。
 
@@ -2000,6 +2020,7 @@ export function advanceMonth(prev, g) {
               && [天下の段.上洛, 天下の段.五畿, 天下の段.天下].includes((天下の道.get(fid) || {}).段)
               ? 10 : 6;
             if ((marchMonths(c.id, t2.id, fid) || 99) > 遠征の限り) return false;
+            if (陸に替えた.has(t2.id) && (marchMonthsOf(path, fid) || 99) > 遠征の限り) return false;   // 陸へ回った道は、その長さで見る
             for (let i = 1; i < path.length - 1; i++) {
               const mid = s.castles.find((y) => y.id === path[i]);
               if (!mid) return false;
@@ -2045,7 +2066,7 @@ export function advanceMonth(prev, g) {
           const scored2 = reach.map((x) => ({
             x, s2: worth(x)
               /* 段の狙いに沿う城は、遠くとも厭わない。上洛とはそういうものである。 */
-              - (軍の道(s, fid, c.id, x.id) || []).length
+              - (路(x.id) || []).length
                 * (段の上乗せ(天下の道.get(fid), x, { 旗の下か: 旗の下判じ, 京までの歩 }) > 0 ? 0.4 : 1.2)
               + (aim && aim.target === x.id ? 14 : 0) + 弱み(x) + 当たり(x)
               + (己の手(x).some((a2) => a2.先手) ? 30 : 0)        // 先手の後を追う本隊
@@ -2119,7 +2140,7 @@ export function advanceMonth(prev, g) {
           if (!選) continue;
           const cand = 選.x, 見 = 選.見, foeMen2 = 見.守, 先に出た = 選.先に出た, 奇襲で = 選.奇襲で;
           const 要る = 選.要る, 望む = 選.望む;
-          const 攻め道 = 軍の道(s, fid, c.id, cand.id);
+          const 攻め道 = 路(cand.id);
           if (!攻め道) continue;                      // 通れる領が無ければ攻められない
 
           /* 臣従した家は、主家の許しなくして他家を攻められない（GDD 12.2）。
@@ -2267,6 +2288,8 @@ export function advanceMonth(prev, g) {
           const 的ら = s.castles
             .filter((x) => x.faction !== a.faction && !underMyBanner(s, a.faction, x.faction) && !atPeace(s, a.faction, x.faction))
             .map((x) => ({ x, 道: 軍の道(s, a.faction, 陣.id, x.id) }))
+            .filter((v) => v.道 && v.道.length <= 3)
+            .map((v) => ({ ...v, 道: 寄せる道(s, a.faction, 陣.id, v.x.id, v.道) }))      // 負ける海は渡らない
             .filter((v) => v.道 && v.道.length <= 3)
             .sort((p, q) => p.道.length - q.道.length);
           /* 次の城も、出征の見立ての「要る」に届くなら攻め寄せる（もとは城の地の兵の一.四倍） */
@@ -2588,8 +2611,18 @@ export function advanceMonth(prev, g) {
         const 試した = new Set();                     // この月に当たってみた城（兵が揃わなかった城も）
         let 待ちを報せた = false;
         const 避ける = (c2) => 旗頭は断られたか(s, 旗.id, c2.id) || 狙い済み().has(c2.id) || 試した.has(c2.id);
-        const 見立てる = () => 旗頭の狙い(s, 旗, { 道: 軍の道, 旗の下: underMyBanner,
+        /* 旗頭も、船戦の勝ち目が六割に届かない海は渡らない（第三試作版）。渡れずにいることは、
+           同じ城について半年に一度だけ伝える */
+        const 海も見る道 = (s2, f2, a2, b2) => 寄せる道(s2, f2, a2, b2, 軍の道(s2, f2, a2, b2));
+        const 見立てる = (道 = 海も見る道) => 旗頭の狙い(s, 旗, { 道, 旗の下: underMyBanner,
           受け持ち: 旗頭の受け持ち, 的家: 旗頭の的家, 避ける });
+        const 海を告げる = (的) => {
+          const 今 = s.year * 12 + s.month, 前 = (s.旗頭の海待ち || {})[旗.id];
+          if (前 && 前.城 === 的.id && 今 - 前.月 < 6) return;
+          s.旗頭の海待ち = { ...(s.旗頭の海待ち || {}), [旗.id]: { 城: 的.id, 月: 今 } };
+          events.push(`【方面軍】${旗.name}は、海の向こうの${的.name}（${s.factions[的.faction].name}）へ渡れずにいる`
+            + "（船戦の勝ち目が六割に届かない）。水軍衆を味方にするか、陸の道を開けば進める。");
+        };
         /* 許された城（大名が城ごとに許したもの）。手数のぶんだけ順に当たる。 */
         const 許された = () => (s.旗頭の許し || []).filter((x) => x.旗頭 === 旗.id)
           .map((x) => s.castles.find((c2) => c2.id === x.castleId))
@@ -2612,7 +2645,7 @@ export function advanceMonth(prev, g) {
           const 在 = 手勢().find((a) => a.在陣 && !a.sieging && !a.target && !a.relief);
           if (在) {
             const 陣城 = s.castles.find((c2) => c2.id === (在.在陣 || 在.at));
-            const 道 = 陣城 && 軍の道(s, s.player, 陣城.id, 的.id);
+            const 道 = 陣城 && 海も見る道(s, s.player, 陣城.id, 的.id);
             if (陣城 && 道) {
               const 在の将 = (在.gens || []).map((id) => s.generals.find((x) => x.id === id)).filter(Boolean);
               const 見在 = 出征の見立て(s, s.player, 的, 在の将);
@@ -2660,8 +2693,9 @@ export function advanceMonth(prev, g) {
              いるというだけで方面軍が止まる。近い順に当たり、出せる城が見つかる
              まで下っていく。 */
           const 拠ら = s.castles.filter((c2) => 受けの城.has(c2.id))
-            .map((c2) => ({ c2, 道: 軍の道(s, s.player, c2.id, 的.id) })).filter((x) => x.道)
+            .map((c2) => ({ c2, 道: 海も見る道(s, s.player, c2.id, 的.id) })).filter((x) => x.道)
             .sort((a, b) => a.道.length - b.道.length);
+          if (!拠ら.length && s.castles.some((c2) => 受けの城.has(c2.id) && 軍の道(s, s.player, c2.id, 的.id))) 海を告げる(的);
           for (const 発 of 拠ら) {
           const { c2, 道 } = 発;
           const gens3 = s.generals.filter((x) => x.at === c2.id && x.faction === s.player
@@ -2732,7 +2766,12 @@ export function advanceMonth(prev, g) {
         let 残る手 = 手数 - 攻めの手();
         while (残る手 > 0 && 試した.size < 4) {
           let 的 = 許された().find((c3) => !試した.has(c3.id)) || null;
-          if (!的 && 任せ) { const 狙 = 見立てる(); if (狙) 的 = 狙.的; }
+          if (!的 && 任せ) {
+            const 狙 = 見立てる();
+            if (狙) 的 = 狙.的;
+            /* 攻める先が海の向こうにしか無いのなら、動かない訳を伝える */
+            else if (!試した.size) { const 海の先 = 見立てる(軍の道); if (海の先) 海を告げる(海の先.的); }
+          }
           if (!的) break;
           試した.add(的.id);
           if (攻めを立てる(的, 残る手)) 残る手--;
@@ -2832,6 +2871,7 @@ export function advanceMonth(prev, g) {
         }
       }
       s.orders = {};
+      使者を留める(s);                            // 水軍衆を誘っている使者は、成るまでその務めにかかりきりになる
       // 行き合いの野戦を控えている軍は、決着がつくまで城攻めに進ませない。
       // 退いた軍もここで落ちる。
       /* 着いた順（GDD 9.2）。

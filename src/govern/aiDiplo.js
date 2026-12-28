@@ -6,6 +6,7 @@ import { 特殊勢力の可否, 手の届く間 } from "../core/town.js";
 import { 外交を結ぶ, 特殊勢力と結ぶ } from "./commands.js";
 import { diploStat } from "../core/rank.js";
 import { relKey, relOf, factionKoku, 主家, 盟約の相手 } from "../core/state.js";
+import { 約束の内 } from "../core/naval.js";
 import { clamp, 籤 } from "../core/util.js";
 
 /* ==========================================================================
@@ -444,11 +445,14 @@ export function 特殊勢力の采配(s, fid, { 告げる } = {}) {
   const { 町 } = 月の下調べ(s);
   for (const t of TOWNS) {
     const st = s.specials[t.id];
-    if (!st || (st.state && st.state !== "中立")) continue;
+    /* 水軍衆だけは、土地を失った家に付いたままの衆も誼を通じ直せる（第三試作版。船の数が要所で決まるようになったので、
+       要所を取った家が衆を味方にできないままでは筋が通らない） */
+    if (!st || (st.state && st.state !== "中立" && !(t.kind === "水軍衆" && st.state !== "討伐"
+      && st.faction !== fid && !約束の内(s, st)))) continue;
     const 近 = 町[t.id];
     if (!近 || !近.隣 || 近.d > 手の届く間 || 近.隣.faction !== fid) continue;
     if (!特殊勢力の可否(s, t, fid).ok) continue;
-    const 列 = (SPECIAL_OPTIONS[t.kind] || []).filter((o) => !荒.includes(o.key));
+    const 列 = (SPECIAL_OPTIONS[t.kind] || []).filter((o) => !荒.includes(o.key) && !o.遠);
     if (!列.length) continue;
     // 蓄えに応じて、手厚いほうから選ぶ
     const 選 = [...列].sort((a, b) => (b.cost || 0) - (a.cost || 0))

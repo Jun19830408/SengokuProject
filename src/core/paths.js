@@ -1,4 +1,5 @@
 import { CASTLES, TOWNS } from "../data/castles.js";
+import "../data/suigun.js";                  // 足した水軍衆を、下の NODES を作る前に町の一覧へ入れておく
 import { px, py } from "../data/geo.js";
 import { MARCH_PER_MONTH, ROADS, ROAD_SPEED } from "../data/roads.js";
 

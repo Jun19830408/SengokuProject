@@ -559,7 +559,7 @@ console.log('\n── 十六　世に出た者・生まれた子は「本領を�
 }
 
 /* ---- 在陣からの連戦（GDD 6.4）。落とした城に在陣した手勢が、そのまま次へ向かうか。 */
-const 方面の盤 = (的家を指す, 在陣の兵 = 3000) => {
+const 方面の盤 = (的家を指す, 在陣の兵 = 3000, 的家 = null) => {
   const s = initState('oda');
   for (const k of ['尾張', '美濃', '三河', '近江']) {
     for (const c of s.castles.filter((x) => x.kuni === k)) c.faction = 'oda';
@@ -574,7 +574,7 @@ const 方面の盤 = (的家を指す, 在陣の兵 = 3000) => {
   旗頭に任じる(s, 'oda', 旗.id);
   if (的家を指す) {
     const 選 = H.旗頭の的にできる家(s, 旗);
-    H.旗頭の的家を定める(s, 'oda', 旗.id, 選.slice(0, 1));
+    H.旗頭の的家を定める(s, 'oda', 旗.id, 的家 ? 選.filter((f) => f === 的家) : 選.slice(0, 1));
   }
   /* 落としたばかりの城に在陣している、という姿をこしらえる。 */
   const 供 = s.generals.filter((x) => x.faction === 'oda' && !x.lord && x.id !== 旗.id).slice(0, 2);
@@ -592,8 +592,10 @@ console.log('\n── 十七　攻める家を指せば、伺いを立てず在�
 {
   /* 在陣の手勢は、次の城を攻めるに足る兵（城兵の三倍。出征の見立て）を抱えていれば進む。
      もとは三千で囲ませていたが、攻めの物差しを城兵の三倍に改めてからは、三千に近隣から
-     寄せても足りず（松ヶ島城に九千九百余りが要る）、陣を払っていた。一万二千を持たせる */
-  const { s, 旗 } = 方面の盤(true, 12000);
+     寄せても足りず（松ヶ島城に九千九百余りが要る）、陣を払っていた。一万二千を持たせる。
+     攻める家は、近江から陸で届く神戸家を指す（もとは北畠家を指していたが、近江から松ヶ島城へは
+     三河から海を渡る道しか通れず、船の無い織田は渡らなくなった。下の 十七の二） */
+  const { s, 旗 } = 方面の盤(true, 12000, 'kanbe');
   確('攻める家が指してある', H.旗頭の的家(s, 旗).length > 0,
     H.旗頭の的家(s, 旗).map((f) => (s.factions[f] || {}).name).join('・'));
   const u = advanceMonth(s, s);
@@ -606,6 +608,22 @@ console.log('\n── 十七　攻める家を指せば、伺いを立てず在�
   確('月報に方面軍の報せが立つ',
     (u.monthEvents || []).some((x) => /【方面軍】/.test(x)),
     (u.monthEvents || []).filter((x) => /【方面軍】/.test(x))[0] || 'なし');
+}
+
+console.log('\n── 十七の二　攻める家が海の向こうにしか無く、船戦に勝てないなら、渡らずに訳を伝える');
+{
+  const { s, 旗 } = 方面の盤(true, 12000, 'kitabatake');
+  確('攻める家が指してある', H.旗頭の的家(s, 旗).includes('kitabatake'),
+    H.旗頭の的家(s, 旗).map((f) => (s.factions[f] || {}).name).join('・'));
+  const 渡れず = (x) => /【方面軍】.*海の向こう.*渡れずにいる/.test(x);
+  const u = advanceMonth(s, s);
+  const 手 = (u.armies || []).filter((x) => x.旗頭 === 旗.id && x.target);
+  確('負ける海は渡らない', 手.length === 0, 手.length ? 手.map((a) => a.target).join('・') : '出ていない');
+  const 報 = (u.monthEvents || []).filter(渡れず);
+  確('渡れずにいる訳が月報に出る', 報.length === 1, 報[0] || 'なし');
+  const v = advanceMonth(u, u);
+  const 報2 = (v.monthEvents || []).filter(渡れず);
+  確('同じ知らせは毎月は出ない', 報2.length === 0, 報2[0] || '出ていない');
 }
 
 console.log('\n── 十八　家を指していなければ、在陣したまま次の城を願い出る');

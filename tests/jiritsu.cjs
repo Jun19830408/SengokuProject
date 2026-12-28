@@ -97,15 +97,19 @@ console.log('\n── 二　興らない場合');
 
 console.log('\n── 三　月送りの中で起きる');
 {
-  const { s, 者, 空 } = 盤();
-  者.loyal = 0; 者.fief = 0;
-  let t = s;
-  let 起 = null;
-  for (let i = 0; i < 60 && !起; i++) {
-    const r = t.generals.find((g) => g.id === 者.id);
-    if (r) { r.loyal = 0; r.fief = 0; }
-    t = A.advanceMonth(t, t);
-    起 = (t.chronicle || []).find((x) => x.text.includes(`${者.name}が`) && x.text.includes('に入って自立した'));
+  /* 空けておいた城へ、別の者が先に入って家を興すことがある（種を固定していても、月送りの中身が変われば成り行きは変わる）。
+     そのときは盤を作り直して、初めから送る。四度までに、その者が自立する */
+  let t = null, 起 = null, 者 = null, 空 = null;
+  for (let 度 = 0; 度 < 4 && !起; 度++) {
+    const 新 = 盤(); t = 新.s; 者 = 新.者; 空 = 新.空;
+    者.loyal = 0; 者.fief = 0;
+    for (let i = 0; i < 60 && !起; i++) {
+      const r = t.generals.find((g) => g.id === 者.id);
+      if (r) { r.loyal = 0; r.fief = 0; }
+      t = A.advanceMonth(t, t);
+      起 = (t.chronicle || []).find((x) => x.text.includes(`${者.name}が`) && x.text.includes('に入って自立した'));
+      if (!起 && t.castles.find((c) => c.id === 空.id).faction !== 'oda') { console.log(`    （${t.year}年${t.month}月、${空.name}に別の者が先に入った。盤を作り直す）`); break; }
+    }
   }
   確('出奔した者が城に入って自立する', !!起, 起 ? `${起.y}年${起.m}月　${起.text}` : 'なし');
   確('旧主の城が一つ減り、新しい家の城になる', !!起 && t.castles.find((c) => c.id === 空.id).faction !== 'oda');

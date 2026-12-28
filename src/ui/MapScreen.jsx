@@ -88,6 +88,8 @@ import { 記録の訳を読む, 記録の見出し } from "../save/save.js";
 import { 外を押して閉じる } from "./panels.jsx";
 import { rosterCut } from "../core/roster.js";
 import { drawTownMark, 町の印の位置, 町の様子 } from "../core/town.js";
+import { doSasoi, do引き止め, 使者を替える, 海戦の沙汰, 誘いをやめる } from "../govern/suigun.js";
+import { 水軍衆の札, 衆の縁書き } from "./Suigun.jsx";
 import { 特殊勢力の可否 } from "../core/town.js";
 import { findPathVia } from "../core/paths.js";
 
@@ -763,6 +765,13 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
 
   // 特殊勢力（GDD 11.3）
   const doSpecial = (townId, key) => setG((prev) => 政務.doSpecial(prev, townId, key));
+  /* 水軍衆を誘う・引き止める（第三試作版。govern/suigun.js） */
+  const 水軍の下知 = {
+    誘う: (町, 将) => setG((prev) => doSasoi(prev, 町, 将)),
+    やめる: (町) => setG((prev) => 誘いをやめる(prev, 町)),
+    替える: (町, 将) => setG((prev) => 使者を替える(prev, 町, 将)),
+    引き止める: (町, 家) => setG((prev) => do引き止め(prev, 町, 家)),
+  };
 
   // 人事・褒賞（GDD 4.2 / 12.1）
   // 知行を与える／減らす（GDD 6.1）
@@ -814,6 +823,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       a.local = Math.max(0, a.local - 失);
       if (a.rost) rosterCut(a.rost, 失);
       const 勝 = bb.result === "P";
+      if (bb.result !== "日没") 海戦の沙汰(s, 勝 ? s.player : call.by, 勝 ? call.by : s.player);
       const 地 = `${nodeById(call.from).name}と${nodeById(call.to).name}の間の海`;
       const 文 = 勝
         ? `${地}で${s.factions[s.player].name}が${s.factions[call.by].name}の水軍を破った（船${沈}艘・${fmt(失)}人を失う）。`
@@ -3829,7 +3839,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
             onCallAid={(id) => setCallAid(id)} onDiplo={doDiplo} onHime={() => setModal("hime")} onPlot={doPlot}
             onIhou={(fid) => { set移封の相手(fid); setModal("ihou"); }}
             onChokusan={(fid) => { set移封の相手(fid); setModal("chokusan"); }}
-            onSpecial={doSpecial} onReward={reward} onCaptive={doCaptive} onFief={grantFief} onRetire={doRetire} onSettle={settleCaptive} onKenchi={doKenchi} />
+            onSpecial={doSpecial} 水軍の下知={水軍の下知} onReward={reward} onCaptive={doCaptive} onFief={grantFief} onRetire={doRetire} onSettle={settleCaptive} onKenchi={doKenchi} />
         )}
         {modal === "sortie" && selCastle && <SortieDialog g={g} from={selCastle.id} onClose={() => setModal(null)} onGo={launchSortie} />}
         {/* 在陣の軍を次の城へ差し向ける（GDD 6.4）。兵も将も揃っているので、決めるのは行き先だけ。 */}
@@ -3944,7 +3954,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
           if (!t) { setTownSel(null); return null; }
           const 様 = 町の様子(g, t);
           const 可 = 特殊勢力の可否(g, t, g.player);
-          const opts = SPECIAL_OPTIONS[t.kind] || [];
+          const opts = (SPECIAL_OPTIONS[t.kind] || []).filter((o) => !o.遠);
           const 隣 = 可.隣;
           return (
             <div className="modal" {...外を押して閉じる(() => setTownSel(null))}>
@@ -3955,7 +3965,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
                   <span className="pill" style={{ background: 様.色 }}>{t.kind}</span>
                 </div>
                 <div className="row"><span>いまの関係</span>
-                  <span className="v">{様.誼 ? `${様.主名}と${様.誼.state}` : "中立"}</span></div>
+                  <span className="v">{t.kind === "水軍衆" ? 衆の縁書き(g, t) : 様.誼 ? `${様.主名}と${様.誼.state}` : "中立"}</span></div>
                 {様.st.anger > 0 && (
                   <div className="row"><span>反発</span><span className="v">{Math.round(様.st.anger)}</span></div>
                 )}
@@ -3964,8 +3974,8 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
                     <span className="v">{隣.name}（{g.factions[隣.faction].name}）</span></div>
                 )}
                 <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.85, marginTop: 8 }}>
-                  {t.kind === "港" && "船を出し、兵糧を運ぶ。海路を渡る軍の支えとなる。"}
-                  {t.kind === "水軍衆" && "海に生きる者たち。抱えれば軍船が増え、水主の技量も上がる。"}
+                  {t.kind === "港" && "船を出し、兵糧を運ぶ。味方の湊は、わずかながら軍船も出す（従属4艘・同盟3艘・制圧1艘）。"}
+                  {t.kind === "水軍衆" && "海に生きる者たち。海戦に出る軍船の数と水夫の腕は、味方にした水軍衆と湊で決まる。"}
                   {t.kind === "商業都市" && "諸国の品と金の集まる所。押さえれば金が回る。"}
                   {t.kind === "町" && "市の立つ在所。商いがわずかに伸びる。"}
                   {t.kind === "寺社" && "門徒と僧兵を抱える。民の心もここに寄る。"}
@@ -3974,7 +3984,13 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
                   {t.kind === "牧" && "馬を育てる所。押さえれば毎年、春に馬が届く。騎馬を揃える道である。"}
                   {t.kind === "鉄砲鍛冶" && "鉄砲を打つ里。抱えれば毎年、春に鉄砲が届く。商人から買わずに済む。"}
                 </div>
-                <div className="sec">できること</div>
+                {t.kind === "水軍衆" && (
+                  <>
+                    <div className="sec">船</div>
+                    <水軍衆の札 g={g} t={t} 下知={水軍の下知} />
+                  </>
+                )}
+                <div className="sec">{t.kind === "水軍衆" ? "土地を押さえた家にできること" : "できること"}</div>
                 {opts.map((o) => (
                   <div key={o.key} style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.8 }}>
                     <b style={{ color: U.text }}>{o.key}</b>
@@ -3992,6 +4008,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
                   <span style={{ color: U.dim, fontSize: 11 }}>
                     湊も寺社も忍びの里も、その土地に根を張っています。いちばん近い城を
                     押さえている家だけが、その町と誼を通じられます。
+                    {t.kind === "水軍衆" ? "水軍衆だけは、土地を持たない家にも、年月と金をかけて合力を誘う道があります。" : ""}
                   </span>
                 </div>
                 <button className="btn" style={{ width: "100%", marginTop: 12 }}

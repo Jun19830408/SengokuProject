@@ -26,10 +26,11 @@ import { 城の寄親, 守りの寄親 } from "../core/inin.js";
 import { 囲みの様子, 囲んでいる様子, 城に在る軍, 蔵の限り } from "../core/kakomi.js";
 import { is架空 } from "../core/house.js";
 import { 特殊勢力の可否 } from "../core/town.js";
+import { 家の水軍, 水軍衆の札, 衆の縁書き } from "./Suigun.jsx";
 import { 郡の石高ら, 城の郡ら, 郡の治め, 郡代の候補, 郡代の郡, 郡代の者, 郡代の割, 城の年貢の割 } from "../core/gun.js";
 
 /* ------------------------------------------------------------ 城詳細シート */
-export function CastleSheet({ g, castle: c, land, tab, setTab, onClose, onCommand, onTrade, onAppoint, onShirogae, onSortie, onMarchOn, onDisband, onJoinCastle, onHatagashira, onHatagashiraCorps, onHatagashiraRelease, onHatagashiraMato, onYoriki, onCallAid, onDiplo, onPlot, onSpecial, onReward, onCaptive, onFief, onRetire, onSettle, onKenchi, onHime, onIhou, onChokusan, onGundai, 見るだけ }) {
+export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, onClose, onCommand, onTrade, onAppoint, onShirogae, onSortie, onMarchOn, onDisband, onJoinCastle, onHatagashira, onHatagashiraCorps, onHatagashiraRelease, onHatagashiraMato, onYoriki, onCallAid, onDiplo, onPlot, onSpecial, onReward, onCaptive, onFief, onRetire, onSettle, onKenchi, onHime, onIhou, onChokusan, onGundai, 見るだけ }) {
   const f = g.factions[c.faction];
   const gens = g.generals.filter((x) => x.at === c.id && x.faction === c.faction && !x.captive);
   /* この城から出征している者。城には立っていないが、この城の家臣である。
@@ -1975,17 +1976,19 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, onClose, onComman
                     その土地を誰が押さえているかで決まります。<br />
                     近くに自家の城が無ければ話を持ちかける筋がなく、
                     他家の勢力圏であれば、その家を退けねば手は出せません。
+                    ただし水軍衆だけは、年月と金をかけて合力を誘う道があります。
                   </div>
+                  <div style={{ marginBottom: 10 }}><家の水軍 g={g} 家={g.player} /></div>
                   {nearTowns.map(({ t, 可 }) => {
                     const st = g.specials[t.id] || {};
-                    const opts = 可.ok ? (SPECIAL_OPTIONS[t.kind] || []) : [];
+                    const opts = 可.ok ? (SPECIAL_OPTIONS[t.kind] || []).filter((o) => !o.遠) : [];
                     return (
                       <div key={t.id} style={{ borderBottom: `1px solid ${U.line2}`, paddingBottom: 8, marginBottom: 8 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                           <span className="mn" style={{ fontSize: 15 }}>{t.name}</span>
                           <span className="pill" style={{ background: "#8A8478" }}>{t.kind}</span>
                           <span style={{ fontSize: 12, color: U.dim }}>
-                            {st.faction === g.player ? `関係：${st.state}` : st.faction ? `他勢力が${st.state}` : "中立"}
+                            {t.kind === "水軍衆" ? 衆の縁書き(g, t) : st.faction === g.player ? `関係：${st.state}` : st.faction ? `他勢力が${st.state}` : "中立"}
                             {st.anger > 0 ? `／反発${Math.round(st.anger)}` : ""}
                           </span>
                         </div>
@@ -2007,6 +2010,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, onClose, onComman
                             手が届きません。{可.why}。
                           </div>
                         )}
+                        {t.kind === "水軍衆" && <div style={{ marginTop: 6 }}><水軍衆の札 g={g} t={t} 下知={水軍の下知} /></div>}
                       </div>
                     );
                   })}

@@ -5,7 +5,7 @@ import { holdsProvince, kenchiCost, kenchiDone, rankBonus, runKenchi } from "../
 import { fiefOf, fiefRoom, troopCap , 軍役の器, 軍役の増, 城の知行の余地 } from "../core/rank.js";
 import { rosterSync } from "../core/roster.js";
 import { forecast, relKey, 己の盟約, 主を探す, 旗の下に入る, relOf } from "../core/state.js";
-import { 鉄甲船の普請, 鉄甲船を造れるか } from "../core/naval.js";
+import { 約束の内, 縁の割, 衆の主, 衆の出す割, 鉄甲船の普請, 鉄甲船を造れるか } from "../core/naval.js";
 import { 出城の手間, 出城の普請, 出城の普請高 } from "../core/demaru.js";
 import { 橋の普請を見る, 橋の残り } from "../core/hashi.js";
 import { 鉄甲 } from "../data/ships.js";
@@ -761,16 +761,26 @@ export function doPlot(prev, castleId, type, genId, matoId, 離間先) {
    遊ぶ側も他家も、同じ関門（手が届くか・費え）をくぐってここを通る。 */
 export function 特殊勢力と結ぶ(s, actor, townId, key) {
     const t = TOWNS.find((x) => x.id === townId);
+    // あとから足した水軍衆は、古い記録に控えが無い（第三試作版）
+    if (t && !s.specials[townId]) s.specials[townId] = { state: "中立", faction: null, anger: 0, months: 0 };
     const st = s.specials[townId];
     const o = t && (SPECIAL_OPTIONS[t.kind] || []).find((x) => x.key === key);
     const f = s.factions[actor];
-    if (!t || !st || !o || !f) return { ok: false, why: "" };
+    if (!t || !st || !o || !f || o.遠) return { ok: false, why: "" };
     if (f.gold < (o.cost || 0)) return { ok: false, why: "金が足りぬ" };
     const 可 = 特殊勢力の可否(s, t, actor);
     if (!可.ok) return { ok: false, why: 可.why };
+    /* よその家と合力の約束を交わした水軍衆は、約束の明けるまで金では引き戻せない。討つことはできる（第三試作版） */
+    if (約束の内(s, st) && st.faction !== actor && key !== "討伐") {
+      return { ok: false, why: `${(s.factions[st.faction] || {}).name || "他家"}と合力の約束がある（${st.約束.y}年${st.約束.m}月まで）` };
+    }
     f.gold -= o.cost || 0;
     if (o.once) f.gold += o.once;
+    /* 水軍衆の船は、結んだ月から一年かけて出そろう（core/naval.js 衆の出す割）。結ぶ前から出していた分は、そのまま残る */
+    const 前の主 = t.kind === "水軍衆" ? 衆の主(s, t) : null, 前の割 = 前の主 && 前の主.家 === actor ? 衆の出す割(s, t, 前の主) : 0;
     st.state = key; st.faction = actor; st.months = 0;
+    delete st.約束; delete st.敗; delete st.滞; delete st.結;     // 合力の控え（govern/suigun.js）は、新しい縁に持ち越さない
+    if (t.kind === "水軍衆" && 縁の割[key]) st.結 = { y: s.year, m: s.month, 前: 前の割 };
     st.anger = clamp((st.anger || 0) + (o.anger || 0) * 10, 0, 100);
     const lines = [{ text: `${t.name}との関係：中立 → ${key}　${o.desc}` }];
     if (o.once) lines.push({ label: "金銭", before: f.gold - o.once, after: f.gold, unit: "貫" });

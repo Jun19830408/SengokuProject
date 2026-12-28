@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { U, clamp, fmt } from "../core/util.js";
 import { SEA, createSeaBattle, fleetCrew, fleetShips, layoutSea, makeFleet, stepSeaBattle, 並べ直す, 海の状, 海戦を裁く, 風の呼び名, 風向き } from "../battle/sea.js";
 import { drawSea, drawSeaTerrain } from "../battle/seaDraw.js";
-import { SHIPS } from "../data/ships.js";
+import { SHIPS, SHIP_KINDS } from "../data/ships.js";
 /* 海戦の効果音（効果音取り込みの手引き「三」の三・五）。理からは鳴らさず、ここから鳴らす */
 import { 兵の音を掛ける, 効果を止める, 音の列を鳴らす, 終わりの締め } from "./senoto.js";
 
@@ -221,7 +221,7 @@ export function SeaScreen({ ctx, land, onEnd }) {
   const 敵艘 = b.fleets.filter((f) => f.side === "E" && !f.dead).reduce((a, f) => a + fleetShips(f), 0);
 
   const 帳 = (f) => {
-    const n = { tekko: 0, atake: 0, seki: 0, kobaya: 0 };
+    const n = { tekko: 0, atake: 0, seki: 0, kobaya: 0, kobune: 0 };
     for (const s of f.ships) if (!s.sunk) n[s.t]++;
     const 燃 = f.ships.filter((s) => !s.sunk && s.fire > 8).length;
     return { n, 燃 };
@@ -276,12 +276,15 @@ export function SeaScreen({ ctx, land, onEnd }) {
                 <b>{ctx.place}</b>で{ctx.eName}の水軍と行き合いました。渡海を阻まれています。<br />
                 {ctx.立て && (() => {
                   const m = ctx.立て.mine, f2 = ctx.立て.foe;
+                  const 出どころ = (x) => [...(x.衆 || []), ...(x.湊 || [])].map((y) => `${y.名}${y.艘}艘`).join("・");
                   return (
                     <>
-                      こちらの船立て　軍船{m.軍船}艘・徴した小舟{m.徴船}艘（水主の技量{m.skill}）<br />
-                      {m.徴船 > m.軍船 && <b style={{ color: "#B0483C" }}>船の多くは浦から徴した小舟です。漕ぐのは兵であって水主ではありません。</b>}
-                      {m.徴船 > m.軍船 && <br />}
-                      {ctx.eName}の船立て　軍船{f2.軍船}艘・小舟{f2.徴船}艘（技量{f2.skill}）<br />
+                      こちらの船立て　軍船{m.軍船}艘（水夫の腕{m.skill}）{m.徴船 ? `・徴した小舟${m.徴船}艘` : ""}<br />
+                      {出どころ(m) && <span style={{ fontSize: 11 }}>　{出どころ(m)}{m.鉄甲 ? `・鉄甲船${m.鉄甲}艘` : ""}<br /></span>}
+                      {!m.軍船 && <b style={{ color: "#B0483C" }}>軍船が一艘もありません。小舟は兵を渡すだけで、戦力になりません。<br /></b>}
+                      {!!m.徴船 && !!m.軍船 && <span style={{ fontSize: 11 }}>　徴した小舟は兵を渡すためのもので、戦力には数えません。<br /></span>}
+                      {ctx.eName}の船立て　軍船{f2.軍船}艘（水夫の腕{f2.skill}）<br />
+                      {出どころ(f2) && <span style={{ fontSize: 11 }}>　{出どころ(f2)}{f2.鉄甲 ? `・鉄甲船${f2.鉄甲}艘` : ""}<br /></span>}
                     </>
                   );
                 })()}
@@ -322,7 +325,7 @@ export function SeaScreen({ ctx, land, onEnd }) {
                       <button className="btn sm" style={{ padding: "1px 8px" }} onClick={() => setFoeSel(null)}>閉じる</button>
                     </div>
                     <div className="num" style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.6 }}>
-                      {fleetShips(foeF)}艘（{n.tekko ? `鉄甲${n.tekko}・` : ""}安宅{n.atake}・関船{n.seki}・小早{n.kobaya}）／
+                      {fleetShips(foeF)}艘（{船の内訳(n)}）／
                       乗り手{fmt(Math.round(fleetCrew(foeF)))}人／士気{Math.round(foeF.morale)}／技量{foeF.skill}
                       {燃 ? `／${燃}艘炎上中` : ""}{foeF.routed ? "／崩れている" : ""}
                     </div>
@@ -353,7 +356,7 @@ export function SeaScreen({ ctx, land, onEnd }) {
                       {selF.gen.name}の船団 の下知
                     </div>
                     <div className="num" style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.6 }}>
-                      {fleetShips(selF)}艘（{n.tekko ? `鉄甲${n.tekko}・` : ""}安宅{n.atake}・関船{n.seki}・小早{n.kobaya}）／
+                      {fleetShips(selF)}艘（{船の内訳(n)}）／
                       乗り手{fmt(Math.round(fleetCrew(selF)))}人／士気{Math.round(selF.morale)}／技量{selF.skill}
                       {燃 ? `／${燃}艘炎上中` : ""}
                       {向 && !向.dead ? `／${向.gen.name}を狙っている` : ""}
@@ -424,23 +427,24 @@ export function SeaScreen({ ctx, land, onEnd }) {
 
 /* 海戦を組み立てる。渡る側と、迎え撃つ側。
 
-   船立て（naval.js）がそのまま船団になる。軍船に足りぬぶんを浦の小舟で
-   埋めてあるので、水軍を持たぬ家は小早ばかりの船団で戦うことになる。
+   船立て（naval.js）がそのまま船団になる。乗り切れぬ兵のぶんは浦から徴した
+   小舟で渡すが、小舟は戦力にならない。水軍を持たぬ家は、小舟ばかりで海へ出る。
    将が三人いれば三つに分ける。船も将のあいだで按分する。 */
+const 船の内訳 = (n) => SHIP_KINDS.filter((k) => n[k]).map((k) => `${{ tekko: "鉄甲", atake: "安宅", kobune: "徴した小舟" }[k] || SHIPS[k].名}${n[k]}`).join("・");
 function 分ける(内訳, 割) {
   const 出 = [];
-  const 残 = { tekko: 0, ...内訳 };
+  /* 軍船が将の数に足りなければ、割る数を減らす。小舟だけの船団を作ると、軍船の後ろに隠れられない */
+  const 軍船 = SHIP_KINDS.reduce((a, k) => a + (k === "kobune" ? 0 : 内訳[k] || 0), 0);
+  割 = clamp(割, 1, Math.max(1, 軍船));
+  const 残 = Object.fromEntries(SHIP_KINDS.map((k) => [k, 内訳[k] || 0]));
   for (let i = 0; i < 割; i++) {
-    const 最後 = i === 割 - 1;
     const n = {};
-    for (const k of ["tekko", "atake", "seki", "kobaya"]) {
-      n[k] = 最後 ? 残[k] : Math.round((内訳[k] || 0) / 割);
-      残[k] -= n[k];
-    }
+    // 残りを、残る船団の数で割っていく。四捨五入の端数が最後の船団に寄らない
+    for (const k of SHIP_KINDS) { n[k] = Math.round(残[k] / (割 - i)); 残[k] -= n[k]; }
     出.push(n);
   }
   // 一艘も無い船団を作らない
-  return 出.filter((n) => (n.tekko || 0) + n.atake + n.seki + n.kobaya > 0);
+  return 出.filter((n) => SHIP_KINDS.some((k) => n[k] > 0));
 }
 
 export function 海戦を仕立てる(s, army, inter, 地名, pColor, eColor, pName, eName) {
