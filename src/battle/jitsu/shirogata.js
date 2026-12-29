@@ -214,7 +214,9 @@ export function 道をつなぐ(元, 形, 川, 高さ, 水か, 隔て) {
       if (q) つなぎ.push([q.内, q.外, ...均([q.先, ...Q.slice(0, -1).reverse()], 4)]); else { const 近 = 近い所([...つなぎ.map((Z) => Z.slice(2)), ...残.filter((_, i) => i !== k.番 && [...済].some((z) => z.番 === i)).map((r) => r.点)], 末[0], 末[1]); つなぎ.push(均([...Q, ...(近 && 近.d < 90 ? [近.p] : [])], 4)); } 足す(つなぎ[つなぎ.length - 1].slice(q ? 2 : 0)); } 済.add(k); 足す(残[k.番].点); }
   /* 道の無い門 */
   for (const q of 門ら) { if (つなぎ.some((P) => P[0] === q.内)) continue; const P = 網.size ? 門から引く(q, 網, [...つなぎ.map((Z) => Z.slice(2)), ...残.map((r) => r.点)]) : null; if (P) { つなぎ.push(P); 足す(P.slice(2)); } else つなぎ.push([q.内, q.外, q.先]); }
-  const 出 = [...残.map((r) => ({ ...r, 点: r.点.filter((_, i, a) => !i || i === a.length - 1 || i % 2 === 0) })), ...つなぎ.filter((P) => P.length > 1).map((P, i) => ({ 名: `城の道${i + 1}`, 幅: i ? 5 : 7, 点: P }))]; 出.城 = つなぎ; return 出;
+  /* 両の端とも、どこにもつながらない短い切れ端（四百歩まで）は捨てる（城の芯をずらした城で、もとの芯へ来ていた街道の終わりだけが、城の外に残る） */
+  const 切れ端か = (r) => r.点.length * 50 < 450 && [r.点[0], r.点[r.点.length - 1]].every(([x, y]) => { if (x < 60 || y < 60 || x > W - 60 || y > H - 60) return false; const q = 近い所([...つなぎ, ...残.filter((o) => o !== r).map((o) => o.点)], x, y); return !q || q.d > 60; });
+  const 出 = [...残.filter((r) => !切れ端か(r)).map((r) => ({ ...r, 点: r.点.filter((_, i, a) => !i || i === a.length - 1 || i % 2 === 0) })), ...つなぎ.filter((P) => P.length > 1).map((P, i) => ({ 名: `城の道${i + 1}`, 幅: i ? 5 : 7, 点: P }))]; 出.城 = つなぎ; return 出;
 }
 
 /* ---- 段。土地の高さに足す分（曲輪の高さ・堀の深さ・門の坂）。x・y は芯から ---- */

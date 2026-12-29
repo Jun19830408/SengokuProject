@@ -19,7 +19,7 @@
    隊の代表点（将と旗）の立ち所は、これまでどおり門の前（engine.js 城門を破る）。
 
    絵だけの話ではなく盤の決まりなので、乱数は引かない（組ごとに決まった散らばり）。数はすべて仮。 */
-import { axisOf, fromUV, toUV, gateOpenU, 枡形の切れ目, 見通せる, 門の外の限, 門の内向き } from "./castleMap.js";
+import { axisOf, fromUV, toUV, inLayer, gateOpenU, 枡形の切れ目, 見通せる, 門の外の限, 門の内向き } from "./castleMap.js";
 import { ROW, SP } from "./corps.js";
 import { ARM_STATS, passable, terrainAt } from "./field.js";
 
@@ -127,6 +127,7 @@ export function 打ち手の数(c) { const 役 = 組の役ら(c); let n = 0; for
 
 /* 席に就く頃か。隊の芯が、堀（内の門なら枡形の口）の外の百二十歩の内まで来たら就く。そこまでは陣形のまま寄せる */
 export function 席に就く頃か(m, l, g, c) {
+  if (m.折 && !g.出城 && g.layer > 0 && !inLayer(m, m.layers[g.layer - 1], c.x, c.y)) return false;      // ひとつ外の曲輪の塀の外からは、まだ就かない
   const D = 寸法(m, l, g), p = toUV(D.a, c.x - m.cx, c.y - m.cy), 端 = (D.堀外 != null ? D.堀外 : D.v2) + 120;
   return p.v > D.a.half - 10 && p.v < 端 && Math.abs(p.u - D.開) < 320;
 }
@@ -185,6 +186,21 @@ export function 門攻めに就く(b, m, l, g, c) {
   }
   c.門席 = { 門: g, 図: m, 数: 生.length, 岸段, 向き: S.D.向き, 守: 初 ? null : 今.守, 守刻: 初 ? -1 : 今.守刻 };
 }
+/* 前の席の組がまだ塀の向こうや遠くにいて、後ろの席に着いた組がいるときは、席を替わる（一秒ごとに見る）。替わらないと、枡形の中の二席を持つ組が
+   城を回って来るまで、門の前に着いた隊が門を打てなかった（石山本願寺で七十秒余り）。いちど替わった組は、三秒は替わらない */
+export function 席を詰める(b, c) {
+  const S = c.門席; if (!S || b.t < (S.詰刻 || 0)) return; S.詰刻 = b.t + 1;
+  const 列 = c.squads.filter((q) => q.men > 0 && q.門席 && q.門席.役 === "打" && q.門席.番 >= 0 && !q.engaged).sort((x, y) => x.門席.番 - y.門席.番);
+  const 隔 = (q, s) => Math.hypot(q.x - s.x, q.y - s.y), 見 = (q) => !!(q.席見 && q.席見.可), 替 = (q) => b.t - (q.席替刻 == null ? -9 : q.席替刻) >= 3;
+  for (let i = 0; i < 列.length - 1; i++) {
+    const q0 = 列[i], 席0 = q0.門席, D0 = 隔(q0, 席0);
+    if (!替(q0) || !(D0 > 130 || (D0 > 60 && !見(q0)))) continue;
+    let 選 = -1, 近 = Infinity;
+    for (let j = i + 1; j < 列.length; j++) { const q = 列[j], d = 隔(q, 席0); if (!見(q) || !替(q) || !(隔(q, q.門席) < 30 || d < D0 * 0.6)) continue; const 点 = (q.門席.段 - 席0.段) * 40 + d; if (点 < 近) { 近 = 点; 選 = j; } }
+    if (選 < 0) continue;
+    const q1 = 列[選], 席1 = q1.門席; q0.門席 = 席1; q1.門席 = 席0; q0.席見 = q1.席見 = null; q0.席替刻 = q1.席替刻 = b.t; 列[i] = q1; 列[選] = q0;
+  }
+}
 export function 門席を解く(c) {
   if (!c.門席) return;
   c.門席 = null;
@@ -207,6 +223,33 @@ export function 門席への道(m, l, g, x, y, 席) {
   if (!中 && !塀中) return null;                                     // 枡形の外から外へ
   if (塀中 || 筋の内) return fromUV(m, D.a, 筋, D.v2 + 9);
   return fromUV(m, D.a, 筋, D.v1 - 9);
+}
+
+/* 門のまわりの細かい道の図（八歩の升）。枡形の塀と堀のあいだの帯は十歩ほどしか無く、二十二歩の升目（castleMap.js buildNav）には道として
+   現れないので、そこへ入り込んだ組は出られず、門前の席の番を持ったまま止まっていた（芥川山城の東の口）。止まった組が出たときに門ごとに一度だけ
+   作り、枡形の口の外の一点へ下る道の、先の見える所を返す（升四、五つ先まで）。図の外や、着けない所なら null */
+const 細 = 8;
+export function 席への細道(m, l, g, x, y) {
+  const D = 寸法(m, l, g), e = 寸の控え.get(g), { a } = D, 立てる = (px, py) => passable(px, py) && !立てぬ[terrainAt(px, py)];
+  if (!e.細) {
+    const u0 = g.off - 184, v0 = D.v0 - 4, W = 46, H = Math.ceil(((D.堀外 != null ? D.堀外 : D.v2) + 100 - v0) / 細), 距 = new Int16Array(W * H).fill(-2);
+    const 所 = (i, j) => fromUV(m, a, u0 + (i + 0.5) * 細, v0 + (j + 0.5) * 細);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const p = 所(i, j); if (立てる(p.x, p.y)) 距[j * W + i] = -1; }
+    const 源 = [Math.floor(((D.枡 ? D.口 : g.off) - u0) / 細), Math.floor((D.v2 + 8 - v0) / 細)], 列 = [];
+    for (const [di, dj] of [[0, 0], [1, 0], [-1, 0], [0, 1]]) { const k = (源[1] + dj) * W + 源[0] + di; if (距[k] === -1) { 距[k] = 0; 列.push(k); break; } }
+    for (let q = 0; q < 列.length; q++) { const k = 列[q], i = k % W, j = (k / W) | 0, p = 所(i, j);
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = i + di, nj = j + dj, nk = nj * W + ni; if (ni < 0 || nj < 0 || ni >= W || nj >= H || 距[nk] !== -1) continue;
+        const r = 所(ni, nj); if (立てる((p.x + r.x) / 2, (p.y + r.y) / 2)) { 距[nk] = 距[k] + 1; 列.push(nk); } } }
+    e.細 = { u0, v0, W, H, 距, 所 };
+  }
+  const { u0, v0, W, H, 距, 所 } = e.細, p = toUV(a, x - m.cx, y - m.cy), i0 = Math.floor((p.u - u0) / 細), j0 = Math.floor((p.v - v0) / 細);
+  let k = -1, bd = Infinity;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = i0 + di, j = j0 + dj; if (i < 0 || j < 0 || i >= W || j >= H || 距[j * W + i] < 0) continue; const c = 所(i, j), d = Math.hypot(c.x - x, c.y - y); if (d < bd) { bd = d; k = j * W + i; } }
+  if (k < 0 || 距[k] === 0) return null;
+  const 見える = (c) => { const L = Math.hypot(c.x - x, c.y - y), n = Math.ceil(L / 4); for (let s = 1; s <= n; s++) if (!立てる(x + (c.x - x) * s / n, y + (c.y - y) * s / n)) return false; return true; };
+  let 先 = 所(k % W, (k / W) | 0);
+  for (let n = 0; n < 5 && 距[k] > 0; n++) { const i = k % W, j = (k / W) | 0; let nk = -1; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = i + di, nj = j + dj; if (ni >= 0 && nj >= 0 && ni < W && nj < H && 距[nj * W + ni] === 距[k] - 1) { nk = nj * W + ni; break; } } if (nk < 0) break; k = nk; const c = 所(k % W, (k / W) | 0); if (n === 0 || 見える(c)) 先 = c; else break; }
+  return { x: 先.x, y: 先.y };
 }
 
 /* 門を打つ手。{ 手: 門の前と、その後ろで交代を待つ打ち手の人数, 前: いま門の前に着いている人数 }。

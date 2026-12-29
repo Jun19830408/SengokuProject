@@ -26,7 +26,7 @@ const 川の上げ = 0.5;                                            // 堀に�
 export function 折の形(m, 開き口) {
   const t = m.t, 折 = m.折, o = m.layers[0], 門を = (g) => ({ 元: g, face: g.face, 軸: g.軸 || null, off: g.off, w: g.w, masu: g.masu || 0, open: g.open, 開: 開き口(g) });
   const 幅 = o.堀 ? o.堀.幅 : 0, 外 = [折.広がり.w, 折.広がり.h];
-  const 輪ら = m.layers.filter((l) => l.堀).map((l) => { const R = l.堀; return { 層: l.i, 形: R.形, 内: R.内, 幅: R.幅, 水: R.種 === "moat", 切岸: !!R.切岸,
+  const 輪ら = m.layers.filter((l) => l.堀).map((l) => { const R = l.堀; return { 層: l.i, 形: R.形, 内: R.内, 幅: R.幅, 外枠: R.外枠 || null, 水: R.種 === "moat", 切岸: !!R.切岸,
     掘る: R.掘る || null, 橋: l.gates.map((g) => { const u = 開き口(g), v0 = g.軸.half + t + g.masu + R.内; return { a: g.軸, u0: u - g.w * 0.8, u1: u + g.w * 0.8, v0, v1: v0 + R.幅 }; }) }; });
   const 出城 = m.出城 ? { x: m.出城.ox, y: m.出城.oy, hw: m.出城.hw, hh: m.出城.hh, 堀: m.出城.堀, 口: m.出城.口, 上: 11, 門: m.出城.gates.map(門を) } : null;
   const 形 = { 折: true, 平: m.坂 <= 0, m, x: m.cx, y: m.cy, t, 坂: m.坂, 域r: m.域 ? m.域.r : 折.域r, 出: o.masu + t + 8, 幅, 内: 外.map((v) => v - 幅), 外, 空堀: !!m.moat.空堀, 出城, 輪ら, 台ら: 折.台ら, 縄: 折.縄,
@@ -40,7 +40,7 @@ const 段を積む = (形, 差) => { let 上 = 0; 形.段差 = 差; 形.段上 =
 
 /* 城の堀（いちばん外の際）からの隔たり */
 export function 折の隔たり(形, x, y) {
-  let d = Infinity; for (const R of 形.輪ら) { const v = 隔(R.形, x, y) - R.内 - R.幅; if (v < d) d = v; }
+  let d = Infinity; for (const R of 形.輪ら) { if (R.外枠) continue; const v = 隔(R.形, x, y) - R.内 - R.幅; if (v < d) d = v; }
   if (d === Infinity) d = 隔(形.層[0].形, x, y) - 形.t;
   const q = 形.出城; return q ? Math.min(d, 矩の隔たり(x - q.x, y - q.y, q.hw + 形.t + q.堀, q.hh + 形.t + q.堀)) : d;
 }
@@ -53,7 +53,7 @@ const 橋か = (R, x, y) => { for (const B of R.橋) { const { u, v } = 軸へ(B
 /* 山と丘の城の堀は、平らな土地に続く側だけに掘る（R.掘る … その側の辺。無ければ、ぐるりと掘る）。残りの側は、斜面を削り落とした切岸だけ。一 … 掘る、〇 … 掘らない */
 const 掘る割 = (R, x, y) => { if (R.切岸) return 0; if (!R.掘る) return 1; let 良 = 0; for (const e of R.掘る) { const s = (x - e.ax) * e.ux + (y - e.ay) * e.uy, d = (x - e.ax) * e.nx + (y - e.ay) * e.ny; if (d > -4) 良 = Math.max(良, sm(-34, 6, Math.min(s, e.L - s))); } return 良; };
 /* 水堀の水の上か（橋の上なら否）。背中越しの足もと（ashimoto.js）が見る */
-export const 折の水か = (形, x, y) => { for (const R of 形.輪ら) if (R.水) { const e = 隔(R.形, x, y) - R.内; if (e > 0 && e < R.幅 && 橋か(R, x, y) < 0.5) return true; } return false; };
+export const 折の水か = (形, x, y) => { for (const R of 形.輪ら) if (R.水) { const e = 隔(R.形, x, y) - R.内; if (e > 0 && e < R.幅 && 橋か(R, x, y) < 0.5 && !(R.外枠 && 隔(R.外枠, x, y) > 0)) return true; } return false; };
 
 /* 城の内で、草の生えない所か（本丸・門の内外と枡形・出城・塀の足もと）。所は芯から */
 export function 折の土か(形, x, y) {
@@ -76,7 +76,7 @@ export function 折の元を整える(元, 層, 形) {
   const 岸 = 並べて(内, 0.5), 戻 = clamp((並べて(内, 0.95) - 並べて(内, 0.05)) / 0.03, 200, 560);
   for (let o = 0; o < N; o++) { const d = 隔値[o]; 出[o] = 平 ? (d > 60 + 戻 ? 自[o] : mix(岸, 自[o], sm(60, 60 + 戻, d))) : mix(均[o], 自[o], sm(60, 260, d)); }
   const 読む = (V) => (x, y) => { const a = clamp(x / s, 0, w - 1.001), b = clamp(y / s, 0, h - 1.001), i = a | 0, j = b | 0, u = a - i, v = b - j, o = j * w + i; return (V[o] * (1 - u) + V[o + 1] * u) * (1 - v) + (V[o + w] * (1 - u) + V[o + w + 1] * u) * v; };
-  const 高さ = 読む(出), 今の水 = 水まで(層.水), 昔 = 昔の川(形, 読む(均), 岸, 隔て), 川 = [...先細り(本流へ(元.川, 今の水), 元.FW, 元.FH, 今の水), ...昔];
+  const 高さ = 読む(出), 今の水 = 水まで(層.水), 昔 = 昔の川(形, 読む(均), 岸, 隔て), 川 = [...川を堀へ(先細り(本流へ(元.川, 今の水), 元.FW, 元.FH, 今の水), 形, 岸, 隔て), ...昔];
   層.板 = { ...板, V: 出, 刻: 1 };
 
   /* 森。平城は堀の外百三十歩まで、山の城は曲輪のきわだけ伐る（残りは、起こしたあとで 折を開く） */
@@ -95,9 +95,21 @@ function 昔の川(形, 地, 岸, 隔て) {
     return { 名: r.名, 幅: r.幅, 河原: r.河原 || 0, 点: Q.map((p, k) => [p[0], p[1], 位[k]]) }; });
 }
 
+/* 平城の水堀を横切る細い流れ。堀が受けて、向こうの岸からまた流れ出る（曲輪の中には、川を通さない）。水の位は、堀のそばでは堀の水面に合わせる */
+function 川を堀へ(川ら, 形, 岸, 隔て) {
+  const 広 = Math.max(0, ...形.輪ら.filter((R) => R.水).map((R) => R.幅)), 城 = 岸 - 水の下がり + 川の上げ, 名ら = new Set(); if (!形.平 || !広) return 川ら;
+  const 出 = 川ら.flatMap((r) => {
+    const P = []; r.点.forEach((a, i) => { const b = r.点[i + 1]; P.push(a); if (b) { const n = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 24); for (let k = 1; k < n; k++) P.push([0, 1, 2].map((q) => mix(a[q], b[q], k / n))); } });
+    const 隔 = P.map((p) => 隔て(p[0], p[1])); if (!隔.some((d) => d < -広 * 0.9)) return [r];
+    const 片 = []; let 今 = null; P.forEach((p, k) => { if (隔[k] > -広 * 0.5) { if (!今) { 今 = { 点: [], 頭: k > 0, 尾: false }; 片.push(今); } 今.点.push([p[0], p[1], mix(城, p[2], sm(60, 700, 隔[k]))]); } else { if (今) 今.尾 = true; 今 = null; } });
+    return 片.filter((q) => q.点.length > 2).map((q, i) => { const L = q.点; if (q.頭) for (let k = 1; k < L.length; k++) L[k][2] = Math.min(L[k][2], L[k - 1][2]); else for (let k = L.length - 2; k >= 0; k--) L[k][2] = Math.max(L[k][2], L[k + 1][2]);
+      const 名 = i ? `${r.名}の${i + 1}` : r.名; 名ら.add(名); return { ...r, 名, 点: L }; }); });
+  形.注ぐ = 名ら; return 出;
+}
+
 /* 昔の川の水の濃さ（buhin.js 水の帯 の「浅さ」）。城のそばでは負の数を渡して、堀と同じ色の、下の透けない水にする（fude.js 水面）。
    透ける水のままだと、下に敷いた堀の水面の升目が、川の中に段々に見えてしまう */
-const 川の浅さ = (形) => { const 名ら = new Set((形.縄.川 || []).map((r) => r.名)), 広 = Math.max(0, ...形.輪ら.map((R) => R.幅)); return 名ら.size ? (x, y, r) => (名ら.has(r.名) ? mix(-0.3, 0.25, sm(40, 320, 折の隔たり(形, x - 形.x, y - 形.y) - 広)) : 0.25) : null; };
+const 川の浅さ = (形) => { const 名ら = new Set([...(形.縄.川 || []).map((r) => r.名), ...(形.注ぐ || [])]), 広 = Math.max(0, ...形.輪ら.map((R) => R.幅)); return 名ら.size ? (x, y, r) => (名ら.has(r.名) ? mix(-0.3, 0.25, sm(40, 320, 折の隔たり(形, x - 形.x, y - 形.y) - 広)) : 0.25) : null; };
 
 /* ---- 段。起こした盤（八歩おき）の、城のところの高さを書き入れる ---- */
 export function 折の段を付ける(V, 素, gw, gh, s, 形0, 地) {
@@ -134,7 +146,7 @@ export function 折の段(形, 外段 = null) {
     let v = 外段 ? 外段(x, y) : 0, 前 = -Infinity;
     for (const l of 層) { const d = 隔(l.形, x, y), R = l.堀; if (d > 260) break;
       let 外 = v;
-      if (R) { const e = 隔(R.形, x, y) - R.内, 土居 = 前 > -22 && 前 < 10 && d > 12;      // 土居 … 内の堀が外の曲輪の塀に突き当たる所。塀の下は掘らない
+      if (R) { const e = 隔(R.形, x, y) - R.内, 土居 = 前 > -22 && (d > 12 || 前 >= 10);      // 土居 … 内の堀が外の曲輪の塀に突き当たる所。塀の下と、その外は掘らない
         if (e < 0 && !堀だけ) v = 外 = l.下;
         if (e < R.幅 && d > -1 && !R.切岸 && !土居) { const 掘 = Math.min(台を離れ(l, x, y), (R.幅 - e) / 岸の坂) * (1 - 橋か(R, x, y)) * 掘る割(R, x, y); if (掘 > 0) v = 外 = mix(v, 堀だけ ? 底(R, l) - l.下 : 底(R, l), Math.min(1, 掘)); } }
       if (!堀だけ) { if (d < t) v = 立つ ? (d < 5 ? l.上 : l.下) : mix(l.上, 外, sm(-9, -1, d));      // 段は塀の線の内寄りで落とす。石垣や土塁の面（shiroe.js）の裏に隠れる
@@ -150,6 +162,8 @@ export function 折の段(形, 外段 = null) {
    城の外は、曲輪の足もとから 盛り・切り の傾きより急にならないように、もとの土地を切り盛りした高さ。門の先は、登って来られる緩さの坂にする。
    返すものは、城の外の土地の高さと台丈の差 */
 const 門前の坂0 = 0.2, 門前の先0 = 260;                          // 門の先の坂のいちばん急な傾きと、その長さ（尾根の城では、縄の 坂・坂の先 で、もとの尾根なりに急にする）
+const 坂の候補 = [[門前の坂0, 門前の先0], [0.26, 260], [0.33, 220], [0.4, 180], [0.5, 120], [0.6, 90]];      // 門ごとに試す、坂の傾きと長さ
+const 門前の盛り = 12;                                          // 門から百三十歩より先で、坂のために盛る（削る）高さの限り。山なりの急な所へ、細長い土手を伸ばさない
 const 門脇の坂 = 0.75;                                          // 門の先の坂の、両脇の落ち（尾根なりに丸く落とす）
 const 段の縁 = 1.15;                                           // 同じ曲輪の中の、高さの違う平らどうしの境の傾き（土手や低い石垣の代わり。城の内なので、足には効かない）
 function 山の台(形, 台, V, 素, 升ごと, 引く) {
@@ -164,9 +178,17 @@ function 山の台(形, 台, V, 素, 升ごと, 引く) {
   const 基を = (x, y) => { let 和 = 0, 重 = 0; 台ら.forEach((q, i) => { const g = 1 / (Math.max(0, 隔(q.形, x, y) - 26) + 1.5) ** 2; 和 += 元[i] * g; 重 += g; }); return 和 / 重; };
   /* 外の門の先。門の前の台の端から、足もとの高さを起点に、門前の坂 より急にならないようにする */
   const 門先 = 形.層[0].門.map((g) => { const p = 軸から(g.軸, g.開, g.軸.half + 形.t * 2 + g.masu); return { g, v0: 門先のv(形, g) - 4, z: 基を(p.x, p.y) }; });
-  const 門前の坂 = 形.縄.坂 ?? 門前の坂0, 門前の先 = 形.縄.坂の先 ?? 門前の先0;
-  const 坂に = (h, x, y) => { for (const { g, v0, z } of 門先) { const { u, v } = 軸へ(g.軸, x, y), e = v - v0, 横 = Math.abs(u - g.開) - g.w * 0.8 - Math.max(0, e) * 0.12; if (e < -40 || e > 門前の先 + 120 || 横 > 90) continue; const s = 門前の坂 * Math.max(0, e) + 門脇の坂 * Math.max(0, 横 + 14) ** 2 / (Math.max(0, 横 + 14) + 26); h = mix(clamp(h, z - s, z + s), h, Math.max(sm(8, 90, 横), sm(門前の先, 門前の先 + 120, e))); } return h; };
-  const 外形 = 形.層[0].形;
+  const 外形 = 形.層[0].形, 坂の丈 = (h, z, e, 横, 坂, 先) => { const s = 坂 * Math.max(0, e) + 門脇の坂 * Math.max(0, 横 + 14) ** 2 / (Math.max(0, 横 + 14) + 26); if (形.縄.坂 != null) return mix(clamp(h, z - s, z + s), h, Math.max(sm(8, 90, 横), sm(先, 先 + 120, e))); const 差 = clamp(h, z - s, z + s) - h, 限 = mix(90, 門前の盛り, sm(10, 130, e)); return mix(h + Math.sign(差) * 限 * (1 - Math.exp(-Math.abs(差) / 限)), h, Math.max(sm(8, 90, 横), sm(先, 先 + 120, e))); };
+  /* 縄に坂の指定が無ければ、門ごとに 坂の候補 を門の先の筋で試し、いちばん急な四十八歩が、いちばん緩くなるものを選ぶ。もとの山肌が急な所で門のきわだけを
+     緩くすると、その先がもとの山肌より急になるため */
+  const V片 = new Float32Array(台.length); 升ごと((o, k) => { V片[o] = V[k]; });
+  for (const q of 門先) {
+    if (形.縄.坂 != null) { q.坂 = 形.縄.坂; q.先 = 形.縄.坂の先 ?? 門前の先0; continue; }
+    const 元 = []; for (let e = 0; e <= 456; e += 8) { const { x, y } = 軸から(q.g.軸, q.g.開, q.v0 + e), 離 = 折の隔たり(形, x, y), 自 = mix(引く(台, x, y), 引く(V片, x, y), sm(20, 150, 離)), 外離 = 隔(外形, x, y), f = Math.max(0, 外離 - 13), 基 = 基を(x, y); 元.push(外離 > 300 ? 自 : clamp(自, 基 - 盛り * f, 基 + 切り * f)); }
+    let 良 = Infinity; for (const [坂, 先] of 坂の候補) { const z = 元.map((h, i) => 坂の丈(h, q.z, i * 8, -20, 坂, 先)); let 急 = 0; for (let i = 0; i + 6 < z.length; i++) 急 = Math.max(急, Math.abs(z[i + 6] - z[i]) / 48); if (急 < 良 - 0.02) { 良 = 急; q.坂 = 坂; q.先 = 先; } }
+    q.急 = 良;
+  }
+  const 坂に = (h, x, y) => { for (const { g, v0, z, 坂, 先 } of 門先) { const { u, v } = 軸へ(g.軸, x, y), e = v - v0, 横 = Math.abs(u - g.開) - g.w * 0.8 - Math.max(0, e) * 0.12; if (e < -40 || e > 先 + 120 || 横 > 90) continue; h = 坂の丈(h, z, e, 横, 坂, 先); } return h; };
   升ごと((o, k, x, y) => { let 近 = Infinity, 奥 = -1, 壁 = Infinity; const 離 = 折の隔たり(形, x, y), 自 = mix(素[k], V[k], sm(20, 150, 離));
     for (const l of 形.層) { const d = 隔(l.形, x, y); 壁 = Math.min(壁, Math.abs(d)); if (d > 0) break; 奥 = l.i; }
     for (const q of 台ら) 近 = Math.min(近, 隔(q.形, x, y));

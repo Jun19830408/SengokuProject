@@ -9,8 +9,9 @@
 import { 隔, 最寄り, ぐるり, 軸へ, 軸から } from "./kuruwa.js";
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-/* 内の際からの隔たり。〇より大きく 幅 までが堀の帯 */
-export const 輪の隔 = (R, dx, dy) => 隔(R.形, dx, dy) - R.内;
+/* 内の際からの隔たり。〇より大きく 幅 までが堀の帯。奥の曲輪の堀は、外の曲輪の塀の内にしか無い（外枠 … 外の曲輪の輪郭。塀から外は、
+   堀の外の岸より外とみなす。尾根の城では、奥の堀が外の塀に突き当たり、その先は大手門の前へ出てしまう） */
+export const 輪の隔 = (R, dx, dy) => { const d = 隔(R.形, dx, dy) - R.内; if (!R.外枠 || d > R.幅) return d; const e = 隔(R.外枠, dx, dy); return e > 0 ? R.幅 + Math.max(e, 0.01) : d; };
 export const 形の側 = (R, dx, dy) => { const d = 輪の隔(R, dx, dy); return d <= 0 ? 0 : d <= R.幅 ? 1 : 2; };
 /* 橋（土橋）の上か。余 … 両脇を狭めて見る */
 export function 橋の上(R, dx, dy, 余 = 0) {
@@ -18,33 +19,41 @@ export function 橋の上(R, dx, dy, 余 = 0) {
   return null;
 }
 export const 形の水か = (R, dx, dy) => { const d = 輪の隔(R, dx, dy); return d > 0 && d <= R.幅 && !橋の上(R, dx, dy); };
-/* 線が、橋でない堀に掛かるか。隔たりだけ先へ飛んで見る */
+/* 線が、橋でない堀に掛かるか。隔たりだけ先へ飛んで見る。出だしの十二歩は細かく見る（五歩ごとでは、橋の脇の小さな堀の角を見落とし、そこに当たった組が
+   止まり続けた。深志城の本丸門） */
 export function 形を跨ぐか(R, ax, ay, bx, by) {
   const L = Math.hypot(bx - ax, by - ay), ux = L ? (bx - ax) / L : 0, uy = L ? (by - ay) / L : 0;
   for (let s = 0; ; ) {
     const x = ax + ux * s, y = ay + uy * s, d = 輪の隔(R, x, y);
-    if (d > 0 && d <= R.幅) { if (!橋の上(R, x, y)) return true; if (s >= L) return false; s = Math.min(L, s + 5); }
-    else { if (s >= L) return false; s = Math.min(L, s + Math.max(5, d > 0 ? d - R.幅 : -d)); }
+    if (d > 0 && d <= R.幅) { if (!橋の上(R, x, y)) return true; if (s >= L) return false; s = Math.min(L, s + (s < 12 ? 2 : 5)); }
+    else { if (s >= L) return false; s = Math.min(L, s + Math.max(s < 12 ? 2 : 5, d > 0 ? d - R.幅 : -d)); }
   }
 }
-/* 堀の外の岸に沿って回る道。輪ごとに一度だけ作る */
+/* 堀の外の岸に沿って回る道。輪ごとに一度だけ作る。塞 … 外の曲輪の塀に突き当たって、岸を回れない所の数（始めからの積み上げ） */
 const 外の道 = (R) => {
   if (R.外道) return R.外道;
   const 点 = ぐるり(R.形, R.内 + R.幅 + 8, 24); let s = 0;
-  点.forEach((p, i) => { p.距 = s; const q = 点[(i + 1) % 点.length]; s += Math.hypot(q.x - p.x, q.y - p.y); });
-  return (R.外道 = { 点, 周: s });
+  let 塞 = 0;
+  点.forEach((p, i) => { p.距 = s; if (R.外枠 && 隔(R.外枠, p.x, p.y) > -8) 塞++; p.塞 = 塞; const q = 点[(i + 1) % 点.length]; s += Math.hypot(q.x - p.x, q.y - p.y); });
+  return (R.外道 = { 点, 周: s, 塞 });
 };
 const いちばん近い = (点, x, y) => { let k = 0, 近 = Infinity; for (let i = 0; i < 点.length; i++) { const d = (点[i].x - x) ** 2 + (点[i].y - y) ** 2; if (d < 近) { 近 = d; k = i; } } return k; };
 function 外を回る(R, qx, qy, gx, gy) {
-  const { 点, 周 } = 外の道(R), n = 点.length;
+  const { 点, 周, 塞 } = 外の道(R), n = 点.length;
   if (n < 3) return null;
-  const i = いちばん近い(点, qx, qy), j = いちばん近い(点, gx, gy), 前 = (点[j].距 - 点[i].距 + 周) % 周, 向 = 前 <= 周 - 前 ? 1 : -1;
+  const i = いちばん近い(点, qx, qy), j = いちばん近い(点, gx, gy), 前 = (点[j].距 - 点[i].距 + 周) % 周; let 向 = 前 <= 周 - 前 ? 1 : -1;
+  if (塞) { const 間 = (a, b) => (点[b].塞 - 点[a].塞 + (b < a ? 塞 : 0)), 先へ = 間(i, j), 後へ = 間(j, i); if (先へ && !後へ) 向 = -1; else if (後へ && !先へ) 向 = 1; }      // 塀で行き止まりの向きへは回らない
+  /* 組は行き先の五歩ほど手前で足を止めるので、八歩より近い目印は飛ばす（岡山城の内屋敷で、四歩先の目印に「着いた」とみなされて止まった）。
+     いちばん近い目印は、進む向きの後ろにあれば使わない（行きつ戻りつになる） */
+  const 次 = 点[(i + 向 + n) % n], 前にある = i === j || (点[i].x - qx) * (次.x - 点[i].x) + (点[i].y - qy) * (次.y - 点[i].y) > 0;
   let 先 = null;
   for (let k = 0; k <= 12; k++) {
     const p = 点[(i + 向 * k + n * 13) % n];
-    if (Math.hypot(p.x - qx, p.y - qy) >= 3) { if (!形を跨ぐか(R, qx, qy, p.x, p.y)) 先 = p; else if (先) break; }
+    if ((k || 前にある) && Math.hypot(p.x - qx, p.y - qy) >= 8) { if (!形を跨ぐか(R, qx, qy, p.x, p.y)) 先 = p; else if (先) break; }
     if ((i + 向 * k + n * 13) % n === j) break;
   }
+  /* 岸の点がどれも見通せないのは、堀の角に当たっているとき。角からいったん離れる（掛川城の南の口で、七組が角に固まって止まった） */
+  if (!先) { const e = 最寄り(R.形, qx, qy); for (const 余 of [10, 20, 32]) { const D = R.内 + R.幅 + 余, x = e.x + e.nx * D, y = e.y + e.ny * D; if (Math.hypot(x - qx, y - qy) >= 8 && !(R.外枠 && 隔(R.外枠, x, y) > -8) && !形を跨ぐか(R, qx, qy, x, y)) return { x, y }; } }
   const p = 先 || 点[i];
   return { x: p.x, y: p.y };
 }
@@ -64,7 +73,8 @@ export function 形を回る(R, qx, qy, gx, gy) {
   }
   if (!良) return undefined;
   const { B, q, 渡u, 外口v, 内口v, 筋, lo, hi } = 良, 真 = clamp(q.u, lo, hi);
-  if (q側 === 1) return 軸から(B.a, 真, g側 === 2 ? 外口v : 内口v);
+  /* 堀の帯の中でも、川の浅瀬が堀の角に重なる所には立てる。橋の筋の上でなければ、まず近い岸へ上がる（掛川城の南の口で、七組が角に固まって止まった） */
+  if (q側 === 1) return 筋 ? 軸から(B.a, 真, g側 === 2 ? 外口v : 内口v) : 形の岸へ(R, qx, qy, qx, qy);
   if (q側 === 2) {
     if (筋 && q.v <= 外口v + 8) return 軸から(B.a, 真, 内口v);
     const p = 軸から(B.a, 渡u, 外口v);

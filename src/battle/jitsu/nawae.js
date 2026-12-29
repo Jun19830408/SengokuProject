@@ -61,14 +61,14 @@ const 水の升 = 28;
 export function 折の水面(実) {
   const { 形, 水位, 台丈 } = 実.城, 出 = [], 済 = new Set(), 余 = 水の升 * Math.SQRT1_2; for (const R of 形.輪ら) { if (!R.水) continue; const [x0, y0, x1, y1] = R.形.枠, 外 = R.内 + R.幅 + 余, l = 形.層[R.層];
     const h = 形.平 ? 水位 : Math.min(...ぐるり(R.形, R.内 + R.幅 / 2, 60).map((p) => 台丈(p.x + 形.x, p.y + 形.y))) + l.下 - 3.4;
-    for (let j = Math.floor((y0 - 外) / 水の升); j * 水の升 < y1 + 外; j++) for (let i = Math.floor((x0 - 外) / 水の升); i * 水の升 < x1 + 外; i++) { const 印 = j * 4096 + i; if (済.has(印)) continue; const d = 隔(R.形, (i + 0.5) * 水の升, (j + 0.5) * 水の升) - R.内; if (d < -10 - 余 || d > R.幅 + 余) continue; 済.add(印); 出.push([形.x + i * 水の升, 形.x + (i + 1) * 水の升, 形.y + j * 水の升, 形.y + (j + 1) * 水の升, h]); } }
+    for (let j = Math.floor((y0 - 外) / 水の升); j * 水の升 < y1 + 外; j++) for (let i = Math.floor((x0 - 外) / 水の升); i * 水の升 < x1 + 外; i++) { const 印 = j * 4096 + i; if (済.has(印)) continue; const d = 隔(R.形, (i + 0.5) * 水の升, (j + 0.5) * 水の升) - R.内; if (d < -10 - 余 || d > R.幅 + 余 || (R.外枠 && 隔(R.外枠, (i + 0.5) * 水の升, (j + 0.5) * 水の升) > 余)) continue; 済.add(印); 出.push([形.x + i * 水の升, 形.x + (i + 1) * 水の升, 形.y + j * 水の升, 形.y + (j + 1) * 水の升, h]); } }
   return 出;
 }
 
 /* 平らな地図（hira.js 城の地を塗る）の折れ線の版。堀の帯、曲輪の土、門の前と通い道 */
 export function 折の地を塗る(g, 実, 水の色, 空の色) {
   const { 形 } = 実.城, { x: cx, y: cy } = 形, 引く = (P) => { P.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); }, 輪 = (R, d) => 引く(ぐるり(R.形, d, 18).map((p) => [p.x + cx, p.y + cy])), { 形ら, 筋ら } = 折の土(実);
-  for (const R of 形.輪ら) { if (R.切岸) continue; g.fillStyle = R.水 ? 水の色 : 空の色; g.beginPath(); 輪(R, R.内 + R.幅); 輪(R, R.内); g.fill("evenodd"); g.fillStyle = "rgba(170,158,112,0.95)"; for (const B of R.橋) { const q = (u, v) => { const e = 軸から(B.a, u, v); return [e.x + cx, e.y + cy]; }; g.beginPath(); 引く([q(B.u0, B.v0 - 6), q(B.u1, B.v0 - 6), q(B.u1, B.v1 + 6), q(B.u0, B.v1 + 6)]); g.fill(); } }
+  for (const R of 形.輪ら) { if (R.切岸) continue; g.save(); if (R.外枠) { g.beginPath(); 引く(R.外枠.点.map(([x, y]) => [x + cx, y + cy])); g.clip(); } g.fillStyle = R.水 ? 水の色 : 空の色; g.beginPath(); 輪(R, R.内 + R.幅); 輪(R, R.内); g.fill("evenodd"); g.fillStyle = "rgba(170,158,112,0.95)"; for (const B of R.橋) { const q = (u, v) => { const e = 軸から(B.a, u, v); return [e.x + cx, e.y + cy]; }; g.beginPath(); 引く([q(B.u0, B.v0 - 6), q(B.u1, B.v0 - 6), q(B.u1, B.v1 + 6), q(B.u0, B.v1 + 6)]); g.fill(); } g.restore(); }
   for (const [P, v] of 形ら) { g.fillStyle = `rgba(196,176,132,${(v * 0.86).toFixed(3)})`; g.beginPath(); 引く(P); g.fill(); }
   return 筋ら;
 }

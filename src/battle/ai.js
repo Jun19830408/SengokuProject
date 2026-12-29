@@ -1,4 +1,4 @@
-import { MAP, 城の域か, axisOf, fromUV, gatePos, gateReachable, inLayer, navPath, 攻め口を選ぶ, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 列の順, 門の輪, 出城が保つ, 出城の内か } from "./castleMap.js";
+import { MAP, 城の域か, axisOf, fromUV, gatePos, gateReachable, inLayer, navPath, 攻め口を選ぶ, routeToCastleGate, 見通せる, 門の控え口, 本丸への道, 本丸が開いたか, 列の順, 門の輪, 出城が保つ, 出城の内か, 門の控え所 } from "./castleMap.js";
 import { outOfCommand, setAiIssuing, corpsMax, corpsMen, delegated, detachAI, detachOptions, issueOrder, makeDetachment, placeSquads, reformTime, 丘が空く, 丘を押さえる, 伏せ場を探す, 伏せられる地, 伏兵の策士, 分遣の頃合い, 守勢の隊, 空き丘を探す, 内応させる, 内応の門を開く, 出城から引き取らせる, 引き取りを進める, 狙う所, 城内の道を進める } from "./corps.js";
 import { ARM_STATS, FIELD, HILLS, RIVER, RIVERS, fieldScale, hasRiver, riverShift, terrainAt, 地の高さ, 実の場, 高み } from "./field.js";
 import { 守りの縄, 柵の守りを見る, 柵を挟む } from "./saku.js";
@@ -1334,10 +1334,10 @@ export function battleAI(b) {
            寄せ手が弱れば門を開いて打って出る。
            持ち場の門が保たなくなれば内側の門へ、最後は本丸へ籠る。 */
         if (g2 && !g2.broken) {
-          const l2 = 門の輪(MAP, g2), a2 = axisOf(l2, g2);
+          const l2 = 門の輪(MAP, g2);
           /* 門のすぐ内側に立つ。奥へ引っ込んでは門を支えられない。
              出城は塀が薄いので、塀から三十歩は退いて立つ（塀ごしに槍を合わせない） */
-          const p2 = fromUV(MAP, a2, g2.off, a2.half - (g2.出城 ? 30 : 14));
+          const p2 = 門の控え所(MAP, g2, g2.出城 ? 30 : 14);
           const d2 = Math.hypot(c.x - p2.x, c.y - p2.y);
           /* 持ち場へ寄る。ただし「三十四を超えたら動く」だけでは、ちょうどその際で
              毎瞬「動け」と「そこで守れ」が入れ替わり、隊がその場で震えて見える。
@@ -2013,7 +2013,7 @@ export function battleAI(b) {
    ========================================================================== */
 const 弱ったか = (c) => c.morale < 20 || corpsMen(c) < corpsMax(c) * 0.2;
 const 門の外 = (g) => gatePos(MAP, 門の輪(MAP, g), g);
-const 門の内の場 = (g, 深 = 14) => { const a = axisOf(門の輪(MAP, g), g); return fromUV(MAP, a, g.off, a.half - 深); };
+const 門の内の場 = (g, 深 = 14) => 門の控え所(MAP, g, 深);
 /* 寄せ手が次に寄せる輪（まだ破れていない門の残る、いちばん外の輪）の門のうち、受け持つ門。
    寄せ手の群がる門、無ければ破れ口に向いた門、無ければ手近な門 */
 function 固める門(b, c, alive, 輪より外 = -1) {

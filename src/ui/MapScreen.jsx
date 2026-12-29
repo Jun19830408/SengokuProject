@@ -251,7 +251,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
   const [raid, setRaid] = useState(null);        // 合戦前の奇襲の献策
   /* 街道ごとの実際の戦場（battle/jitsu/michiba.js）を取り寄せているあいだ（戦場の名）。取り寄せが済んだら、控えた startBattle を呼び直す */
   const [場の支度, set場の支度] = useState(null);
-  const 場の支度Ref = useRef(null), startBattleRef = useRef(null), startAssaultRef = useRef(null);
+  const 場の支度Ref = useRef(null), startBattleRef = useRef(null), startAssaultRef = useRef(null), 門の備えRef = useRef(null);
   const [breakVow, setBreakVow] = useState(null); // 約束を交わした相手へ兵を出すときの問い
   const [sally, setSally] = useState(null);      // 囲まれた城が討って出るかの問い
   const [攻めの許し願い, set攻めの許し願い] = useState(null);   // 主家へ攻めの許しを願う問い
@@ -1371,11 +1371,18 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
      どの門に誰を置くか、兵をどう割るかを決めてから戦が始まる。
      「すべて任せる」を選べば采配の案がそのまま用いられる。 */
   const [門の帳, set門の帳] = useState(null);
-  const 門の備えを問う = (sg, gateParty, kits) => {
+  const 門の備えを問う = (sg, gateParty, kits, 場の支度済み = false) => {
     const castle = g.castles.find((x) => x.id === sg.castleId);
     if (!castle || castle.faction !== g.player || g.autoPlay) { startAssault(sg, gateParty, kits); return; }
-    /* 門の並びは、盤と同じ縄張りで決める（実際の縄張りの分かる城は、土地の元が手もとにあるか、取り寄せられるときだけ折れ線で組む。下の startAssault と同じ） */
-    const 場名 = 城の場の名(castle.id), map = buildCastleMap(castle, 持つ場(場名) || 場を取り寄せるべきか(場名) ? 縄張りを引く(castle.id) : null);
+    /* 門の並びは、盤と同じ縄張りで決める。縄張りは土地の元といっしょに取り寄せるので、手もとに無ければ、先に取り寄せてから問う（下の startAssault と同じ。取り寄せられなければ、四角の縄張り） */
+    const 場名 = 城の場の名(castle.id);
+    if (!場の支度済み && 場を取り寄せるべきか(場名)) {
+      if (場の支度Ref.current) return;
+      場の支度Ref.current = 場名; set場の支度(場名);
+      場を取り寄せる(場名).finally(() => { 場の支度Ref.current = null; set場の支度(null); 門の備えRef.current(sg, gateParty, kits, true); });
+      return;
+    }
+    const map = buildCastleMap(castle, 持つ場(場名) ? 縄張りを引く(castle.id, 持つ場(場名)) : null);
     const gates = [...(map.出城 ? map.出城.gates : []), ...map.layers.flatMap((l) => l.gates)];   // 出城の門も持ち場に入れる
     set門の帳({ sg, gateParty, kits, castle, gates });
   };
@@ -1406,7 +1413,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
        野の種と街道の質は、野戦と同じく寄せ手の来た道から決める */
     setFieldSeed(army.from, castle.id);
     { const r = roadBetween(army.from, castle.id); setFieldKind(r ? r[3] : "街道"); }
-    const 縄 = buildCastleMap(castle, 場の元 ? 縄張りを引く(castle.id) : null); 縄.天守 = 天守を見る(g, castle);      // 史実に天守のある城、盤で大きな家の本拠になった城（data/tenshu.js）。据える前に決める（曲輪の木を、天守の所に植えないように）
+    const 縄 = buildCastleMap(castle, 場の元 ? 縄張りを引く(castle.id, 場の元) : null); 縄.天守 = 天守を見る(g, castle);      // 史実に天守のある城、盤で大きな家の本拠になった城（data/tenshu.js）。据える前に決める（曲輪の木を、天守の所に植えないように）
     const map = layoutCastleField(縄, { 広く: true, 城id: castle.id, 実: 場の元 ? (m, 域r, 開き口) => 城の野を組む(m, 場の元, 域r, 開き口) : null });
     setBattleMap(map);
     /* 城の前の川の橋（field.js 橋を落とす）。遊ぶ側の城なら囲みの札の印（「橋を落とす」）、
@@ -2162,7 +2169,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     });
   };
 
-  startBattleRef.current = startBattle; startAssaultRef.current = startAssault;
+  startBattleRef.current = startBattle; startAssaultRef.current = startAssault; 門の備えRef.current = 門の備えを問う;
   /* 街道での行き合い（GDD 9.1）。城の壁は関わらぬ。野で軍と軍が当たる。
      相手の軍を、その場かぎりの「守り手」に仕立てて盤へ載せる。 */
   const startClash = (mine, foe, cl) => {

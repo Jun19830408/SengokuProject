@@ -1,4 +1,4 @@
-import { MAP, axisOf, fromUV, gateOpenU, gatePos, gateReachable, navPath, nearestOpenGate, routeToCastleGate, 門の輪, 出城が保つ, 出城の退き道, 城の中の道, 堀の岸へ } from "./castleMap.js";
+import { MAP, axisOf, fromUV, 門の口先, gatePos, gateReachable, navPath, nearestOpenGate, routeToCastleGate, 門の輪, 出城が保つ, 出城の退き道, 城の中の道, 堀の岸へ, 門の控え所 } from "./castleMap.js";
 import { 渡りの場, 野の道, 道のり } from "./route.js";
 import { 騎馬の回り口, 回り口, 要所を守る, 所を探る, 見失った所, 守る要所, 守りの兵, 親に残す兵, 殿の割, 殿の底, 殿の頂, 殿の所, 殿を務める, 渡り場ら } from "./kaname.js";
 import { ARM_STATS, FORESTS, HILLS, MAX_CORPS_MEN, RIVER, VILLAGES, WOODS, fieldScale, hasRiver, nearestOf, riverShift, terrainAt, 実の場, 高み, 高みの格 } from "./field.js";
@@ -804,8 +804,7 @@ export function returnToGate(b, c, MAP) {
     /* 出城が落ちていれば、戻る先は出城ではない。背の口から大手門の内へ引き取る */
     return 出城から引き取らせる(b, c);
   } else if (g2) {
-    const l2 = 門の輪(MAP, g2), a2 = axisOf(l2, g2);
-    const p2 = fromUV(MAP, a2, g2.off, a2.half - (g2.出城 ? 30 : 14));
+    const p2 = 門の控え所(MAP, g2, g2.出城 ? 30 : 14);
     issueOrder(b, c, { order: "移動", tx: p2.x, ty: p2.y });
   } else {
     issueOrder(b, c, { order: "移動", tx: MAP.cx, ty: MAP.cy });
@@ -831,8 +830,7 @@ export function moveToGate(b, c, MAP, gate) {
     return true;
   }
   c.holdGate = gate;
-  const l2 = 門の輪(MAP, gate), a2 = axisOf(l2, gate);
-  const p2 = fromUV(MAP, a2, gate.off, a2.half - (gate.出城 ? 30 : 14));
+  const p2 = 門の控え所(MAP, gate, gate.出城 ? 30 : 14);
   issueOrder(b, c, { order: "移動", tx: p2.x, ty: p2.y });
   b.log.push({ t: b.t, text: `${c.gen.name}隊は${gate.key}へ移った。` });
   return true;
@@ -877,7 +875,7 @@ export function 引き取りを進める(b, c) {
   // 行き先の持ち場が別にあれば、そこへ向かう（moveToGate）
   if (引.次 && 引.次 !== g && !引.次.broken) {
     c.holdGate = 引.次;
-    const a2 = axisOf(門の輪(m, 引.次), 引.次), p2 = fromUV(m, a2, 引.次.off, a2.half - 50);
+    const p2 = 門の控え所(m, 引.次, 50);
     /* 同じ輪の内を回って次の持ち場へ。まっすぐ向かうと内の輪の塀に貼りつく。道は門の五十歩内で
        終える（塀の際まで引くと、塀の帯に踏み込む）。残りは常の持ち場への寄りが詰める */
     const 道 = navPath(m, c.x, c.y, p2.x, p2.y);
@@ -1167,7 +1165,7 @@ export function 門へ向かわせる(b, c, gate, 命じる = issueOrder) {
   if (wp.length) {
     if (命じる(b, c, { order: "前進", tx: wp[0].x, ty: wp[0].y, keepPath: true }) !== false) c.wp = wp;
   } else {
-    const p = fromUV(m, a, gateOpenU(gt), a.half + m.t + gt.masu + m.t + 30);
+    const p = 門の口先(m, gt, 30);
     命じる(b, c, { order: "前進", tx: p.x, ty: p.y });
   }
   c.stuck = 0; c.lastD = null;
@@ -1275,9 +1273,8 @@ export function 内の門へ退く(b, c) {
     const px = gatePos(m, m.layers[x.layer], x), pz = gatePos(m, m.layers[z.layer], z);
     return Math.hypot(px.x - c.x, px.y - c.y) - Math.hypot(pz.x - c.x, pz.y - c.y);
   })[0];
-  const l = m.layers[選.layer], a = axisOf(l, 選);
   // 門のすぐ内。ここで息をつき、立ち直ったらそのまま門を守る。
-  const p = fromUV(m, a, 選.off, a.half - 40);
+  const p = 門の控え所(m, 選, 40);
   return { 場: { x: p.x, y: p.y }, 門: 選, 名: 選.key };
 }
 

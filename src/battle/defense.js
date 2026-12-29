@@ -1,5 +1,5 @@
 import { MAX_CORPS, fieldScale } from "./field.js";
-import { axisOf, fromUV, inLayer, 門の輪, 出城が保つ, 出城の内か, 門の内の奥 } from "./castleMap.js";
+import { axisOf, fromUV, inLayer, 門の輪, 出城が保つ, 出城の内か, 門の内の奥, 門の控え所 } from "./castleMap.js";
 import { makeCorps } from "./corps.js";
 import { rosterTake } from "../core/roster.js";
 import { 守りの割り付け } from "../core/garrison.js";
@@ -24,9 +24,9 @@ import { 守備隊の統率 } from "../core/rank.js";
 export function 持ち場を並べる(map) {
   const guard = [];
   for (const l of map.layers) for (const gt of l.gates) {
-    const a = axisOf(l, gt), band = 門の内の奥(map, l, gt);
+    const band = 門の内の奥(map, l, gt);
     const inset = Math.min(44 * fieldScale(), band * 0.5);
-    const p = fromUV(map, a, gt.off, a.half - inset);
+    const p = 門の控え所(map, gt, inset);
     // 立たせた場所だけでなく、受け持ちの門そのものを控えておく。
     // これを渡さないと、城方は戦の始まりに持ち場を捨てて奥へ引いてしまう。
     guard.push({ x: p.x, y: p.y, f: Math.atan2(p.y - map.cy, p.x - map.cx) + Math.PI, gate: gt });
@@ -101,8 +101,7 @@ export function 朝の受け持ちを決める(b, m, 側) {
   if (!m) return;
   const 出 = 出城が保つ(m) ? m.出城 : null;
   const 場 = [...m.gates, ...(出 ? 出.gates : [])].filter((g) => !g.broken).map((g) => {
-    const a = axisOf(門の輪(m, g), g);
-    return { g, p: fromUV(m, a, g.off, a.half - (g.出城 ? 30 : 14)) };
+    return { g, p: 門の控え所(m, g, g.出城 ? 30 : 14) };
   });
   for (const c of b.corps) {
     if (c.side !== 側 || c.side === b.attacker || c.dead || c.destroyed || c.後詰) continue;

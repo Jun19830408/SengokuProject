@@ -371,13 +371,44 @@ export function 門の外の限(m, l, g) {
   for (; v < v0 + 700; v += 6) { const p = 軸から(a, ub, v); if (隔(o.形, p.x, p.y) > -3) break; }
   return v;
 }
-/* 門の内の帯の奥行き。塀の内の面から、ひとつ内の曲輪の塀の外の面（奥の曲輪なら、向こうの塀）まで */
+/* 門の内の帯の奥行き。塀の内の面から、ひとつ内の曲輪の塀の外の面（奥の曲輪なら、向こうの塀）まで。内の曲輪に堀があれば、堀の外の縁まで
+   （塀までで量ると、城方の隊の持ち場が堀の中に掛かった。引間・岡崎など） */
 export function 門の内の奥(m, l, g) {
   const a = axisOf(l, g), 次 = m.layers[l.i + 1];
   if (!l.形) return Math.max(20, a.half - (次 ? (a.along === "x" ? 次.hh : 次.hw) + m.t : 0));
   let d = 0;
-  for (; d < 600; d += 6) { const p = 軸から(a, g.off, a.half - d - 6); if (隔(l.形, p.x, p.y) > -2 || (次 && 隔(次.形, p.x, p.y) < m.t)) break; }
+  for (; d < 600; d += 6) { const p = 軸から(a, g.off, a.half - d - 6); if (隔(l.形, p.x, p.y) > -2 || (次 && (隔(次.形, p.x, p.y) < m.t || (次.堀 && 輪の隔(次.堀, p.x, p.y) < 次.堀.幅 + 4)))) break; }
   return Math.max(20, d);
+}
+/* 門のすぐ内の持ち場。深 … 塀の内の面からの奥行き（歩）。実際の縄張りの城には、門のすぐ裏に内の曲輪の堀や塀が迫る門がある（岩付・御着・三木など）。
+   そこでは、堀にも塀にも掛からない、いちばん近い所へずらす（ずらさないと、城方の隊が堀の中に立った） */
+const 控え所ら = new WeakMap();
+export function 門の控え所(m, g, 深) {
+  const l = 門の輪(m, g), a = axisOf(l, g), p = fromUV(m, a, g.off, a.half - 深);
+  if (!l.形 || g.出城) return p;
+  let 覚 = 控え所ら.get(g); if (!覚) 控え所ら.set(g, 覚 = new Map()); if (覚.has(深)) return { ...覚.get(深) };
+  const 据 = MAP === m, 塞 = (x, y) => { const t = castleTerrainAt(x, y); return t === "wall" || t === "moat" || t === "karabori" || t === "gate" || t === "masuwall"; };      // ほかの門の枡形の塀など
+  const 乾 = (x, y, 余) => !(据 && 塞(m.cx + x, m.cy + y)) && 隔(l.形, x, y) < -余 && m.layers.every((n) => n.i <= l.i || !n.形 || (隔(n.形, x, y) > m.t + 余 && (!n.堀 || 輪の隔(n.堀, x, y) > n.堀.幅 + 余)));
+  let 出 = p; const x0 = p.x - m.cx, y0 = p.y - m.cy;
+  if (!乾(x0, y0, Math.min(8, 深 * 0.5))) 探: for (const 余 of [16, 8]) for (let r = 10; r <= 280; r += 10) { const n = Math.max(12, Math.round(r / 5)); for (let k = 0; k < n; k++) { const t = k / n * 6.28319, x = x0 + Math.cos(t) * r, y = y0 + Math.sin(t) * r; if (乾(x, y, 余)) { 出 = { x: m.cx + x, y: m.cy + y }; break 探; } } }
+  if (据) 覚.set(深, 出); return { ...出 };
+}
+/* 枡形の口の外、深 歩の所（隊が門へ向かうときに、まず目指す点）。狭い曲輪の内の門では、この点がひとつ外の曲輪の塀や堀に掛かる（稲葉山の本丸門）。
+   そこを目指すと、道は塀の外を回り、隊は塀の外の縁に入り込んだまま止まった。掛かるときは、口から見通せる、いちばん近い乾いた所へずらす */
+const 口先ら = new WeakMap();
+export function 門の口先(m, g, 深) {
+  const l = 門の輪(m, g), a = axisOf(l, g);
+  if (g.出城) return fromUV(m, a, g.off, a.half + m.t + (l.堀 || 0) + 深);
+  const v = a.half + m.t + g.masu + m.t, p = fromUV(m, a, gateOpenU(g), v + 深);
+  if (!l.形 || !(g.layer > 0) || MAP !== m) return p;
+  let 覚 = 口先ら.get(g); if (!覚) 口先ら.set(g, 覚 = new Map()); if (覚.has(深)) return { ...覚.get(深) };
+  const [c0, c1] = 枡形の切れ目(g), 口 = fromUV(m, a, ((g.open > 0 ? c0 : g.off - g.w / 2 + m.t / 2) + (g.open > 0 ? g.off + g.w / 2 - m.t / 2 : c1)) / 2, v + 3);
+  const 塞 = (x, y) => { const t = castleTerrainAt(x, y); return t === "wall" || t === "moat" || t === "karabori" || t === "gate" || t === "masuwall" || t === "tower"; };
+  const 見 = (x, y) => { const L = Math.hypot(x - 口.x, y - 口.y), n = Math.ceil(L / 3); for (let k = 0; k <= n; k++) if (塞(口.x + (x - 口.x) * k / n, 口.y + (y - 口.y) * k / n)) return false; return true; };
+  const 広 = (x, y, 余) => ![[余, 0], [-余, 0], [0, 余], [0, -余]].some(([i, j]) => 塞(x + i, y + j));
+  let 出 = p;
+  if (塞(p.x, p.y) || !見(p.x, p.y)) 探: for (const 余 of [14, 7, 3]) for (let r = 6; r <= 120; r += 6) for (let k = 0; k < 24; k++) { const x = p.x + Math.cos(k * Math.PI / 12) * r, y = p.y + Math.sin(k * Math.PI / 12) * r; if (Math.hypot(x - 口.x, y - 口.y) >= 6 && !塞(x, y) && 広(x, y, 余) && 見(x, y)) { 出 = { x, y }; break 探; } }
+  覚.set(深, 出); return { ...出 };
 }
 /* 門の輪。門の属する曲輪（出城の門なら出城）。層の門は m.layers[g.layer] と同じ */
 export const 門の輪 = (m, g) => (g && g.出城 ? m.出城 : m.layers[g.layer]);
@@ -910,13 +941,25 @@ export function 門の控え口(m, l, g, 順 = 0) {
 
 /* 折れ線の縄張りの控え口。門の口から外へ歩いた道のりで、七十歩ごとに一か所ずつ、門の正面に近く、塀と急な坂から離れた所を選ぶ。
    内の門では、ひとつ外の曲輪の内を先に使い、入りきらなければ、その曲輪の破れた門の外へ下がる。門と格子ごとに一度だけ選ぶ */
-const 控えの覚え = new WeakMap();
+const 控えの覚え = new WeakMap(), 門の流れら = new WeakMap();
+/* 門の前の口（堀があれば橋の外、無ければ枡形の口の外）から広げた流れ。門と格子ごとに一度だけ作る */
+function 門の流れ(m, l, g) {
+  const nv = m.nav || buildNav(m), 覚 = 門の流れら.get(g);
+  if (覚 && 覚.nv === nv) return 覚.流;
+  const 堀 = l.堀 ? l.堀.幅 + 8 : 0, a = axisOf(l, g), 口 = 堀 ? fromUV(m, a, gateOpenU(g), a.half + m.t + g.masu + m.t + 堀 + 10) : 門の口先(m, g, 10), 流 = 流れを作る(m, 口.x, 口.y);
+  門の流れら.set(g, { nv, 流 }); return 流;
+}
+/* その所から門の前の口まで、塀と堀を回って歩く道のり（歩）。格子の外や、着けない所なら null */
+export function 門への道のり(m, l, g, x, y) {
+  const 流 = 門の流れ(m, l, g), k = 流 ? 流れの升(流.nv, x, y) : -1;
+  return k < 0 || 流.距[k] < 0 ? null : 流.距[k] * 流.nv.CS * 0.8;
+}
 function 折れ線の控え口(m, l, g, 順) {
   const nv = m.nav || buildNav(m), 覚 = 控えの覚え.get(g);
   let 列 = 覚 && 覚.nv === nv ? 覚.列 : null;
   if (!列) {
-    const a = axisOf(l, g), 堀 = l.堀 ? l.堀.幅 + 8 : 0, ub = gateOpenU(g), 口v = a.half + m.t + g.masu + m.t + 堀 + 10, 口 = fromUV(m, a, ub, 口v);
-    const 外 = g.layer > 0 ? m.layers[g.layer - 1] : null, { CS, w, 重, 際 } = nv, 流 = 流れを作る(m, 口.x, 口.y);
+    const a = axisOf(l, g), 堀 = l.堀 ? l.堀.幅 + 8 : 0, ub = gateOpenU(g), 口v = a.half + m.t + g.masu + m.t + 堀 + 10;
+    const 外 = g.layer > 0 ? m.layers[g.layer - 1] : null, { CS, w, 重, 際 } = nv, 流 = 門の流れ(m, l, g);
     列 = [];
     if (流) {
       const 良 = new Array(18).fill(null), 半幅 = 4;
@@ -958,7 +1001,7 @@ export function 堀の輪ら(m) {
   const o = m.layers[0], band = m.moat ? m.moat.band : 0;
   if (m.折) {
     /* 折れ線の曲輪ごとの堀（horiwa.js）。橋は、その曲輪の門の前 */
-    for (const l of m.layers) if (l.堀) 輪.push({ cx: m.cx, cy: m.cy, 形: l.堀.形, 内: l.堀.内, 幅: l.堀.幅, 種: l.堀.種, 帯: 0,
+    for (const l of m.layers) if (l.堀) 輪.push({ cx: m.cx, cy: m.cy, 形: l.堀.形, 内: l.堀.内, 幅: l.堀.幅, 種: l.堀.種, 外枠: l.堀.外枠, 帯: 0,
       橋: l.gates.map((g) => { const a = axisOf(l, g), ub = gateOpenU(g), v0 = a.half + t + g.masu + l.堀.内; return { a, u0: ub - g.w * 0.8, u1: ub + g.w * 0.8, v0, v1: v0 + l.堀.幅 }; }) });
   } else if (o && band > 0) {
     const out = o.masu + t + 8;
@@ -1828,21 +1871,24 @@ export function 流れの升(nv, x, y) {
 // 将の所（x, y）から広げた流れ。距 は升目ごとの将までの升数（着けない升目は −1）。
 export function 流れを作る(m, x, y) {
   const nv = m.nav || buildNav(m);
-  const { w, h, eR, eD } = nv;
+  const { w, h, eR, eD, 堀継 } = nv;
   const S = 流れの升(nv, x, y);
   if (S < 0) return null;
+  /* 組は堀へ踏み込めないので、折れ線の縄張りの城（堀継 を持つ）では、堀に掛かる継ぎ目も断つ。断たないと、堀の際の組が堀の向こうへ
+     導かれ、そこで止まったまま、門前の席へ来なかった（芥川山城） */
+  const 右 = 堀継 ? (k) => eR[k] && !(堀継[k] & 1) : (k) => eR[k], 下 = 堀継 ? (k) => eD[k] && !(堀継[k] & 2) : (k) => eD[k];
   const 距 = new Int32Array(w * h).fill(-1);
   const 列 = new Int32Array(w * h);
   let 頭 = 0, 尾 = 0;
   距[S] = 0; 列[尾++] = S;
   while (頭 < 尾) {
     const k = 列[頭++], i = k % w, d = 距[k] + 1;
-    if (i + 1 < w && eR[k] && 距[k + 1] < 0) { 距[k + 1] = d; 列[尾++] = k + 1; }
-    if (i > 0 && eR[k - 1] && 距[k - 1] < 0) { 距[k - 1] = d; 列[尾++] = k - 1; }
-    if (k + w < w * h && eD[k] && 距[k + w] < 0) { 距[k + w] = d; 列[尾++] = k + w; }
-    if (k >= w && eD[k - w] && 距[k - w] < 0) { 距[k - w] = d; 列[尾++] = k - w; }
+    if (i + 1 < w && 右(k) && 距[k + 1] < 0) { 距[k + 1] = d; 列[尾++] = k + 1; }
+    if (i > 0 && 右(k - 1) && 距[k - 1] < 0) { 距[k - 1] = d; 列[尾++] = k - 1; }
+    if (k + w < w * h && 下(k) && 距[k + w] < 0) { 距[k + w] = d; 列[尾++] = k + w; }
+    if (k >= w && 下(k - w) && 距[k - w] < 0) { 距[k - w] = d; 列[尾++] = k - w; }
   }
-  return { nv, S, si: S % w, sj: (S / w) | 0, 距 };
+  return { nv, S, si: S % w, sj: (S / w) | 0, 距, 右, 下 };
 }
 
 /* 将から見て、その所が塀の向こうか（門を回らねば着けないか）。
@@ -1870,7 +1916,7 @@ export function 塀のこちら(流, cx, cy, x, y) {
 /* 図を下って将へ近づく道の、先の升目の中ほど。六升先まで辿り、組から塀を挟まずに
    見える限り先の升目を取る（升目ごとに曲がると、組が階段のように折れて歩く）。 */
 export function 流れの先(流, x, y, 先まで = 6) {
-  const { nv, 距 } = 流, { CS, w, h, eR, eD } = nv;
+  const { nv, 距, 右, 下 } = 流, { CS, w, h } = nv;
   const X0 = nv.x0 || 0, Y0 = nv.y0 || 0;
   let k = 流れの升(nv, x, y);
   if (k < 0 || 距[k] <= 0) return null;
@@ -1878,10 +1924,10 @@ export function 流れの先(流, x, y, 先まで = 6) {
   for (let n = 0; n < 先まで && 距[k] > 0; n++) {
     const i = k % w, d = 距[k] - 1;
     let nk = -1;
-    if (i + 1 < w && eR[k] && 距[k + 1] === d) nk = k + 1;
-    else if (i > 0 && eR[k - 1] && 距[k - 1] === d) nk = k - 1;
-    else if (k + w < w * h && eD[k] && 距[k + w] === d) nk = k + w;
-    else if (k >= w && eD[k - w] && 距[k - w] === d) nk = k - w;
+    if (i + 1 < w && 右(k) && 距[k + 1] === d) nk = k + 1;
+    else if (i > 0 && 右(k - 1) && 距[k - 1] === d) nk = k - 1;
+    else if (k + w < w * h && 下(k) && 距[k + w] === d) nk = k + w;
+    else if (k >= w && 下(k - w) && 距[k - w] === d) nk = k - w;
     if (nk < 0) break;
     道.push(nk); k = nk;
   }
@@ -1925,8 +1971,7 @@ export function routeToCastleGate(m, g, cx, cy) {
   const l = 門の輪(m, g), a = axisOf(l, g), t = m.t;
   /* 虎口の開き口までを最短経路で。そこから先は門までの短い道筋。
      出城の門には枡形が無い。空堀の土橋の外が開き口で、土橋を渡ればすぐ門である */
-  const open = g.出城 ? fromUV(m, a, g.off, a.half + t + (l.堀 || 0) + 16)
-    : fromUV(m, a, gateOpenU(g), a.half + t + g.masu + t + 12);
+  const open = 門の口先(m, g, g.出城 ? 16 : 12);
   const tail = g.出城 ? [{ ...fromUV(m, a, g.off, a.half + t + 14), r: 20 }] : [
     { ...fromUV(m, a, g.off, a.half + t + g.masu / 2), r: 24 },
     { ...fromUV(m, a, g.off, a.half + t + 14), r: 20 },
@@ -2000,7 +2045,7 @@ export function 門をくぐる道(m, g, 向き, x, y) {
      終わり、列は口に立ったまま抜けきらない */
   const 末 = 道[道.length - 1];
   if (!門の向こうか(m, g, "出", 末.x, 末.y)) {
-    道.push({ ...fromUV(m, a, g.出城 ? g.off : gateOpenU(g), a.half + m.t + (g.出城 ? (l.堀 || 0) : g.masu + m.t) + 30), r: 18 });
+    道.push({ ...門の口先(m, g, 30), r: 18 });
   }
   return 道;
 }
@@ -2079,9 +2124,10 @@ export function 押した門(m, x, y, 幅) {
   return 選;
 }
 
-/* 枝 … 折れ線の縄張りで、尾根ごとに分かれた曲輪の列。枝のある門は、同じ枝の（か、枝の印の無い）外の門が破れて初めて寄せられる */
+/* 枝 … 折れ線の縄張りで、尾根ごとに分かれた曲輪の列。枝のある門は、同じ枝の（か、枝の印の無い）外の門が破れて初めて寄せられる
+   通 … その門の前の曲輪へ、塀の内を通って行ける外の層の門の番（縄の門の並びの番）。あれば、そのどれかが破れて初めて寄せられる */
 export const gateReachable = (m, g) => !!g.出城 || g.layer === 0
-  || m.layers[g.layer - 1].gates.some((x) => x.broken && (!g.枝 || !x.枝 || g.枝 === x.枝));
+  || m.layers[g.layer - 1].gates.some((x) => x.broken && (g.通 ? g.通.includes(x.番) : !g.枝 || !x.枝 || g.枝 === x.枝));
 
 /* 本丸へ攻め入る道（GDD 9.3）。城攻めの第一の的は本丸に入ることである。
    本丸の門が一つでも破れていれば、近いほうの破れた門をくぐり、本丸の中ほどまで
@@ -2097,9 +2143,10 @@ export function 本丸への道(m, x, y) {
     const pa = gatePos(m, hon, a), pb = gatePos(m, hon, b);
     return Math.hypot(pa.x - x, pa.y - y) - Math.hypot(pb.x - x, pb.y - y);
   })[0];
-  const a = axisOf(hon, hg);
-  return [...routeToCastleGate(m, hg, x, y), fromUV(m, a, hg.off, a.half - 40),
-    { x: m.cx + (hon.ox || 0), y: m.cy + (hon.oy || 0) }];
+  const a = axisOf(hon, hg), 内 = fromUV(m, a, hg.off, a.half - 40), 芯 = { x: m.cx + (hon.ox || 0), y: m.cy + (hon.oy || 0) };
+  /* 折れ線の本丸は、尾根に沿って曲がっていることがある。門の内から芯が塀ごしになるなら、塀の内を回る道を引く */
+  const 中 = m.折 && !見通せる(内.x, 内.y, 芯.x, 芯.y) ? (navPath(m, 内.x, 内.y, 芯.x, 芯.y) || []).slice(0, -1) : [];
+  return [...routeToCastleGate(m, hg, x, y), 内, ...中, 芯];
 }
 export const 本丸が開いたか = (m) => m.layers[m.layers.length - 1].gates.some((g) => g.broken);
 

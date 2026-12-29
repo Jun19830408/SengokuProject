@@ -90,9 +90,11 @@ export const 縄張りの元 = {
 };
 /* 芯 … 縄のまん中（盤の城の座標からのずれ）。点・台・門などの所は、盤の城の座標から書いてあるので、引くときに、縄のまん中からの所へ直す。
    盤の側（battle/jitsu/shiroba.js 城の野を組む）は、同じずれだけ、城の据え所を動かす（土地と縄の合い方は変わらない） */
-const 控え = new Map();
-export const 縄張りを引く = (id) => {
-  const 元 = 縄張りの元[id]; if (!元) return null; if (!元.芯) return 元; if (控え.has(id)) return 控え.get(id);
+const 控え = new WeakMap();
+/* 場 … 城ごとの土地の元（ba/s_<id>.json。battle/jitsu/michiba.js 持つ場）。形の分からない城は、今の縄張り（曲輪の数・名・門）を土地に沿わせたものが、
+   土地の元といっしょに置いてある（tools/chizu2/nawa.py が作る）。上に書いた城は、そちらが先 */
+export const 縄張りを引く = (id, 場 = null) => {
+  const 元 = 縄張りの元[id] || (場 && 場.縄 && 場.縄.層 ? 場.縄 : null); if (!元) return null; if (!元.芯) return 元; if (控え.has(元)) return 控え.get(元);
   const [dx, dy] = 元.芯, 移 = ([x, y, ...余]) => [x - dx, y - dy, ...余], 所ら = (L) => L && L.map((q) => ({ ...q, 所: 移(q.所) })), 出 = { ...元, 点: 元.点.map(移), 門: 所ら(元.門), 櫓: 所ら(元.櫓), 普請: 所ら(元.普請), 天守: 元.天守 && 移(元.天守), 本丸: 元.本丸 && 移(元.本丸), 川: 元.川 && 元.川.map((r) => ({ ...r, 点: r.点.map(移) })) };
-  控え.set(id, 出); return 出;
+  控え.set(元, 出); return 出;
 };

@@ -850,6 +850,9 @@ export function 地の高さ(x, y) {
 export const 高低の段 = (ax, ay, bx, by) => (実の場 ? 実の場.高低(ax, ay, bx, by) : 地の高さ(ax, ay) - 地の高さ(bx, by));
 /* 坂の足。向き（ux, uy。長さ一）へ歩むときの、傾きによる足の割（一 … 平ら）。実際の土地の野だけで効く */
 export const 坂の足 = (x, y, ux, uy, 半) => (実の場 ? 実の場.坂(x, y, ux, uy, 半) : 1);
+/* 土地の足と坂の足を合わせたもの。山の森の急な登りで二つを掛けると、平地の六分まで落ちた。陸の土地では 山の底 より遅くしない（水と湿地は掛けたまま。値は仮） */
+export const 山の底 = 0.12;
+export const 坂込みの足 = (足, 坂) => (実の場 && 足 > 0.355 ? Math.max(Math.min(足, 山の底), 足 * 坂) : 足 * 坂);
 
 export const hasRiver = () => RIVER.bot > RIVER.top + 4;
 
