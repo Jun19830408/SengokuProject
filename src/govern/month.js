@@ -28,7 +28,8 @@ import { MARCH_PER_MONTH, MOB_POLICY, ROAD_SPEED } from "../data/roads.js";
 import { reviewAim } from "./ai.js";
 import { 外交の采配, 調略の采配, 特殊勢力の采配, 旗頭の調略 } from "./aiDiplo.js";
 import { checkUnified } from "./unify.js";
-import { 囲みに加わる, 集結を待つか, marchClashes, resolveClash, restoreStrays, sackCastle, withdrawArmy, 将の無い軍を解く, 盤の乱れを繕う, 城なき家を片づける, 城に合流する, 軍を解く, 将を除く, 旗頭の陣を払う } from "./war.js";
+import { 援軍の求めを立てる, 援けの要る城か } from "../core/engun.js";
+import { 囲みに加わる, 後続を引き揚げる, 攻めを控えるか, 集結を待つか, marchClashes, resolveClash, restoreStrays, sackCastle, withdrawArmy, 将の無い軍を解く, 盤の乱れを繕う, 城なき家を片づける, 城に合流する, 軍を解く, 将を除く, 旗頭の陣を払う } from "./war.js";
 import { 旗の下を狙う戦役を落とす } from "../core/state.js";
 import { houseAlive } from "../core/state.js";
 import { 忠誠 } from "../core/rank.js";
@@ -363,7 +364,8 @@ export function 軍の名(s, 頭) {
      守     … 城そのものの兵（地の兵と、城にいる将の手勢）。これに城攻めの比（三倍。
               率いる将が優れていれば二.四倍まで下がる）を掛ける
      後詰   … 来うる後詰――街道で二歩までにある同じ家（と旗の下）の城が出せる兵の半ば
-     野の敵 … 城に陣を張る相手方の軍（在陣）と、城へ向かっている後詰・援軍
+     野の敵 … 城に陣を張る相手方の軍（在陣）と、城へ向かっている後詰・援軍。約束のある他家の城に
+              陣を張る軍と、そこへ向かう援軍も数える
    後詰と野の敵は城の外で当たるので、その一.三倍（野で当たる比）を足す。
    他家の采配は難易度（aiNeed）で前後する（易しいで一割四分重く、難しいで一割軽く）。
    返すのは { 守, 後詰, 野の敵, 比, 野, 要る, 望む }。望むは連戦の余り（要るの一.三倍）。 */
@@ -382,10 +384,12 @@ export function 出征の見立て(s, fid, 的, 将ら = []) {
   }, 0);
   const 相手方 = (f) => f !== fid && !(fid && underMyBanner(s, fid, f))
     && (f === 守り手 || underMyBanner(s, 守り手, f) || underMyBanner(s, f, 守り手));
+  const 助勢の軍 = (a) => a.faction !== fid && a.faction !== 守り手 && !(fid && atPeace(s, fid, a.faction))
+    && ((a.在陣 === 的.id && atPeace(s, a.faction, 守り手)) || (a.助勢 && 援けに着く(s, a, 的)));
   const 野の敵 = (s.armies || []).reduce((t, a) => {
-    if (!相手方(a.faction) || !(a.men > 0)) return t;
+    if (!(a.men > 0) || !(相手方(a.faction) || 助勢の軍(a))) return t;
     const 居 = a.在陣 || (a.sieging ? null : a.at);
-    const 寄る = 居 === 的.id || a.relief === 的.id || (a.aid && a.target === 的.id);
+    const 寄る = 居 === 的.id || a.relief === 的.id || ((a.aid || a.助勢) && a.target === 的.id);
     return 寄る ? t + a.men : t;
   }, 0);
   const 難 = fid && fid !== s.player ? (lv(s).aiNeed || 1.05) / 1.05 : 1;
@@ -1032,8 +1036,13 @@ export function advanceMonth(prev, g) {
         const bes3 = sg3 && s.armies.find((y) => y.id === sg3.armyId);
         if (!bes3 || bes3.faction === a.faction) continue;
         if (underMyBanner(s, a.faction, bes3.faction) || underMyBanner(s, bes3.faction, a.faction)) continue;
-        if (!(c3.faction === a.faction || underMyBanner(s, a.faction, c3.faction) || underMyBanner(s, c3.faction, a.faction))) continue;
+        /* 約束のある他家（従属・同盟・不可侵）の城に在陣する軍も、同じに立つ。ただし囲む家とも約束があるなら
+           手を出さない。立つときは助勢の印を付ける（core/state.js 援けに着く。印が無いと、その城へ攻め寄せた
+           軍として扱われる） */
+        const 他家の城 = !(c3.faction === a.faction || underMyBanner(s, a.faction, c3.faction) || underMyBanner(s, c3.faction, a.faction));
+        if (他家の城 && (!atPeace(s, a.faction, c3.faction) || atPeace(s, a.faction, bes3.faction))) continue;
         a.在陣 = null; a.在陣待ち = 0; a.relief = c3.id; a.target = c3.id;
+        if (c3.faction !== a.faction) a.助勢 = true;
         a.path = [c3.id]; a.prog = 0; a.at = c3.id;
         sg3.relief = a.id;
         if (!arrivals.includes(a)) arrivals.push(a);
@@ -1065,50 +1074,7 @@ export function advanceMonth(prev, g) {
         // 末尾で pendingArrivals を組むときに自ずと外れ、城攻めには進まない。
         resolveClash(s, cl.aId, cl.bId, cl.place);
       }
-      /* ------------------------------- 盟友からの援軍の要請（GDD 7.4）
-
-         約束を交わした家の城が攻められれば、使者が来る。囲まれているか、
-         敵の軍が向かっているか。放っておけば、その家は削られ、やがて隣に
-         強い敵が立つ。
-
-         こちらが同盟・従属の間柄なら、応じるか否かも、誰をどれだけ出すかも
-         こちらが決める。対等な間柄だからである。
-         こちらが臣従している相手からの要請は、下知である。断る筋はない。 */
-      if (!s.aidCall && !s.autoPlay) {
-        for (const c of s.castles) {
-          if (c.faction === s.player) continue;
-          const st = relOf(s, s.player, c.faction).state;
-          if (st !== "同盟" && st !== "従属" && st !== "臣従") continue;
-          if (underMyBanner(s, s.player, c.faction)) continue;   // 旗の下の家は自分で守る
-          const 囲まれ = s.sieges.some((sg) => sg.castleId === c.id);
-          const 迫る = s.armies.filter((a) => a.target === c.id && a.faction !== c.faction
-            && !atPeace(s, c.faction, a.faction));
-          if (!囲まれ && !迫る.length) continue;
-          // 同じ城について何度も使者を寄越さない
-          if ((s.aidAsked || []).includes(c.id)) continue;
-          // こちらが臣従している相手なら下知。そうでなければ頼みである。
-          const 下知 = st === "臣従" && isVassal(s, c.faction, s.player);
-          s.aidCall = {
-            castleId: c.id, faction: c.faction, state: st, 下知,
-            囲まれ, 寄せ手: [...new Set(迫る.map((a) => a.faction))],
-            y: s.year, m: s.month,
-          };
-          s.aidAsked = [...(s.aidAsked || []), c.id];
-          events.push(下知
-            ? `${s.factions[c.faction].name}より${c.name}への援軍の下知が届いた。`
-            : `${s.factions[c.faction].name}より${c.name}への援軍を求められた。`);
-          break;
-        }
-      }
-      // 危うさが去った城は、また改めて使者を寄越しうる
-      if ((s.aidAsked || []).length) {
-        s.aidAsked = s.aidAsked.filter((id) => {
-          const c = s.castles.find((x) => x.id === id);
-          if (!c) return false;
-          return s.sieges.some((sg) => sg.castleId === id)
-            || s.armies.some((a) => a.target === id && a.faction !== c.faction);
-        });
-      }
+      /* 盟友からの援軍の要請は、月送りの終いに立てる（下の【急報】と同じ所。core/engun.js 援軍の求めを立てる） */
 
       // 相手方から身代金の申し出。こちらが捕らえている武将について月ごとに起こりうる。
       for (const q of s.generals) {
@@ -1510,6 +1476,7 @@ export function advanceMonth(prev, g) {
           const 帰5 = withdrawArmy(s, bes);                   // 出陣元が奪われていても自領へ戻す
           s.sieges = s.sieges.filter((x) => x !== sg2);
           s.chronicle.push({ y: s.year, m: s.month, text: `${s.factions[bes.faction].name}は${cs.name}の囲みを解いた。` });
+          for (const 文 of 後続を引き揚げる(s, bes, cs.id, "の囲みを解いた")) events.push(文);
           if (旗頭に任せた囲み) {
             events.push(`【方面軍】兵糧が尽き、${旗5 ? 旗5.name : "方面軍"}は${cs.name}の囲みを解いた`
               + `（${fmt(兵5)}人が${帰5 ? 帰5.name : "自領"}へ帰陣）。`);
@@ -2033,7 +2000,8 @@ export function advanceMonth(prev, g) {
           /* すでに己の軍が向かっている城へは重ねて出さない（別々の城へ向ける）。ただし先手が
              野の敵を削りに出ている城へは、後から本隊を送る（下の 先手） */
           const 己の手 = (x) => (s.armies || []).filter((a2) => a2.faction === fid && a2.target === x.id && !a2.aid);
-          const reach = s.castles.filter((x) => x.faction !== fid && !atPeace(s, fid, x.faction) && passable2(x)
+          /* 攻めに敗れて退いた城へは、三か月のあいだ軍を立てない（war.js 攻めを控えるか） */
+          const reach = s.castles.filter((x) => x.faction !== fid && !atPeace(s, fid, x.faction) && !攻めを控えるか(s, fid, x) && passable2(x)
             && (!己の手(x).length || 己の手(x).some((a2) => a2.先手)));
           // 国をまとめる利を知る（GDD 12.5）。
           // あと一城二城で一国を丸ごと押さえられるなら、そこを先に取る。
@@ -2272,8 +2240,26 @@ export function advanceMonth(prev, g) {
          畳み方は三つ。手近に落とせそうな敵城があれば攻め寄せ、足下の城の守りが
          薄ければ城に入れ、そのどちらでもなければ解いて本領へ帰す。 */
       for (const a of [...s.armies]) {
-        if (!auto(a.faction) || !a.在陣 || a.aid) continue;
+        if (!a.在陣) continue;
+        /* 遊ぶ側の軍が在陣している他家の城が、もう約束の無い家のものなら、そこには居られない（手切れ・離反・
+           約束の年限）。本国へ引き揚げる */
+        if (!auto(a.faction)) {
+          const 居 = s.castles.find((c2) => c2.id === a.在陣);
+          if (居 && 居.faction !== a.faction && !同じ旗の下(s, a.faction, 居.faction) && !atPeace(s, a.faction, 居.faction)) {
+            const 兵 = a.men, 帰 = 軍を解く(s, a);
+            events.push(`${s.factions[居.faction].name}との約束が切れたので、${居.name}の下に陣を張っていた軍${fmt(兵)}人は`
+              + `${帰 && 帰.name ? `${帰.name}へ` : ""}引き揚げた。`);
+          }
+          continue;
+        }
+        if (a.aid) continue;
         if (風雲の主の軍か(s, a)) continue;                // 風雲の主人公の軍は、在陣を払うか解くかを遊ぶ人が決める
+        /* 采配に預けた遊ぶ側の軍が、他家の城に在陣したまま残っていれば、城が危うくなくなった月に解く
+           （試走・風雲に切り替えたとき） */
+        if (a.faction === s.player) {
+          const 他 = s.castles.find((c2) => c2.id === a.在陣 && c2.faction !== a.faction);
+          if (他 && !援けの要る城か(s, 他)) { 軍を解く(s, a); continue; }
+        }
         const 陣 = s.castles.find((c2) => c2.id === a.在陣 && c2.faction === a.faction);
         if (!陣) continue;
         /* 城を救いに来た後詰（城を救う援軍を出す）は、その城が危ういあいだは陣を払わない。
@@ -2841,12 +2827,17 @@ export function advanceMonth(prev, g) {
           if (underMyBanner(s, a.faction, s.player)) continue;      // 味方の軍
           const c = s.castles.find((x) => x.id === a.target);
           if (!c || !underMyBanner(s, s.player, c.faction)) continue;
+          if (援けに着く(s, a, c)) continue;                        // 援けに来る軍（従属・同盟の家や、主家の援軍）
           const 月 = Math.max(1, marchMonthsOf(a.path || []) || 1);
           s.危急.push({ castleId: c.id, armyId: a.id, 家: a.faction, men: a.men, 月 });
           events.push(`【急報】${c.name}へ${s.factions[a.faction].name}の軍${fmt(a.men)}人が向かっている`
             + `（およそ${月}ヶ月で着く）。援軍を出すなら、いま他の城から${c.name}へ出陣させよ。`);
         }
       }
+      /* 約束を交わした家（同盟・従属・臣従）の城が危うければ、使者が来る（core/engun.js 援軍の求めを立てる）。
+         もとは月送りの半ば、采配が兵を出す前に見ていた。敵が発った月には使者が来ず、着く月の初めに来る
+         ので、近い城では、使者の窓を読んでいるあいだに城が落ちていた */
+      for (const 文 of 援軍の求めを立てる(s)) events.push(文);
       /* 旗頭と寄騎の筋を繕う（GDD 6.4）。
          国を失えばその国の旗頭は役を離れ、旗頭でなくなれば寄騎も解ける。
          城が動くのは月送りの中なので、繕いもここで回す。 */

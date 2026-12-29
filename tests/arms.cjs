@@ -112,7 +112,10 @@ const 確 = (名, 可, 添 = '') => {
   const 盟 = 'mizuno';                                    // 初めから織田と同盟
   const 的 = s.castles.find((c) => c.faction === 盟);
   const 敵 = s.castles.find((c) => c.faction !== 盟 && c.faction !== s.player);
-  s.armies.push({ id: 'bes', faction: 敵.faction, from: 敵.id, gens: [],
+  /* 将のいない軍は月のうちに解かれる（war.js 将のいない軍を拾って解く）ので、囲む軍には将を一人付ける */
+  const 囲む将 = s.generals.find((x) => x.faction === 敵.faction && !x.lord && !x.captive);
+  if (囲む将) 囲む将.at = null;
+  s.armies.push({ id: 'bes', faction: 敵.faction, from: 敵.id, gens: 囲む将 ? [囲む将.id] : [],
     local: 3000, localTrain: 70, rost: null, men: 3000, at: 的.id,
     path: [的.id], prog: 0, food: 9999, target: 的.id, sieging: true });
   s.sieges = [{ castleId: 的.id, armyId: 'bes', months: 1, decided: null }];

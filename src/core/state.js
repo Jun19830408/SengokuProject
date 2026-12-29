@@ -932,7 +932,14 @@ export function 援けに着く(g, army, castle) {
      印は他家（同盟・不可侵）へ差し向けた軍を見分けるためのものだった。 */
   if (同じ旗の下(g, army.faction, castle.faction)) return true;
   if (!army.助勢) return false;                          // 攻めるために出た軍
-  return atPeace(g, army.faction, castle.faction);
+  if (atPeace(g, army.faction, castle.faction)) return true;
+  /* 頼まれて（下知されて）来た軍は、頼んだ家と城の家の間柄で見る（GDD 7.4）。
+
+     頼んだ家（aid）と城の家には約束があっても、来た家と城の家には約束が無いことがある。松平に下知して
+     水野の城へ援軍を出させると、松平と水野に約束が無いので、松平の軍は救うはずの水野の城へ攻め寄せて
+     いた。 */
+  return !!army.aid && army.aid !== army.faction
+    && (同じ旗の下(g, army.aid, castle.faction) || atPeace(g, army.aid, castle.faction));
 }
 
 /* ------------------------------------------------ 旧い記録を繕う

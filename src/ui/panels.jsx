@@ -38,6 +38,7 @@ import { 渡海の見込み } from "./Suigun.jsx";
 import { findPathVia, marchMonthsOf } from "../core/paths.js";
 import { 城の郡ら, 郡の石高ら, 郡の治め, 郡代の候補, 郡代の郡, 郡代の割 } from "../core/gun.js";
 import { 城の寄親 } from "../core/inin.js";
+import { 寄せる軍ら, 援けの要る城か } from "../core/engun.js";
 
 
 /* 篩 … 行き先を絞る（無ければこれまでどおり）。必ず … 外せない将の id（風雲モードの家老：主人公は自ら出る。ui/MapScreen.jsx） */
@@ -103,13 +104,16 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
         if (m > 6) return false;
         return true;
       })
-      // 攻められている自城を先に並べる。救わねばならぬ城が埋もれては困る。
-      .map(({ x, m }) => ({ x, m,
-        味方: underMyBanner(g, c.faction, x.faction),
-        臣従: x.faction !== c.faction && underMyBanner(g, c.faction, x.faction),
-        peril: underMyBanner(g, c.faction, x.faction)
-          && (g.sieges.some((sg) => sg.castleId === x.id)
-            || g.armies.some((a) => a.target === x.id && a.faction !== x.faction)) }))
+      /* 攻められている自城を先に並べる。救わねばならぬ城が埋もれては困る。
+
+         約束のある他家（従属・同盟・不可侵）の城も、敵の城と同じ「［敵］」の札で並んでいた。救いに行く先が敵の城に
+         見え、着いてからの扱いも攻めになっていたので、間柄の札で分け、危うければ自家の城と同じく先に並べる */
+      .map(({ x, m }) => {
+        const 味方 = underMyBanner(g, c.faction, x.faction);
+        const 約束 = !味方 && atPeace(g, c.faction, x.faction) ? relOf(g, c.faction, x.faction).state : null;
+        return { x, m, 味方, 約束, 臣従: 味方 && x.faction !== c.faction,
+          peril: (味方 || !!約束) && 援けの要る城か(g, x) };
+      })
       .sort((a, b) => (b.peril ? 1 : 0) - (a.peril ? 1 : 0) || a.m - b.m);
   }, [g, from, c.faction, 篩]);
 
@@ -117,7 +121,7 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
     // 危うい味方の城があればそこを、なければ最も近い敵城を、それもなければ表の先頭を。
     const 急 = 行き先.find((o) => o.peril);
     if (急) return 急.x.id;
-    const 敵 = 行き先.find((o) => !o.味方);
+    const 敵 = 行き先.find((o) => !o.味方 && !o.約束);
     return (敵 || 行き先[0] || { x: {} }).x.id;
   });
   // 盤が動いて目標が表から消えたら、表の先頭へ戻す（表と食い違わせない）
@@ -300,6 +304,8 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
   const 的 = g.castles.find((x) => x.id === to);
   const 約束 = 的 && !underMyBanner(g, c.faction, 的.faction) && atPeace(g, c.faction, 的.faction)
     ? relOf(g, c.faction, 的.faction).state : null;
+  // 敵に囲まれているか、敵の軍が向かっている味方の城。約束のある他家の城でも、兵を出せば援軍になる
+  const 救う城 = !!的 && (!!約束 || underMyBanner(g, c.faction, 的.faction)) && 援けの要る城か(g, 的);
 
   return (
     <div className="modal" onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>
@@ -318,9 +324,9 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
         </div>
         <div className="sec">目標拠点</div>
         <select className="sel" style={{ width: "100%" }} value={to} onChange={(e) => setTo(e.target.value)}>
-          {行き先.map(({ x, m, peril, 味方, 臣従 }) => (
+          {行き先.map(({ x, m, peril, 味方, 臣従, 約束: 間 }) => (
             <option key={x.id} value={x.id}>
-              {`${peril ? "【急】" : 臣従 ? "［臣従］" : 味方 ? "［味方］" : "［敵］"}${x.name}（${g.factions[x.faction].name}）　約${m}か月`}
+              {`${peril ? "【急】" : 臣従 ? "［臣従］" : 味方 ? "［味方］" : 間 ? `［${間}］` : "［敵］"}${x.name}（${g.factions[x.faction].name}）　約${m}か月`}
             </option>
           ))}
         </select>
@@ -330,19 +336,26 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
           </div>
         )}
         {(() => {
-          const t2 = g.castles.find((x) => x.id === to);
-          if (!t2 || !underMyBanner(g, c.faction, t2.faction)) return null;
+          const t2 = 的;
+          if (!t2 || !救う城) return null;
           const sieged = g.sieges.some((sg) => sg.castleId === t2.id);
-          const coming = g.armies.filter((a) => a.target === t2.id && a.faction !== c.faction);
-          if (!sieged && !coming.length) return null;
+          /* 向かっている敵の軍を、兵の数と着くまでの月で示す。もとは家の名だけを軍の数だけ並べていたので、二手で来る家は
+             「今川家・今川家」と重なり、助けに向かう味方の軍まで敵として並んでいた */
+          const coming = 寄せる軍ら(g, t2);
           return (
             <div style={{ fontSize: 12.5, color: "#B0483C", marginTop: 6, lineHeight: 1.8,
               borderLeft: "3px solid #B0483C", paddingLeft: 10 }}>
-              <b>{t2.name}は危うい。</b><br />
+              <b>{t2.name}{t2.faction === c.faction ? "" : `（${g.factions[t2.faction].name}）`}は危うい。</b><br />
               <span style={{ color: U.dim, fontSize: 11.5 }}>
                 {sieged ? "囲まれています。着けば囲みを解くための野戦になります。" : ""}
-                {coming.length ? `${coming.map((a) => g.factions[a.faction].name).join("・")}の軍が向かっています。` : ""}
-                <br />援軍として入れば、城の守りに加わります。
+                {coming.map((a) => (
+                  <span key={a.id}>{sieged ? <br /> : null}
+                    {`${g.factions[a.faction].name}の軍${fmt(a.men)}人が向かっています（約${Math.max(1, marchMonthsOf(a.path || []) || 1)}か月で着く）。`}
+                    {sieged ? null : <br />}</span>
+                ))}
+                {coming.length && !sieged
+                  ? "同じ月に着けば、城下の野戦で迎え撃ちます。先に着けば、城の下に陣を張って待ちます。" : ""}
+                {t2.faction !== c.faction ? <><br />援軍ですから、勝っても城は{g.factions[t2.faction].name}のものです。</> : null}
               </span>
             </div>
           );
@@ -368,7 +381,7 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
             出してみるまで分からなかった。
             渡る前に、こちらの船と、待ち構える水軍を並べて示す（ui/Suigun.jsx）。 */}
         <渡海の見込み g={g} 家={c.faction} 路={path} 的id={to} men={men} />
-        {約束 && (
+        {約束 && !救う城 && (
           <div style={{ marginTop: 8, padding: "9px 11px", background: "rgba(176,72,60,0.10)",
             borderLeft: "3px solid #B0483C", fontSize: 12.5, lineHeight: 1.85 }}>
             <b style={{ color: "#B0483C" }}>{g.factions[的.faction].name}とは{約束}の間柄です。</b><br />
@@ -379,11 +392,12 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
           </div>
         )}
         {(() => {
-          const t = g.castles.find((x) => x.id === to);
-          if (!t || !underMyBanner(g, c.faction, t.faction)) return null;
+          const t = 的;
+          if (!t || 救う城 || !underMyBanner(g, c.faction, t.faction)) return null;
+          /* 自家の城に着いた軍は、軍のまま城の下に留まる（在陣）。もとの文は「兵は城へ合流します」で、決まりと食い違っていた */
           return <div style={{ fontSize: 12, color: "#B0483C", marginTop: 4 }}>
             {t.faction === c.faction
-              ? "味方の城です。到着しても合戦は起きず、兵は城へ合流します。"
+              ? "味方の城です。着いても合戦は起きず、城の下に陣を張ります。兵を城に入れるか、軍を解くかは、その城の帳から決められます。"
               : "臣従の家の城です。着いた兵はその城の守りに加わり、将は本国へ帰ります。"}
           </div>;
         })()}
@@ -1321,7 +1335,7 @@ export function MonthReport({ g, onClose, onAid, 途中 = false }) {
             })}
             <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.8, marginTop: 4 }}>
               敵が着く月に援軍も着けば、城下で野戦になります（城方も門を開いて加われます）。
-              間に合わなければ、援軍は城の守りに加わります。
+              先に着けば、城の下に陣を張って待ちます。遅れて城が囲まれていれば、囲みを解く野戦になります。
             </div>
           </>
         )}
@@ -2603,6 +2617,8 @@ export function 攻め寄せる問い({ g, armyId, onClose, onGo, 篩 = null }) 
   useEffect(() => { setAid({}); }, [to]);
   if (!a || !陣) return null;
   const 先 = 行き先.find((x) => x.c.id === to);
+  const 援軍で向かう = !!先 && 先.c.faction !== g.player
+    && (underMyBanner(g, g.player, 先.c.faction) || atPeace(g, g.player, 先.c.faction));
   const 日 = Math.round((a.food / Math.max(1, a.men * 0.09)) * 30);
   const 要る = 先 ? Math.round(a.men * 0.09 * (先.月 + 1)) : 0;
   const 選んだ寄騎 = offers.filter((o) => aid[o.castleId] && !o.reason && o.men > 0);
@@ -2628,6 +2644,8 @@ export function 攻め寄せる問い({ g, armyId, onClose, onGo, 篩 = null }) 
           )}
           {行き先.map(({ c: x, 月 }) => {
             const 味方 = underMyBanner(g, g.player, x.faction);
+            // 約束のある他家の城へ向かうのは援軍である（ui/MapScreen.jsx 攻め寄せる）。敵の城と見分けられるようにする
+            const 間 = x.faction !== g.player && (味方 || atPeace(g, g.player, x.faction)) ? relOf(g, g.player, x.faction).state : null;
             return (
               <label key={x.id} style={{ display: "flex", gap: 8, alignItems: "center",
                 padding: "5px 0", fontSize: 13, borderBottom: `1px solid ${U.line2}` }}>
@@ -2636,12 +2654,19 @@ export function 攻め寄せる問い({ g, armyId, onClose, onGo, 篩 = null }) 
                 <span className="pill" style={{ background: g.factions[x.faction].color }}>
                   {g.factions[x.faction].name}</span>
                 <span className="num" style={{ color: U.dim, flex: 1, textAlign: "right" }}>
-                  約{月}か月／城兵 {fmt(x.local)}{味方 ? "（味方）" : ""}
+                  {(味方 || 間) && 援けの要る城か(g, x) ? <b style={{ color: "#B0483C" }}>【急】</b> : null}
+                  約{月}か月／城兵 {fmt(x.local)}{間 ? `（${間}）` : 味方 ? "（味方）" : ""}
                 </span>
               </label>
             );
           })}
         </div>
+        {援軍で向かう && (
+          <div style={{ fontSize: 12, color: U.dim, marginTop: 8, lineHeight: 1.75 }}>
+            {先.c.name}は{g.factions[先.c.faction].name}の城です。攻めではなく、<b style={{ color: U.text }}>援軍</b>として向かいます。
+            攻め取るつもりなら、先に外交で手切れをしてください。
+          </div>
+        )}
         {先 && (
           <div className="row" style={{ marginTop: 8, color: a.food < 要る ? "#B0483C" : undefined }}>
             <span>道中に要る兵糧</span>
@@ -2694,7 +2719,7 @@ export function 攻め寄せる問い({ g, armyId, onClose, onGo, 篩 = null }) 
           <button className="btn" style={{ flex: 1 }} onClick={onClose}>取りやめ</button>
           <button className="btn dark" style={{ flex: 2 }} disabled={!先 || 運び > 手元}
             onClick={() => onGo(armyId, to, 選んだ寄騎)}>
-            {先 ? `${先.c.name}へ攻め寄せる${選んだ寄騎.length ? `（寄騎${fmt(寄騎の兵)}人）` : ""}` : "行き先を選ぶ"}
+            {先 ? `${先.c.name}へ${援軍で向かう ? "援軍に向かう" : "攻め寄せる"}${選んだ寄騎.length ? `（寄騎${fmt(寄騎の兵)}人）` : ""}` : "行き先を選ぶ"}
           </button>
         </div>
         {運び > 手元 && (

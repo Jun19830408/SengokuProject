@@ -30,6 +30,62 @@ import { 家の水軍, 水軍衆の札, 衆の縁書き } from "./Suigun.jsx";
 import { 郡の石高ら, 城の郡ら, 郡の治め, 郡代の候補, 郡代の郡, 郡代の者, 郡代の割, 城の年貢の割 } from "../core/gun.js";
 
 /* ------------------------------------------------------------ 城詳細シート */
+/* 在陣の軍（GDD 6.4）。
+
+   落とした城に留まっている軍と、援軍として来て城の下に陣を張った軍である。城の兵とは別のもので、
+   この城を与えられたわけでもない。次の城へ攻め寄せるか、軍を解いて本領へ帰すかを、ここで決める。
+
+   これが無かったころは、盤に「陣」の印が出るのに何もできず、軍が宙に浮いていた。 */
+function 在陣の軍({ g, c, onMarchOn, onDisband, onJoinCastle }) {
+  const 陣 = (g.armies || []).filter((a) => a.在陣 === c.id && a.faction === g.player);
+  if (!陣.length) return null;
+  const よその城 = c.faction !== g.player;
+  const 家名 = (g.factions[c.faction] || {}).name || "";
+  return 陣.map((a) => {
+    const 将ら = (a.gens || []).map((id) => g.generals.find((x) => x.id === id)).filter(Boolean);
+    const 日 = Math.round((a.food / Math.max(1, a.men * 0.09)) * 30);
+    return (
+      <div key={a.id} style={{ border: `1px solid ${U.line2}`, borderLeft: "3px solid #8A6A34",
+        padding: "8px 10px", marginBottom: 10, background: "rgba(200,164,74,.06)" }}>
+        <div className="mn" style={{ fontSize: 15, marginBottom: 2 }}>この城に在陣する軍</div>
+        {/* 落とした城に留まる軍と、援軍として来て城の下に陣を張った軍。
+            どちらも「城に入った」わけではないので、断り書きを分ける。 */}
+        <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.75, marginBottom: 6 }}>
+          {よその城
+            ? `援軍として着き、城の下に陣を張っています。城は${家名}のものです。`
+            : a.from === c.id || (g.castles.find((x) => x.id === a.from) || {}).faction !== c.faction
+              ? "城を与えられたわけではありません。ここに留まっているだけです。"
+              : "援軍として着き、城の下に陣を張っています。城には入っていません。"}
+          次の城へ攻め寄せるか、{よその城 ? "兵を城に渡すか" : "兵を城に入れるか"}、軍を解いて元の城へ帰すかを決めてください。
+        </div>
+        <div className="row"><span>総勢</span>
+          <span className="v">{fmt(a.men)} 人（地の兵 {fmt(a.local || 0)}）</span></div>
+        <div className="row"><span>将</span>
+          <span className="v">{将ら.map((x) => x.name).join("・") || "なし"}</span></div>
+        <div className="row"><span>兵糧</span>
+          <span className="v" style={{ color: 日 < 45 ? "#B0483C" : undefined }}>
+            {fmt(Math.round(a.food))} 石（残り約{日}日分）</span></div>
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <button className="btn dark" style={{ flex: 2 }}
+            onClick={() => onMarchOn && onMarchOn(a.id)}>次の城へ攻め寄せる</button>
+          <button className="btn" style={{ flex: 1 }}
+            onClick={() => onDisband && onDisband(a.id)}>軍を解く</button>
+        </div>
+        {/* 守りを厚くしたいときは、そのまま城へ入れる。
+            以前は味方の城に着けば必ずこうなっていた。選べる形にした。 */}
+        <button className="btn" style={{ width: "100%", marginTop: 8 }}
+          onClick={() => onJoinCastle && onJoinCastle(a.id)}>{よその城 ? "兵を城に渡す（軍を畳む）" : "兵を城に入れる（軍を畳む）"}</button>
+        <div style={{ fontSize: 11, color: U.dim, marginTop: 6, lineHeight: 1.7 }}>
+          軍を解けば、兵も将も出陣元（元の城）へ帰ります。当主だけは本拠へ入ります。
+          {よその城
+            ? `城に渡せば、兵と兵糧は${家名}の城のものになり、将だけが本国へ帰ります。`
+            : "城に入れれば、兵も将もこの城のものになり、将の本領もこの城へ移ります。"}
+        </div>
+      </div>
+    );
+  });
+}
+
 export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, onClose, onCommand, onTrade, onAppoint, onShirogae, onSortie, onMarchOn, onDisband, onJoinCastle, onHatagashira, onHatagashiraCorps, onHatagashiraRelease, onHatagashiraMato, onYoriki, onCallAid, onDiplo, onPlot, onSpecial, onReward, onCaptive, onFief, onRetire, onSettle, onKenchi, onHime, onIhou, onChokusan, onGundai, 見るだけ }) {
   const f = g.factions[c.faction];
   const gens = g.generals.filter((x) => x.at === c.id && x.faction === c.faction && !x.captive);
@@ -271,7 +327,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
               ))}
               {!見るだけ && 在.some((q) => q.味方 && q.軍.faction === g.player) && (
                 <div style={{ ...行, fontSize: 10.5 }}>
-                  進ませる・解く・城へ入れるは「軍事」の欄から。
+                  {差配 ? "進ませる・解く・城へ入れるは「軍事」の欄から。" : "進ませる・解く・兵を渡すは、下の「援軍」の欄から。"}
                 </div>
               )}
             </>))}
@@ -499,6 +555,14 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
             );
           })()}
 
+          {/* 従属・同盟・不可侵の家の城に陣を張る、こちらの援軍。この家の城は差配できないので「命令」の欄は出ないが、
+              こちらの軍の行き先は決められねばならない（援軍は軍のまま城の下に留まる。core/engun.js 他家の城に留まるか） */}
+          {!差配 && !見るだけ && (g.armies || []).some((a) => a.在陣 === c.id && a.faction === g.player) && (
+            <>
+              <div className="sec">援軍</div>
+              <在陣の軍 g={g} c={c} onMarchOn={onMarchOn} onDisband={onDisband} onJoinCastle={onJoinCastle} />
+            </>
+          )}
           {差配 && (
             <>
               <div className="sec">命令</div>
@@ -756,57 +820,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
 
               {tab === "軍事" && (
                 <>
-                  {/* 在陣の軍（GDD 6.4）。
-
-                      落とした城に留まっている軍である。城の兵とは別のもので、
-                      この城を与えられたわけでもない。次の城へ攻め寄せるか、
-                      軍を解いて本領へ帰すかを、ここで決める。
-
-                      これが無かったころは、盤に「陣」の印が出るのに何もできず、
-                      軍が宙に浮いていた。 */}
-                  {(() => {
-                    const 陣 = (g.armies || []).filter((a) => a.在陣 === c.id && a.faction === g.player);
-                    if (!陣.length) return null;
-                    return 陣.map((a) => {
-                      const 将ら = (a.gens || []).map((id) => g.generals.find((x) => x.id === id)).filter(Boolean);
-                      const 日 = Math.round((a.food / Math.max(1, a.men * 0.09)) * 30);
-                      return (
-                        <div key={a.id} style={{ border: `1px solid ${U.line2}`, borderLeft: "3px solid #8A6A34",
-                          padding: "8px 10px", marginBottom: 10, background: "rgba(200,164,74,.06)" }}>
-                          <div className="mn" style={{ fontSize: 15, marginBottom: 2 }}>この城に在陣する軍</div>
-                          {/* 落とした城に留まる軍と、援軍として来て城の下に陣を張った軍。
-                              どちらも「城に入った」わけではないので、断り書きを分ける。 */}
-                          <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.75, marginBottom: 6 }}>
-                            {a.from === c.id || (g.castles.find((x) => x.id === a.from) || {}).faction !== c.faction
-                              ? "城を与えられたわけではありません。ここに留まっているだけです。"
-                              : "援軍として着き、城の下に陣を張っています。城には入っていません。"}
-                            次の城へ攻め寄せるか、兵を城に入れるか、軍を解いて元の城へ帰すかを決めてください。
-                          </div>
-                          <div className="row"><span>総勢</span>
-                            <span className="v">{fmt(a.men)} 人（地の兵 {fmt(a.local || 0)}）</span></div>
-                          <div className="row"><span>将</span>
-                            <span className="v">{将ら.map((x) => x.name).join("・") || "なし"}</span></div>
-                          <div className="row"><span>兵糧</span>
-                            <span className="v" style={{ color: 日 < 45 ? "#B0483C" : undefined }}>
-                              {fmt(Math.round(a.food))} 石（残り約{日}日分）</span></div>
-                          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                            <button className="btn dark" style={{ flex: 2 }}
-                              onClick={() => onMarchOn && onMarchOn(a.id)}>次の城へ攻め寄せる</button>
-                            <button className="btn" style={{ flex: 1 }}
-                              onClick={() => onDisband && onDisband(a.id)}>軍を解く</button>
-                          </div>
-                          {/* 守りを厚くしたいときは、そのまま城へ入れる。
-                              以前は味方の城に着けば必ずこうなっていた。選べる形にした。 */}
-                          <button className="btn" style={{ width: "100%", marginTop: 8 }}
-                            onClick={() => onJoinCastle && onJoinCastle(a.id)}>兵を城に入れる（軍を畳む）</button>
-                          <div style={{ fontSize: 11, color: U.dim, marginTop: 6, lineHeight: 1.7 }}>
-                            軍を解けば、兵も将も出陣元（元の城）へ帰ります。当主だけは本拠へ入ります。
-                            城に入れれば、兵も将もこの城のものになり、将の本領もこの城へ移ります。
-                          </div>
-                        </div>
-                      );
-                    });
-                  })()}
+                  <在陣の軍 g={g} c={c} onMarchOn={onMarchOn} onDisband={onDisband} onJoinCastle={onJoinCastle} />
                   <div style={{ fontSize: 12, color: U.dim, marginBottom: 8 }}>
                     出せる兵 {fmt(total)} 人（守るに要る兵 {fmt(garrison)} 人は目安。
                     城を空にして出ることもできるが、攻められれば落ちる）

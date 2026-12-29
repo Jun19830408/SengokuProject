@@ -3,7 +3,7 @@ import { canRecruit, loyaltyAfterRecruit, ruinedHouse } from "../core/house.js";
 import { marchMonthsOf, findPath, marchMonths, nodeById, roadBetween } from "../core/paths.js";
 import { minGarrison, stipendOf, 城主を据え替える, 寄騎に取れるか, 陣触れに応じる, 陣触れの届き, 国主を繕う, 旗頭を繕う } from "../core/rank.js";
 import { newRoster, rosterCut, rosterSync, rosterTake, 軍の損を分ける } from "../core/roster.js";
-import { relOf, 主を探す, 風雲の城を取る勲功, 風雲で守られるか } from "../core/state.js";
+import { atPeace, relOf, 主を探す, 風雲の城を取る勲功, 風雲で守られるか, 風雲の主の軍か } from "../core/state.js";
 import { clamp, fmt } from "../core/util.js";
 import { tryAmbush } from "../core/ambush.js";
 import { persuadeResult } from "../core/capture.js";
@@ -323,6 +323,20 @@ export function 城に合流する(s, army, castle) {
   return s;
 }
 
+/* 他家（従属・同盟・臣従）の城の下に陣を張っている軍が、兵をその城に渡して帰る（GDD 7.4）。
+
+   城に合流する は自家の城のためのもので、将もその城に所属する。他家の城に将は預けられないので、地の兵と
+   兵糧だけを城に渡し、将は軍を解いたときと同じ決まりで自家の城へ帰る。返すのは { 兵, 帰 } */
+export function 他家の城に兵を渡す(s, army, castle) {
+  const 兵 = Math.max(0, army.local || 0);
+  castle.local += 兵;
+  castle.food += Math.max(0, army.food || 0);
+  if (army.rost && army.rost.length) castle.rost = [...(castle.rost || []), ...army.rost];
+  rosterSync(castle, "rost", castle.local, `loc-${castle.id}`);
+  army.local = 0; army.rost = []; army.food = 0;
+  return { 兵, 帰: withdrawArmy(s, army) };
+}
+
 function 味方の城へ着く(s, army, castle) {
   const 合流 = () => {
     castle.local += Math.max(0, army.local);
@@ -399,6 +413,7 @@ function 味方の城へ着く(s, army, castle) {
     }
     s.armies = s.armies.filter((x) => x.id !== bes.id);
     s.sieges = s.sieges.filter((x) => x.castleId !== castle.id);
+    報せに足す(s, 後続を引き揚げる(s, bes, castle.id, "の囲みを打ち払われた"));
     留まる();                    // 囲みを打ち払った後詰も、城には入らず在陣する
   } else {
     // 後詰は退く。城は囲まれたままである。
@@ -583,8 +598,17 @@ export function sackCastle(s, castle, army, hard) {
     if (a2.id === army.id) continue;                    // 本軍は在陣する。帰さない
     /* 帰し方は「軍を解く」と同じ理屈に揃える。ここで別に書いていたので、
        将の根が繕われず、持って出た馬と鉄砲も城へ戻らなかった。 */
+    const 援け = winner !== a2.faction && (a2.助勢 || a2.relief === castle.id || a2.在陣 === castle.id);
+    const 兵 = a2.men;
     const home = withdrawArmy(s, a2);
     if (!home) continue;
+    if (a2.faction === s.player && 援け) {
+      /* 救いに出した援軍が着く前に城が落ちた。攻めに加わった寄騎ではない */
+      const 文 = `${castle.name}が落ちたので、救いに出ていた援軍${fmt(兵)}人は${home.name}へ引き返した。`;
+      s.chronicle.push({ y: s.year, m: s.month, text: 文 });
+      if (!s.autoPlay) 報せに足す(s, [文]);
+      continue;
+    }
     if (a2.faction === s.player) {
       s.chronicle.push({ y: s.year, m: s.month,
         text: `${castle.name}攻めに加わった寄騎は${home.name}へ帰陣した。` });
@@ -611,6 +635,11 @@ export function sackCastle(s, castle, army, hard) {
   当主が入れば役を繕う(s, oldF);
   当主が入れば役を繕う(s, winner);
   log(`${castle.name}が落ち、${s.factions[winner].name}の手に渡った（旧領主：${s.factions[oldF].name}）。`);
+  /* 約束を交わした家（同盟・従属・臣従）の城が、画面の外で他家に落とされたら、月の報せにも載せる。もとは戦国記に
+     一行残るだけで、助けに向かった先がもう敵の城になっていることに気付けなかった */
+  if (!s.autoPlay && winner !== s.player && oldF !== s.player && /同盟|従属|臣従/.test(relOf(s, s.player, oldF).state || "")) {
+    報せに足す(s, [`${relOf(s, s.player, oldF).state}の${s.factions[oldF].name}の${castle.name}が落ち、${s.factions[winner].name}の手に渡った。`]);
+  }
   方面の報せ(s, army, `${castle.name}（${s.factions[oldF].name}）を落とした。`
     + `城に残った兵${fmt(castle.local)}人。手勢${fmt(army.men)}人はそのまま城下に在陣する。`);
 
@@ -1153,6 +1182,7 @@ export function resolveOffscreen(prev, armyId, castleId) {
       後詰を始末する();
       const 帰 = withdrawArmy(s, army);        // 出陣元が奪われていても、必ずどこかの自領へ戻す
       方面の報せ(s, army, `${castle.name}攻めに敗れ、${帰 ? 帰.name : "自領"}へ退いた。`);
+      報せに足す(s, 後続を引き揚げる(s, army, castle.id));
     }
     城主の札を繕う(s);              // 家を移った者の札を、その場で外す
     return s;
@@ -1272,6 +1302,75 @@ export function homeFor(s, army) {
    軍を解けば、攻めた将が全員その城に住み着く――在陣を入れる前と同じことに
    なってしまう。武将は本領に根付くのだから、帰る先は本領である。 */
 export function 軍を解く(s, army) { return withdrawArmy(s, army); }
+
+/* 月の報せに足す（月送りの外、着陣の始末のなかで起きたこと） */
+function 報せに足す(s, 文ら) {
+  if (文ら.length) s.monthEvents = [...(s.monthEvents || []), ...文ら];
+}
+
+/* 敗れて退いた軍の、後に続く軍も引き揚げる（GDD 9.2）。
+
+   遊ぶ側の申し出は「敵も城攻めに失敗して敗退したのなら後続軍も含めて撤退すべきですね」であった。もとは
+   一手ずつが別々の軍で、先の軍が敗れて退いても、同じ城へ向かっている次の軍や、加勢に出た他家の軍は、
+   そのまま進んで来ていた。
+
+   同じ城へ向かっている、次の軍を引き揚げさせる。
+     ・敗れた軍と同じ家の軍（先手が敗れたときの本隊も）
+     ・その家への加勢（寄騎。aid の印）と、その家に臣従する家の軍
+   引き揚げないのは、敗れた軍の主家の軍（臣従の家の軍が敗れても、主家は退かない）、遊ぶ側の軍（退くかは
+   遊ぶ人が決める）、風雲の主人公の軍。同じ家の別の軍がその城をまだ囲んでいるときは、攻めは終わって
+   いないので、どの軍も引き揚げない。
+   返すのは、月の報せに載せる文（遊ぶ側に関わる城のときだけ。戦国記にはどれも残す） */
+/* 敗れて退いた家は、しばらくその城を攻めない（値は仮）。
+
+   後に続く軍を引き返させても、翌月にまた兵を立てて同じ城へ寄せて来れば、遊ぶ側からは後続が来続けて
+   いるのと変わらない（刈谷城の下で今川家を退けた形を六通り進めると、二通りで翌月にまた四千六百人を
+   発たせていた）。敗れた月の翌月から三か月のあいだ、采配はその城へ軍を立てない（month.js の攻め先
+   選び）。城の主が替われば解ける。別の城を攻めることは妨げない。遊ぶ側の家には掛からない。 */
+export const 攻めを控える月 = 3;
+const 通し月 = (s) => (s.year || 0) * 12 + (s.month || 0);
+export function 攻めを控えるか(s, 家, castle) {
+  return !!castle && (s.攻め控え || []).some((q) => q.家 === 家 && q.城 === castle.id && q.主 === castle.faction
+    && 通し月(s) - q.月 <= 攻めを控える月);
+}
+function 攻めを控えさせる(s, 家, castle) {
+  const 今 = 通し月(s);
+  s.攻め控え = [...(s.攻め控え || []).filter((q) => 今 - q.月 <= 攻めを控える月 && !(q.家 === 家 && q.城 === castle.id)),
+    { 家, 城: castle.id, 主: castle.faction, 月: 今 }];
+}
+
+export function 後続を引き揚げる(s, 敗軍, castleId, 訳 = "攻めに敗れた") {
+  const castle = 敗軍 && castleId && (s.castles || []).find((x) => x.id === castleId);
+  if (!castle) return [];
+  const 家 = 敗軍.faction;
+  const 遊ぶ側か = (fid) => fid === s.player && !s.autoPlay;
+  if (遊ぶ側か(家)) return [];
+  if (同じ旗の下(s, 家, castle.faction)) return [];            // もう味方の城。向かっているのは攻める軍ではない
+  if ((s.sieges || []).some((sg) => sg.castleId === castleId && sg.armyId !== 敗軍.id
+    && (s.armies.find((x) => x.id === sg.armyId) || {}).faction === 家)) return [];
+  攻めを控えさせる(s, 家, castle);
+  const 退く = s.armies.filter((a) => a.id !== 敗軍.id && a.target === castleId && !a.在陣 && !a.sieging
+    && a.faction !== castle.faction && !援けに着く(s, a, castle)
+    && (a.faction === 家 || a.aid === 家 || underMyBanner(s, 家, a.faction))
+    && !遊ぶ側か(a.faction) && !風雲の主の軍か(s, a));
+  if (!退く.length) return [];
+  const 兵 = new Map();
+  for (const a of 退く) {
+    兵.set(a.faction, (兵.get(a.faction) || 0) + Math.max(0, a.men || 0));
+    withdrawArmy(s, a);
+  }
+  s.危急 = (s.危急 || []).filter((q) => s.armies.some((a) => a.id === q.armyId));
+  const 文ら = [];
+  for (const [fid, n] of 兵) {
+    const 文 = `${s.factions[家].name}が${castle.name}${訳}ので、`
+      + `${fid === 家 ? "後に続いていた軍" : `加勢に向かっていた${s.factions[fid].name}の軍`}${fmt(n)}人も引き返した。`;
+    s.chronicle.push({ y: s.year, m: s.month, text: 文 });
+    文ら.push(文);
+  }
+  const 関わる = !s.autoPlay && (同じ旗の下(s, s.player, castle.faction) || atPeace(s, s.player, castle.faction)
+    || 同じ旗の下(s, s.player, 家));
+  return 関わる ? 文ら : [];
+}
 
 /* 旗頭の陣を払う（GDD 6.4）。
 
@@ -1707,6 +1806,7 @@ export function resolveClash(s, aId, bId, place) {
   const home = withdrawArmy(s, 負);
   if (home) s.chronicle.push({ y: s.year, m: s.month,
     text: `${s.factions[負.faction].name}の軍は${home.name}へ退き、${s.factions[勝.faction].name}は${地名(勝.target)}へ道を進めた。` });
+  後続を引き揚げる(s, 負, 負.target, "へ向かう途中で敗れた");
   return 勝;
 }
 
