@@ -10,6 +10,7 @@ import { canSee, forecast, relOf, 出征の元 } from "../core/state.js";
 import { 軍の中身, 城の保ち } from "../core/kakomi.js";
 import { 付城の手間, 付城の進み, 付城の限り, 付城の普請高, 付城を築けるか } from "../core/tsukejiro.js";
 import { 橋の残り } from "../core/hashi.js";
+import { 落とせる橋 } from "../data/otosu.js";
 import { courtRank, 旗の下か } from "../core/province.js";
 import { 問われる家, 問わぬ家ら, 応じる目 } from "../core/sobuji.js";
 import { 参陣の顔ぶれ, 号令の限り } from "../core/gourei.js";
@@ -2487,10 +2488,11 @@ export function SiegePanel({ g, sg, onChoose }) {
           </>
         ) : (
           <>
-            {!sg.落橋 && !c.落橋 && (
+            {!sg.落橋 && !c.落橋 && 落とせる橋(c.id) && (
               <div style={{ fontSize: 11.5, color: U.dim, marginBottom: 6, lineHeight: 1.7 }}>
-                城の前の川に橋が架かっていれば、落としておける。寄せ手は浅瀬へ回るか、淵を押し渡るほかなくなる
-                （川の無い野では効かない。寄せ手は夜のうちに仮橋を架け直すことがある）。
+                寄せ手の通り道に、川の橋が架かっている。落としておけば、寄せ手は浅瀬かほかの橋へ回り、
+                {落とせる橋(c.id).損 >= 40 ? `およそ${Math.round(落とせる橋(c.id).損 / 10) * 10}歩の遠回りになる` : "わずかに遠回りになる"}
+                （寄せ手は夜のうちに仮橋を架け直すことがある）。
                 落とした橋は戦のあとも落ちたままで、城防を上げ直すまで架からない（討って出るときもこちらの足が鈍る）。
                 <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => onChoose("落橋")}>橋を落とす</button>
               </div>

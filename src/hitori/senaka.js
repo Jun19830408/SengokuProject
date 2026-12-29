@@ -46,7 +46,7 @@
    ここでは動かさない）。
    ========================================================================== */
 import { 組の見た目, 盤の見た目, 新絵状態を進める, 野の川筋, 本陣衆を見る, 組頭の番, 組頭の種 } from "../battle/shinga.js";
-import { FIELD, FORESTS, WOODS, ROADS, VILLAGES, MARSH, fieldScale, passableFor, terrainAt, TERRAIN, 実の場 } from "../battle/field.js";
+import { FIELD, FORESTS, WOODS, ROADS, VILLAGES, MARSH, fieldScale, passableFor, terrainAt, TERRAIN, 実の場, 背の足 } from "../battle/field.js";
 /* 地の起伏と川の水面（盤が焼いた高さの図と水面の図。battle/naname.js）。木立と家々と葦は盤と同じ並び（mori.js・sato.js）。
    地は WebGL で描く（hitori/chi_gl.js。使えない所では、これまでどおり平らに描く） */
 import { 地の丈, 水面の丈, 高さ図があるか, 地の手 } from "../battle/naname.js";
@@ -81,7 +81,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, u) => a + 
    かったりして、リアルにしてください」。
      起伏 … このコマ、地を起伏つきで描くか（WebGL の地が使えて、野の盤で、盤の高さの図があるとき。背中を描く が据える）。
             起伏があれば、兵・与平・木・家・輪は、その所の地の高さに立つ。川の水面より地が低い所に立つ者は水に浸かる
-     地の足 … 盤と同じ地の足（field.js TERRAIN の速さ）。与平は川・湿地・森・林・丘・山・集落で足が鈍り、街道で少し速い。
+     地の足 … 盤と同じ地の足（field.js TERRAIN の速さ。林・集落・深みは 背の足 の値）。与平は川・湿地・森・林・丘・山・集落で足が鈍り、街道で少し速い。
               深い川でも這うように渡れる（〇.二五より遅くはしない）
      障り … 家（盤の家々。壁の矩形）と木の幹（盤の木立。半径〇.二五m）。与平は通り抜けず、背中越しに描く兵も中へは
             入れない（いちばん近い外へ出す。絵だけで、盤の組は動かさない）。城の造作は これまでどおり 城で通れるか */
@@ -109,7 +109,7 @@ function 足もと(x, z) {
   return [基, w - 基];
 }
 /* ux・uy … 進む向き（盤の単位の長さ）。実際の土地の盤では、坂のぶんも盤の組と同じ割で足が変わる（battle/jitsu/ba.js 坂） */
-export const 地の足 = (bx, by, ux = 0, uy = 0) => { const t = TERRAIN[terrainAt(bx, by)]; return (t ? Math.max(0.25, Math.min(1.1, t.speed)) : 1) * (実の場 && (ux || uy) ? 実の場.坂(bx, by, ux, uy) : 1); };
+export const 地の足 = (bx, by, ux = 0, uy = 0) => { const g = terrainAt(bx, by), t = TERRAIN[g]; return (t ? Math.max(0.25, Math.min(1.1, 背の足[g] ?? t.speed)) : 1) * (実の場 && (ux || uy) ? 実の場.坂(bx, by, ux, uy) : 1); };
 export const 幹の半 = 0.25;
 const 障りの升 = 8;
 let 障り = null;

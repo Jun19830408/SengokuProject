@@ -1,4 +1,6 @@
 import { MAP, axisOf, fromUV, gateOpenU, gatePos, gateReachable, navPath, nearestOpenGate, routeToCastleGate, 門の輪, 出城が保つ, 出城の退き道, 城の中の道, 堀の岸へ } from "./castleMap.js";
+import { 渡りの場, 野の道, 道のり } from "./route.js";
+import { 騎馬の回り口, 回り口, 要所を守る, 所を探る, 見失った所, 守る要所, 守りの兵, 親に残す兵, 殿の割, 殿の底, 殿の頂, 殿の所, 殿を務める, 渡り場ら } from "./kaname.js";
 import { ARM_STATS, FORESTS, HILLS, MAX_CORPS_MEN, RIVER, VILLAGES, WOODS, fieldScale, hasRiver, nearestOf, riverShift, terrainAt, 実の場, 高み, 高みの格 } from "./field.js";
 import { clamp } from "../core/util.js";
 import { ARMS } from "../data/roads.js";
@@ -328,7 +330,7 @@ function 塀の手前に据える(c) {
 /* 一息に据えた組を、川の深み（実際の土地の街道の野だけ。battle/jitsu/watari.js）の中や向こうに置かない。隊の中どころの側の岸へ収める
    （合戦の途中で組の持ち場を岸へ寄せるのと同じ所。battle/engine.js） */
 function 深みの手前に据える(c) {
-  const 渡 = 実の場 && !MAP ? 実の場.渡り : null; if (!渡) return;
+  const 渡 = 渡りの場(c.x, c.y); if (!渡) return;
   for (const q of c.squads) { const p = 渡.近い(q.x, q.y) || 渡.近い(c.x, c.y) ? 渡.岸へ(c.x, c.y, q.x, q.y) : null; if (p) { q.x = p.x; q.y = p.y; } }
 }
 
@@ -342,7 +344,7 @@ function 深みの手前に据える(c) {
    川の深み（実際の土地の街道の野。battle/jitsu/watari.js）も水とみなし、深みをまたいで並ばない所を探す。ただし深みは渉れるので、置くのを
    断らない。押した所が深みなら近い岸へ寄せ、またがずに並びきる所が無ければ、押した所に置いて、向こう岸に掛かる組をこちらの岸へ収める */
 export function 陸に置く(c, x, y, 可 = () => true) {
-  const 渡 = 実の場 && !MAP ? 実の場.渡り : null, 淵か = (px, py) => terrainAt(px, py) === "deep", 水か = (px, py) => 淵か(px, py) || !!(渡 && 渡.深みか(px, py));
+  const 渡 = 渡りの場(x, y), 淵か = (px, py) => terrainAt(px, py) === "deep", 水か = (px, py) => 淵か(px, py) || !!(渡 && 渡.深みか(px, py));
   const 組 = c.squads.filter((q) => q.men > 0), 元 = { x: c.x, y: c.y, tx: c.tx, ty: c.ty };
   const 据える = (px, py) => { c.x = px; c.y = py; c.tx = px; c.ty = py; placeSquads(c, true); return !組.some((q) => 淵か(q.x, q.y)); };
   if (淵か(x, y)) return "水";
@@ -425,6 +427,11 @@ export function commandCapacity(gen) {
   return v >= 74 ? 3 : v >= 60 ? 2 : 1;
 }
 
+/* 殿（しんがり）に残す組。兵の四分の一ほど（百〜四百）を、槍組から、兵の多い順に */
+const 殿の組 = (c) => { const 的 = clamp(corpsMen(c) * 殿の割, 殿の底, 殿の頂), 並 = c.squads.filter((q) => q.men >= 15).sort((a, z) => (z.type === "yari") - (a.type === "yari") || z.men - a.men), 出 = []; let 計 = 0; for (const q of 並) { if (計 >= 的) break; 出.push(q); 計 += q.men; } return 出; };
+/* 要所の守りに割く組。槍組を、四百まで。親の隊には五百を残す（六百に足りない隊から遊ぶ人が手ずから出すときは、半ばを残す） */
+const 守りの組 = (c) => { const 総 = corpsMen(c), 限 = Math.min(守りの兵, 総 - (総 >= 親に残す兵 + 100 ? 親に残す兵 : 総 / 2)), 出 = []; let 計 = 0; for (const q of c.squads) { if (q.type !== "yari" || !(q.men > 0)) continue; if (計 + q.men > 限) break; 出.push(q); 計 += q.men; } return 出; };
+/* 名 … 画面と記録に出す名（無ければ key のまま）。need は (親の隊, 割く兵, 戦) を受ける */
 export const DETACH_DEFS = [
   {
     key: "騎馬側面攻撃", pick: (c) => c.squads.filter((q) => q.type === "kiba"),
@@ -436,15 +443,32 @@ export const DETACH_DEFS = [
     need: (c, men) => men >= 100 && 高み.length > 0, why: "遠隔兵100以上・到達可能な高地",
   },
   {
-    key: "橋渡河点防衛", pick: (c) => c.squads.filter((q) => q.type === "yari").slice(0, 8),
-    need: (c, men) => corpsMen(c) >= 500 && men >= 100 && RIVER.bot > RIVER.top + 4,
-    why: "兵500以上・橋又は渡河点",
+    key: "橋渡河点防衛", pick: 守りの組,
+    名: "要所の守り", need: (c, men, b) => corpsMen(c) >= 500 && men >= 100 && 守れる所(b).length > 0,
+    why: "兵500以上・槍100以上・橋か瀬か狭い口",
   },
   {
     key: "森林偵察", pick: (c) => c.squads.filter((q) => q.type === "yumi").slice(0, 1),
     need: (c, men) => (c.gen.wit >= 60 && men >= 50) && FORESTS.length > 0, why: "知略60以上・偵察兵50以上・森が必要",
   },
+  {
+    key: "殿", pick: 殿の組, need: (c, men, b) => corpsMen(c) >= 殿の底 * 3 && men >= 殿の底 && !!殿の所(b, c),
+    why: "兵300以上・退く道の五百歩の内に橋か瀬か狭い口",
+  },
 ];
+export const 任の名 = (key) => { const d = DETACH_DEFS.find((x) => x.key === key); return (d && d.名) || key || ""; };
+/* 守りを置ける所。盤の橋と瀬のすべてと、要所の一覧（battle/kaname.js）にある狭い口。遊ぶ人が手ずから守りを出すときは、この中から選ぶ */
+export const 守れる所 = (b) => (!b || b.map ? [] : [...渡り場ら(), ...((b.要所 && b.要所.一覧) || []).filter((z) => z.種 === "狭い口")]);
+/* 分遣隊を、道を辿って行き先へ歩ませる。近ければ真っすぐ。行き先がほとんど変わらなければ、引いた道をそのまま辿る。
+   もとは行き先へ真っすぐ歩かせていたので、森も流れも突っ切った */
+export function 道を付ける(b, c, x, y) {
+  const 遠 = Math.hypot(x - c.x, y - c.y), 的 = c.道の的; c.order = "移動";
+  if (遠 < 120) { c.wp = null; c.道の的 = null; c.tx = x; c.ty = y; return; }
+  if (的 && b.t - (c.道刻 || -99) < (c.wp && c.wp.length && Math.hypot(的.x - x, 的.y - y) < 60 + 遠 * 0.12 ? 12 : 2.4)) { if (c.wp && c.wp.length) { c.tx = c.wp[0].x; c.ty = c.wp[0].y; } else { c.tx = x; c.ty = y; } return; }
+  const 道 = 野の道(c.x, c.y, x, y); c.道の的 = { x, y }; c.道刻 = b.t;
+  if (道 && 道.length && (道のり(道, c.x, c.y) < 遠 * 1.7 + 500 || (実の場 && 実の場.渡り && 実の場.渡り.跨ぐ所(c.x, c.y, x, y) >= 0))) { c.wp = 道; c.tx = 道[0].x; c.ty = 道[0].y; c.stuck = 0; c.lastD = null; }
+  else { c.wp = null; c.tx = x; c.ty = y; }
+}
 
 /* ------------------------------------------------ 伏兵（GDD 8.7）
 
@@ -633,7 +657,9 @@ export function 丘を押さえる(b, i, c) {
    分遣とは、そこに用があるから割くものである。用があるかどうかは、
    誰が、いつ、どこで、を見て判ずる。
 
-     騎馬側面攻撃 … 槍を合わせてから回り込む。ただし統率・武勇・知略の
+     騎馬側面攻撃 … 相手が正面で味方と噛み合って六秒より経ち、森や流れや
+                    急な斜面を通らずに横手へ回り込めるときだけ（kaname.js
+                    騎馬の回り口）。ただし統率・武勇・知略の
                     いずれも七十五を超える将は、当たる少し前に回り始める。
                     そういう芸当ができるのは、そういう将だけである。
      弓鉄砲高地占拠 … 押して出る側だけが割く（上の「丘ひとつに一隊」）。
@@ -641,10 +667,14 @@ export function 丘を押さえる(b, i, c) {
                       同じ丘へ二重に登ることになる。兵で優る受け手は自陣の側の
                       近い高みへ、寄せ手は敵陣の間近まで進んでから。
                       いずれも、まだ誰も押さえていない丘に限る。
-     橋渡河点防衛 … 受け手だけ。しかも渡り場が自陣の側にあるときだけ。
-                    敵陣の際の橋を守っても、守るべきものがない。
-     森林偵察 … 敵陣の側の森を探る。自陣のそばの森に敵はおらぬ。
-                ただし敵の姿を見失っているなら、伏せられている見込みがある。 */
+     橋渡河点防衛 … 要所の守り。五つの条件がみな揃ったときだけ
+                    （kaname.js 守る要所）。橋があるというだけでは出さない。
+     森林偵察 … 一度見た敵が森や村のそばで見えなくなったときだけ、そこを
+                探る（kaname.js 見失った所）。もとは敵の側に森があるだけで
+                出していて、一戦に二隊半が出、三割半が討ち果たされていた。
+     殿 … 退くときに隊の引き際（engine.js）が出す。ここでは選ばない。
+
+   返すのは、出してよければ、その用（{ 番 } { 所 } { 的 } { 敵, 側 }。makeDetachment へ渡す）。だめなら false */
 export function 分遣の頃合い(b, c, key) {
   if (b.map || !b.陣) return false;
   const 味方陣 = b.陣[c.side], 敵陣 = b.陣[c.side === "P" ? "E" : "P"];
@@ -661,8 +691,10 @@ export function 分遣の頃合い(b, c, key) {
     const 名将 = (g.lead || 0) >= 75 && (g.valor || 0) >= 75 && (g.wit || 0) >= 75;
     // 噛み合ってしばらく――正面が支えられると見てから、騎馬を回す。
     // 出会い頭に割いては、正面が薄いまま当たることになる。
-    if ((c.噛み刻 || 0) > 6) return true;
-    return 名将 && 近い敵 < 520;                              // 当たる少し前に動ける将
+    const 馬 = c.squads.filter((q) => q.type === "kiba" && q.men > 0); if (!馬.length) return false;
+    if (近い敵 > 900) return false;
+    const 馬x = 馬.reduce((t, q) => t + q.x, 0) / 馬.length, 馬y = 馬.reduce((t, q) => t + q.y, 0) / 馬.length;
+    return 騎馬の回り口(b, c, 馬x, 馬y, b.corps, 名将 && 近い敵 < 520) || false;       // 名将は、当たる少し前に動ける
   }
 
   if (key === "弓鉄砲高地占拠") {
@@ -677,39 +709,26 @@ export function 分遣の頃合い(b, c, key) {
     if (番 < 0) return false;
     const 丘 = 高み[番];
     const 丘まで = Math.hypot(丘.x - c.x, 丘.y - c.y);
+    if (実の場 && 実の場.渡り && 実の場.渡り.跨ぐ所(c.x, c.y, 丘.x, 丘.y) >= 0) return false;      // 深い川の向こうの丘へは出さない
     if (!攻め手) {
       // 兵で優る受け手は、自陣の側の近い高みへ（遠い丘へ兵を割いても戦列が薄くなるだけ）
       return 丘まで < 間 * 0.5 && 丘まで < 700
-        && Math.hypot(丘.x - 味方陣.x, 丘.y - 味方陣.y) <= Math.hypot(丘.x - 敵陣.x, 丘.y - 敵陣.y);
+        && Math.hypot(丘.x - 味方陣.x, 丘.y - 味方陣.y) <= Math.hypot(丘.x - 敵陣.x, 丘.y - 敵陣.y) && { 番 };
     }
     // 寄せ手は敵陣の間近まで進んでから
-    return 敵陣まで < 間 * 0.55 && 丘まで < 520;
+    return 敵陣まで < 間 * 0.55 && 丘まで < 520 && { 番 };
   }
 
   if (key === "橋渡河点防衛") {
-    if (!hasRiver() || 攻め手) return false;                  // 守るのは受け手の役目
-    const 橋 = (RIVER.bridge[0] + RIVER.bridge[1]) / 2;
-    const 中 = (RIVER.top + RIVER.bot) / 2 + riverShift(橋);
-    // 渡り場が自陣の側にあるときだけ守る
-    return Math.hypot(橋 - 味方陣.x, 中 - 味方陣.y) < Math.hypot(橋 - 敵陣.x, 中 - 敵陣.y)
-      && Math.hypot(橋 - c.x, 中 - c.y) < 間 * 0.6;
+    return !攻め手 && 守る要所(b, c) || false;                 // 守るのは受け手の役目
   }
 
   if (key === "森林偵察") {
-    if (!FORESTS.length) return false;
-    const 森 = nearestOf(FORESTS, c.x, c.y);
-    if (!森) return false;
-    const 森まで = Math.hypot(森.x - c.x, 森.y - c.y);
-    if (森まで > 460) return false;
-    // その森が敵陣の側にあること
-    const 敵側の森 = Math.hypot(森.x - 敵陣.x, 森.y - 敵陣.y) < Math.hypot(森.x - 味方陣.x, 森.y - 味方陣.y);
-    /* 敵の姿を見失っているなら、自陣の側でも探る値打ちがある（伏兵の見込み）。
-       見失うとは、戦のうちに一度見た敵が見えなくなることである。戦の初めに遠くて
+    /* 見失うとは、戦のうちに一度見た敵が見えなくなることである。戦の初めに遠くて
        まだ見えていないだけの敵は数えない（陣の在り処は互いに知れている。engine.js
        createBattle の lastSeen の据え初め）。広い盤では初めのうち敵が見えないので、
        これを数えていたころは、戦の初めに自陣のそばの森を探る癖が戻っていた */
-    const 見失い = 生きた敵.some((o) => !o.seen && o.lastSeen && o.lastSeen.t > 0);
-    return (敵側の森 && 敵陣まで < 間 * 0.75) || (見失い && 森まで < 320);
+    return 見失った所(b, c) || false;
   }
   return false;
 }
@@ -721,11 +740,12 @@ export function detachOptions(b, parent) {
   return DETACH_DEFS.map((d) => {
     const sq = d.pick(parent);
     const men = sq.reduce((a, q) => a + q.men, 0);
-    return { ...d, men, ok: used < cap && sq.length > 0 && d.need(parent, men), cap, used };
+    return { ...d, men, ok: used < cap && sq.length > 0 && !!d.need(parent, men, b), cap, used };
   });
 }
 
-export function makeDetachment(b, parent, key) {
+/* 用 … 采配が出すときは 分遣の頃合い の返した用に 采（真）を添えたもの。遊ぶ人が手ずから出すときは、守りの { 所 }（地図で選んだ橋・瀬・狭い口）か、無し */
+export function makeDetachment(b, parent, key, 用 = null) {
   const def = DETACH_DEFS.find((d) => d.key === key);
   const squads = def.pick(parent);
   if (!squads.length) return null;
@@ -738,17 +758,27 @@ export function makeDetachment(b, parent, key) {
   const 所 = Number.isFinite(中x) ? (置ける(中x, 中y) ? { x: 中x, y: 中y } : 近い組) : parent;
   const c = {
     id: `${parent.id}#${key}`, side: parent.side, gen: parent.gen, color: parent.color,
-    name: `${parent.gen.name}隊 ${key}`, x: 所.x, y: 所.y, facing: parent.facing,
+    name: `${parent.gen.name}隊 ${def.名 || key}`, x: 所.x, y: 所.y, facing: parent.facing,
     order: "移動", tx: 所.x, ty: 所.y, morale: parent.morale, squads,
-    formation: key === "橋渡河点防衛" ? "横陣" : key === "騎馬側面攻撃" ? "雁行" : "方陣",
+    formation: key === "橋渡河点防衛" || key === "殿" ? "横陣" : key === "騎馬側面攻撃" ? "雁行" : "方陣",
     routed: false, dead: false, destroyed: false, ambush: false, revealed: true,
     lastSeen: { x: parent.x, y: parent.y, t: b.t }, seen: false,
     loss: { 直属: 0, 地域: 0 }, feats: [], fatigue: parent.fatigue,
     detach: true, parentId: parent.id, task: key, autonomous: false, boxed: false,
+    分遣刻: b.t, 手ずから: !(用 && 用.采),
   };
+  c.出た兵 = corpsMen(c);
+  if (用 && 用.番 != null) c.丘番 = 用.番; if (用 && 用.敵 != null) c.回り = { 敵: 用.敵, 側: 用.側, 段: 0, 刻: b.t }; if (用 && 用.的) { c.探る = 用.的; (b.探った = b.探った || []).push({ 側: c.side, x: 用.的.x, y: 用.的.y, t: b.t }); }
+  if (key === "橋渡河点防衛" || key === "殿") {
+    /* 守る所。家（自分の側へ渡る向き）が決まっていなければ、親の隊がいま居る側を家とする */
+    let z = (用 && 用.所) || (key === "殿" ? (殿の所(b, parent) || {}).所 : null);
+    if (!z) for (const g of 守れる所(b)) if (!z || Math.hypot(g.x - parent.x, g.y - parent.y) < Math.hypot(z.x - parent.x, z.y - parent.y)) z = g;
+    if (z) c.守る所 = z.家 && z.家[c.side] ? z : { ...z, 家: { [c.side]: (parent.x - z.x) * z.nx + (parent.y - z.y) * z.ny >= 0 ? 1 : -1 } };
+  }
+  if (key === "殿") { c.morale = Math.max(45, c.morale); for (const q of c.squads) { q.engaged = false; q.link = null; } }      // 殿には気の確かな者が残る。噛み合いを解いて、守る所へ下がる
   placeSquads(c, !Number.isFinite(中x));
   b.corps.push(c);
-  b.log.push({ t: b.t, text: `${parent.name}隊より${key}の分遣隊が出た。` });
+  b.log.push({ t: b.t, text: key === "殿" ? `${parent.name}隊が、${c.守る所 ? c.守る所.種 : "後ろ"}に殿を残した。` : key === "橋渡河点防衛" && c.守る所 ? `${parent.name}隊より、${c.守る所.種}を守る分遣隊が出た。` : `${parent.name}隊より${key}の分遣隊が出た。` });
   return c;
 }
 
@@ -876,7 +906,7 @@ export function recallDetachment(b, c) {
   if (!c || !c.detach || c.dead) return false;
   const parent = b.corps.find((x) => x.id === c.parentId);
   if (!parent || parent.dead || parent.destroyed) return false;
-  c.task = "帰陣";
+  if (c.task !== "殿") c.task = "帰陣";
   c.detachT = 999;
   c.autonomous = false;
   c.order = "移動";
@@ -890,9 +920,20 @@ export function recallDetachment(b, c) {
 export function detachAI(b, c, alive) {
   if (!c.task) return false;
   const parent = b.corps.find((x) => x.id === c.parentId);
-  // 分遣は永く離れているものではない。頃合いを見て本隊へ戻る。
-  c.detachT = (c.detachT || 0) + 0.05;
-  const spent = c.detachT > 70 || corpsMen(c) < corpsMax(c) * 0.55 || c.morale < 40;
+  /* 殿は本隊へ帰らず、役目を終えたら自ら戦場を退く（kaname.js 殿を務める）。半ばまで討たれたときも同じ */
+  if (c.task === "殿") {
+    if (corpsMen(c) < (c.出た兵 || corpsMax(c)) * 0.5 || c.detachT > 70 || 殿を務める(b, c, alive, 道を付ける)) {
+      if (c.detachT > 70 && parent && !parent.dead && !parent.destroyed && !parent.withdraw) c.task = "帰陣";      // 遊ぶ人が呼び戻した
+      else { 退かせる(b, c, true); b.log.push({ t: b.t, text: `${parent ? parent.name : c.gen.name}隊の殿が、役目を終えて退いた。` }); }
+    }
+    return true;
+  }
+  /* 分遣は永く離れているものではない。兵が五割五分を切るか、気が萎えるか、采配の出した隊なら百五十秒たてば本隊へ戻る。
+     呼び戻し（recallDetachment）は detachT に大きな数を入れて知らせる */
+  const 噛合 = c.squads.some((q) => q.engaged);
+  const spent = c.detachT > 70 || c.task === "帰陣" || corpsMen(c) < (c.出た兵 || corpsMax(c)) * 0.55 || c.morale < 40 || (!c.手ずから && !噛合 && b.t - (c.分遣刻 || 0) > 150);
+  /* 帰る先の本隊がもういないなら、采配の隊は戦場を退く（もとは、その場に立ち尽くした） */
+  if (spent && (!parent || parent.dead || parent.destroyed || parent.潰) && delegated(b, c)) { 退かせる(b, c, true); return true; }
   if (spent && parent && !parent.dead && !parent.destroyed) {
     c.task = "帰陣";
     const d0 = Math.hypot(parent.x - c.x, parent.y - c.y);
@@ -917,7 +958,7 @@ export function detachAI(b, c, alive) {
       b.log.push({ t: b.t, text: `${c.name}が本隊へ帰った。` });
       return true;
     }
-    c.tx = parent.x; c.ty = parent.y; c.order = "移動";
+    道を付ける(b, c, parent.x, parent.y);
     return true;
   }
   c.autonomous = !parent || parent.dead || Math.hypot(parent.x - c.x, parent.y - c.y) > 400;
@@ -931,11 +972,26 @@ export function detachAI(b, c, alive) {
     : null;
   if (c.task === "騎馬側面攻撃") {
     if (!nearest) { c.task = "帰陣"; return true; }   // 当たる相手がおらぬなら本隊へ戻る
-    const d = Math.hypot(nearest.x - c.x, nearest.y - c.y);
-    if (d > 240) {  // まず側面へ回り込む
-      const side = c.x < nearest.x ? -1 : 1;
-      c.tx = nearest.x + side * 260; c.ty = nearest.y; c.order = "移動";
-    } else { c.tx = nearest.x; c.ty = nearest.y; c.order = "接戦"; }
+    /* 横手（敵の向きから見た左右。もとは盤の東西で決めていたので、東西に向き合う合戦では正面か背中へ出ていた）へ回り込み、そこから当たる。
+       相手が崩れたら、正面で噛み合っている次の敵を探す。いなければ本隊へ帰る。遊ぶ人が手ずから出した騎馬は、条件に
+       関わらず、いちばん近い敵の近い側の横手へ回る */
+    const 立つ = (o) => o && !o.dead && !o.destroyed && !o.routed && !o.withdraw;
+    let 敵 = c.回り ? alive.find((o) => o.id === c.回り.敵) : null;
+    if (!立つ(敵)) {
+      const 近側 = (o) => { const L = 回り口(o, -1), R = 回り口(o, 1); return Math.hypot(L.x - c.x, L.y - c.y) < Math.hypot(R.x - c.x, R.y - c.y) ? -1 : 1; };
+      const 次 = 騎馬の回り口(b, c, c.x, c.y, alive) || (c.手ずから && 立つ(nearest) ? { 敵: nearest.id, 側: 近側(nearest) } : null);
+      if (!次) { if (!噛合) c.task = "帰陣"; return true; }
+      c.回り = { ...次, 段: 0, 刻: b.t }; 敵 = alive.find((o) => o.id === 次.敵);
+    }
+    const d = Math.hypot(敵.x - c.x, 敵.y - c.y), 向 = 敵.陣向き == null ? 敵.facing : 敵.陣向き;
+    if (噛合) c.回り.段 = 1; else if (c.回り.段 === 1 && d > 420) { c.回り.段 = 0; c.回り.刻 = b.t; }
+    if (c.回り.段 === 0) {
+      const p = 回り口(敵, c.回り.側), 横手 = ((c.x - 敵.x) * Math.cos(向) + (c.y - 敵.y) * Math.sin(向)) / (d || 1) < 0.35;
+      if (Math.hypot(p.x - c.x, p.y - c.y) < 90 || (横手 && d < 300)) c.回り.段 = 1;
+      else if (!c.手ずから && b.t - c.回り.刻 > 45) { c.task = "帰陣"; return true; }                      // 四十五秒かけても回り込めない
+      else { 道を付ける(b, c, p.x, p.y); return true; }
+    }
+    c.wp = null; c.道の的 = null; c.tx = 敵.x; c.ty = 敵.y; c.order = "接戦";
     return true;
   }
   if (c.task === "弓鉄砲高地占拠") {
@@ -946,28 +1002,23 @@ export function detachAI(b, c, alive) {
     if (番 < 0) { c.丘番 = null; c.task = "帰陣"; return true; }   // 空いた高地のない野もある
     c.丘番 = 番; 丘を押さえる(b, 番, c);
     const h = 高み[番];
-    if (Math.hypot(h.x - c.x, h.y - c.y) > 40) { c.tx = h.x; c.ty = h.y; c.order = "移動"; }
-    else { c.order = "射撃"; c.tx = c.x; c.ty = c.y; }
-    return true;
-  }
-  if (c.task === "橋渡河点防衛") {
-    if (!hasRiver()) { c.task = "帰陣"; return true; }      // 川のない野に渡河点はない
-    const gx = (RIVER.bridge[0] + RIVER.bridge[1]) / 2;
-    // 自分がいる岸を守る。側で決め打ちにすると、北に布陣した側だけが有利になる。
-    const sh = riverShift(gx);
-    const gy = c.y > (RIVER.top + RIVER.bot) / 2 + sh ? RIVER.bot + sh + 40 : RIVER.top + sh - 40;
-    if (Math.hypot(gx - c.x, gy - c.y) > 30) { c.tx = gx; c.ty = gy; c.order = "移動"; }
+    if (Math.hypot(h.x - c.x, h.y - c.y) > 40) 道を付ける(b, c, h.x, h.y);
     else {
-      c.order = "待機"; c.tx = c.x; c.ty = c.y;
-      if (!c.feats.includes("橋防衛")) c.feats.push("橋防衛");
+      c.order = "射撃"; c.wp = null; c.tx = c.x; c.ty = c.y;
+      /* 采配の出した隊は、矢の届く所に二十五秒のあいだ敵がいなければ、本隊へ帰る（戦が余所へ移った） */
+      if (!nearest || Math.hypot(nearest.x - c.x, nearest.y - c.y) > 420) c.空き刻 = c.空き刻 || b.t; else c.空き刻 = 0;
+      if (!c.手ずから && c.空き刻 && b.t - c.空き刻 > 25) { c.丘番 = null; c.task = "帰陣"; }
     }
     return true;
   }
+  if (c.task === "橋渡河点防衛") {
+    if (要所を守る(b, c, alive, 道を付ける)) c.task = "帰陣";
+    return true;
+  }
   if (c.task === "森林偵察") {
-    const f = nearestOf(FORESTS, c.x, c.y);
-    if (!f) { c.task = "帰陣"; return true; }
-    if (Math.hypot(f.x - c.x, f.y - c.y) > 40) { c.tx = f.x; c.ty = f.y; c.order = "移動"; }
-    else { c.order = "待機"; c.tx = c.x; c.ty = c.y; }
+    /* 遊ぶ人が手ずから出した物見で、見失った敵がいなければ、いちばん近い森を探る */
+    if (!c.探る) { const 見 = 見失った所(b, c, alive), f = 見 ? 見.的 : nearestOf(FORESTS, c.x, c.y); if (f) c.探る = { x: f.x, y: f.y }; }
+    if (所を探る(b, c, alive, 道を付ける)) c.task = "帰陣";
     return true;
   }
   return false;
@@ -1077,7 +1128,7 @@ export function issueOrder(b, c, patch, { 即 } = {}) {
     c.引き取り = null;                                // 出城からの引き取りも、別の下知で取りやめる
     if (b) b.手出し = b.t;                            // 遊ぶ側が手を出した刻（膠着の見極めに使う）
   }
-  if (!patch.keepPath) c.wp = null;      // 新たな命令は道順を打ち消す
+  if (!patch.keepPath) { c.wp = null; c.手渡り = null; }      // 新たな命令は道順を打ち消す（川の渡り方の覚え（engine.js 手の渡り）も）
   const apply = () => Object.assign(c, patch);
   /* 即のしるしが立っていれば、伝令を待たずにその場で効かせる（GDD 8.3）。
 
@@ -1311,6 +1362,9 @@ export function setAiIssuing(v) { AI_ISSUING = v; }
 // 委任された隊はAIが差配する。委任は隊ごとに入り切りでき、
 // プレイヤーが命令を出した瞬間に解ける。
 export const delegated = (b, c) => c.side !== "P" || c.auto;
+/* 遊ぶ人が手ずから動かしている隊か。委ねた隊・敵の隊・任を負って出ている分遣・上司の隊について歩む手勢・崩れた隊と退く隊は含まない。
+   手ずからの隊は、指した所へまっすぐ進む（川の浅瀬や橋へ、勝手には回らない。battle/engine.js 手の渡り） */
+export const 手ずからか = (b, c) => c.side === "P" && !c.auto && !(c.detach && c.task) && !c.上司に付く && !(c.手勢 && c.従い) && !c.routed && !c.withdraw;
 
 /* 盤の内へ引き戻す（GDD 8.1）。
 

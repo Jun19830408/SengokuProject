@@ -156,7 +156,7 @@ for (const [id, 道具ら, 終い] of 戦ら) {
 確('組は堀に落ちない', 総.堀 / 総.見 < 0.001, `${総.堀}／${総.見}`);
 確('門に取り付いた隊の組は、跳ばない（一刻みに十四歩まで）', 総.跳.length === 0, `${総.跳.length}　${総.跳.slice(0, 5).join('、')}`);
 確('弓は門ごしに城兵を射るが、門の押し合いで失う兵より少ない', 総.門ごし > 0 && 総.門ごし < 総.押し, `門ごしの矢 ${総.門ごし.toFixed(0)}人、押し合い ${総.押し.toFixed(0)}人（城兵 ${総.兵}人）`);
-確('槌の隊が近くまで来れば、槌の無い隊は場所を譲る', 総.進め >= 1, `${総.進め}度`);
+console.log(`    槌の隊へ場所を譲った 四つの城で ${総.進め}度（決まりは下の「六」で直に検める）`);
 
 console.log('■ 五、門ごしの矢の当たり');
 {
@@ -169,6 +169,31 @@ console.log('■ 五、門ごしの矢の当たり');
   確('門のすぐ内の城兵が的になる', 守.length >= 4 && 的.every((t) => t && t.f.side === 'E'), `守る組 ${守.length}、弓の組 ${弓.length}`);
   確('当たりは野の三割に満たず、間も長い', A.門の陰 > 0 && A.門の陰 / A.門ごしの間 < 0.3, `当たり ${A.門の陰}、間 ${A.門ごしの間}倍`);
   確('どの弓の組からも届く', 弓.every((q, i) => 的[i] && Math.hypot(的[i].e.x - q.x, 的[i].e.y - q.y) < A.ARM_STATS.yumi.range * A.門ごしの届き), `${弓.map((q, i) => (的[i] ? Math.round(Math.hypot(的[i].e.x - q.x, 的[i].e.y - q.y)) : '—')).join('・')}歩`);
+  A.setBattleMap(null);
+}
+
+console.log('■ 六、槌の隊へ場所を譲る');
+{
+  /* 四つの城の戦に任せると、槌の隊がいつも先に着いて、一度も起きないことがある。槌の無い隊が門を打っているところで、近くで順を待つ隊に槌を持たせて見る */
+  const { b, m, atk } = 立てる('kiyosu', {}); let 隊 = null, 門 = null, 槌 = null;
+  while (b.t < 200 && !槌) {
+    A.stepBattle(b, 0.05);
+    for (const g of m.gates) {
+      const c = !g.broken && g.hp > g.max * 0.4 && g.slot && atk.find((x) => x.id === g.slot); if (!c || !c.門席 || !(A.門を打つ手(m, 輪(m, g), g, c).前 > 100)) continue;
+      const gp = A.gatePos(m, 輪(m, g), g); 槌 = atk.find((x) => x !== c && x.gate === g && !x.routed && !x.squads.some((q) => q.engaged) && Math.hypot((x.mx == null ? x.x : x.mx) - gp.x, (x.my == null ? x.y : x.my) - gp.y) < 330); if (槌) { 隊 = c; 門 = g; break; }
+    }
+  }
+  確('槌の無い隊が門を打ち、近くで別の隊が順を待つ', !!槌, 槌 ? `${b.t.toFixed(0)}秒　${門.key}` : '');
+  if (槌) {
+    槌.kit = '破城槌'; const 文 = b.log.length; for (let i = 0; i < 20; i++) A.stepBattle(b, 0.05);
+    確('槌の隊が近くまで来れば、槌の無い隊は場所を譲る', 門.slot === 槌.id && !隊.門席 && b.log.slice(文).some((x) => /破城槌を.*前へ進めた/.test(x.text)));
+    let 打 = 0; for (let i = 0; i < 1200 && !門.broken; i++) { A.stepBattle(b, 0.05); if (門.slot === 槌.id && 槌.門席 && A.門を打つ手(m, 輪(m, 門), 門, 槌).前 > 0) 打++; }
+    確('譲られた槌の隊が、六十秒のうちに門を打ち始める', 打 > 0, 門.broken ? '門は破れた' : '');
+    /* 譲った隊の芯は、塀の際に掛かっても、四秒のうちに列へ戻る（稲葉山城の二の丸二ノ門で、塀からの押し出しと引き戻しが打ち消し合い、日が暮れるまで止まっていた） */
+    確('譲った隊は、門前から列へ戻り切る', !隊.芯寄せ);
+    const a = A.axisOf(輪(m, 門), 門), 内 = A.fromUV(m, a, 門.off + 90, a.half - 70); 隊.門席 = null; 隊.gate = null; 隊.wp = null; 隊.芯寄せ = [内]; for (let i = 0; i < 90 && 隊.芯寄せ; i++) A.stepBattle(b, 0.05);
+    確('戻る道が塀をまたいでも、塀の際で止まらない', !隊.芯寄せ && Math.hypot(隊.x - 内.x, 隊.y - 内.y) < 60, `着いた所まで ${Math.hypot(隊.x - 内.x, 隊.y - 内.y).toFixed(0)}歩`);
+  }
   A.setBattleMap(null);
 }
 

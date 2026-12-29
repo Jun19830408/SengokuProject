@@ -1,5 +1,5 @@
 import { axisOf, fromUV, gateOpenU, gatePos, 門の輪, 出城の塀, 付城の柵, 枡形の切れ目 } from "./castleMap.js";
-import { KOMA, rot } from "./corps.js";
+import { KOMA, rot, 任の名 } from "./corps.js";
 import { ARM_STATS, BASE, FIELD, FORESTS, HILLS, MARSH, MOUNTAINS, RIVER, RIVERS, ROAD, ROADS, WOODS, hasRiver, riverShift, 実の場, 水際まで, 地形の代, 節までの隔たり } from "./field.js";
 import { px, py } from "../data/geo.js";
 import { VILLAGES, fieldScale } from "./field.js";
@@ -2964,6 +2964,11 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
      控える(c, x, y, [左, 上, 右, 下])（描いた所を控える先。無くてよい） } */
 export function 標識を描く(ctx, b, 眺) {
   const { S, W, H, sel, selAll, shown } = 眺;
+  /* 要所の守りの置き場を選んでいるあいだだけ、置ける橋・瀬・狭い口に小さな輪を出す（ui/BattleScreen.jsx 所を選ぶ押し） */
+  if (b.選べる所) for (const z of b.選べる所) {
+    const p = S(z.x, z.y); if (!p || p[0] < -20 || p[0] > W + 20 || p[1] < -20 || p[1] > H + 20) continue;
+    ctx.save(); ctx.beginPath(); ctx.arc(p[0], p[1], 11, 0, Math.PI * 2); ctx.lineWidth = 5; ctx.strokeStyle = "rgba(20,18,14,0.55)"; ctx.stroke(); ctx.lineWidth = 2.6; ctx.strokeStyle = z.種 === "橋" ? "#F2C14E" : z.種 === "瀬" ? "#7CC6E8" : "#D8D2C0"; ctx.stroke(); ctx.restore();
+  }
 
   /* 名札の重なりを避ける（GDD 8.2）。
 
@@ -3116,7 +3121,7 @@ export function 標識を描く(ctx, b, 眺) {
     /* 分遣の札は役目（側面攻撃、丘取り…）で出す。ただし退きに入ると役目は
        解かれる（corps.js の 退かせる が c.task を落とす）ので、そのままでは
        札に「null」と出た。役目が無ければ隊の名を出す。 */
-    const label = c.detach ? `${c.task || c.name}${c.autonomous ? "・自律" : ""}`
+    const label = c.detach ? `${任の名(c.task) || c.name}${c.autonomous ? "・自律" : ""}`
       : c.ally ? `${c.name}（${c.ally}）` : c.name;
     ctx.font = c.detach ? "11px 'Hiragino Sans',sans-serif" : "600 13px 'Hiragino Sans',sans-serif";
     const w = ctx.measureText(label).width + (狙える ? 15 : 0);

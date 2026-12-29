@@ -1,5 +1,6 @@
 import { 天守を見る } from "../data/tenshu.js";
 import { 縄張りを引く } from "../data/nawabari.js";
+import { 落とす損, 落とせる橋 } from "../data/otosu.js";
 import * as 政務 from "../govern/commands.js";
 import * as 月送り from "../govern/month.js";
 import * as 合戦裁定 from "../govern/war.js";
@@ -1334,13 +1335,16 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     const map = layoutCastleField(縄, { 広く: true, 城id: castle.id, 実: 場の元 ? (m, 域r, 開き口) => 城の野を組む(m, 場の元, 域r, 開き口) : null });
     setBattleMap(map);
     /* 城の前の川の橋（field.js 橋を落とす）。遊ぶ側の城なら囲みの札の印（「橋を落とす」）、
-       采配の城は、寄せ手が城の兵の倍を超えていれば落とす（賽は振らない）。
+       采配の城は、寄せ手が城の兵の倍を超えていて、しかも落とせば寄せ手が 落とす損 歩より長く
+       回ることになる城だけが落とす（賽は振らない）。実際の土地の盤で落とすのは、寄せ手が実際に
+       通る橋で、その所と損は城ごとに量ってある（data/otosu.js）。通り道に橋の無い城では落とさない。
        前の城攻めで落としたまま架け直していない城は、始めから橋が無い（core/hashi.js） */
     const 城兵0 = castle.local + g.generals.filter((x) => x.at === castle.id && x.faction === castle.faction && !x.captive)
       .reduce((a2, x) => a2 + (x.retinue || 0), 0);
     const 落ちたまま = !!castle.落橋;
-    const 落とす = 落ちたまま || !!sg.落橋 || (castle.faction !== g.player && army.men >= 城兵0 * 2);
-    const 橋落 = 落とす && 橋を落とす();
+    const 要の橋 = 落とせる橋(castle.id);
+    const 落とす = 落ちたまま || !!sg.落橋 || (castle.faction !== g.player && army.men >= 城兵0 * 2 && (!場の元 || (!!要の橋 && 要の橋.損 >= 落とす損)));
+    const 橋落 = 落とす && (場の元 ? !!要の橋 && 橋を落とす(要の橋) : 橋を落とす());
     /* 付城（core/tsukejiro.js）。囲みのあいだに築いた付城を、城山の南の外に据える */
     付城を据える(map, sg.付城 || 0);
     const atkGens = army.gens.map((id) => g.generals.find((x) => x.id === id)).filter(Boolean);
@@ -1491,7 +1495,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     const aMen = atk.reduce((a, c) => a + corpsMen(c), 0);
     bb.sortie = playerIsAtk ? dMen > aMen * 0.85 : !!sg.sortie;
     bb.log.push({ t: 0, text: bb.sortie ? "守り手は城門を開いて討って出た。" : "守り手は曲輪に籠って寄せ手を待つ。" });
-    const 渡り方 = map.実の地 ? "流れを渡るか、ほかの橋へ回る" : "浅瀬へ回る";      // 実際の土地の川には、浅瀬の升が無い
+    const 渡り方 = map.実の地 ? "浅瀬か、ほかの橋へ回る" : "浅瀬へ回る";
     if (橋落) bb.log.push({ t: 0, text: 落ちたまま
       ? `城の前の川の橋は、前の戦で落ちたまま架け直されていない。寄せ手は${渡り方}。`
       : `城の前の川に架かる橋は、城方が落としてある。寄せ手は${渡り方}。` });

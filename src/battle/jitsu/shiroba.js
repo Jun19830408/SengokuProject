@@ -68,7 +68,7 @@ function 下の口(実) {
 
 /* 大手の先から、水を渡らずに行ける升。良(x, y, 緩) … その所が、陸続きで、隊を置ける地か（緩 なら、水と橋のほかはどこでも）。
    広(x, y) … 淵の際（三十歩）を避けても、大手の先から行ける所か（細い土橋だけでつながる、水の向こうの陸を外す。後詰の来る所に使う） */
-const 置けぬ名 = ["deep", "ford", "ogawa", "bridge", "marsh", "village", "forest", "yamamori", "kyushamen", "mountain", "wood"];
+const 置けぬ名 = ["deep", "ford", "ogawa", "fukami", "bridge", "marsh", "village", "forest", "yamamori", "kyushamen", "mountain", "wood"];
 function 陸続き(場, x0, y0) {
   const { w, h, ce, d } = 場.格, 見 = new Uint8Array(w * h), q = new Int32Array(w * h), 淵 = 格種.indexOf("deep"), 避 = new Uint8Array(格種.length), 濡 = new Uint8Array(格種.length); let 頭 = 0, 尾 = 0; for (const n of 置けぬ名) if (格種.indexOf(n) >= 0) 避[格種.indexOf(n)] = 1; for (const n of 置けぬ名.slice(0, 4)) 濡[格種.indexOf(n)] = 1;
   const 番 = (x, y) => Math.max(0, Math.min(h - 1, (y / ce) | 0)) * w + Math.max(0, Math.min(w - 1, (x / ce) | 0)), 入 = (k) => { if (!見[k] && d[k] !== 淵) { 見[k] = 1; q[尾++] = k; } }; 入(番(x0, y0));

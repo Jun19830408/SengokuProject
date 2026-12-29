@@ -1,32 +1,88 @@
 import { battleAI } from "./ai.js";
 import { MAP, SIEGE_KIT, 城の域か, 曲輪の隔, 外の堀から, axisOf, buildNav, fromUV, toUV, gatePos, gateReachable, inLayer, navPath, nearestOpenGate, routeToCastleGate, 足で量る, 見通せる, 塀の向こうか, 門の控え口, 本丸への道, 本丸が開いたか, 流れの升, 流れを作る, 回り道か, 塀のこちら, 流れの先, 列の順, 列に着く, 門の輪, 出城が保つ, 攻める輪, 攻め口を割り振る, 出城の内か, 出城の退き道, 後詰の口, 盤の端まで, 門をくぐる道, 門の内か, 門の向こうか, 攻め口にできるか, 攻め口の先手, 攻められる門ら, 空いた攻め口へ回す, 堀の輪ら, 堀の帯か, 堀の持ち場, 堀を回る } from "./castleMap.js";
-import { ROW, SP, corpsMax, corpsMen, notify, placeSquads, 前列を入れ替える, 支えの向き数, 支えの幅, 空 } from "./corps.js";
+import { ROW, SP, commandPost, corpsMax, corpsMen, notify, placeSquads, 前列を入れ替える, 支えの向き数, 支えの幅, 空 } from "./corps.js";
 import { 組の鍵 } from "../core/roster.js";
-import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 高低の段, 坂の足, 実の場, 仮橋を架ける, 率いの刻比 } from "./field.js";
+import { 縛り, 受け方, 並びの乱れ, 展開の割, 橋を渡る } from "./tousotsu.js";
+import { ARM_STATS, BASE, FIELD, TERRAIN, WEATHER, 実の足, 背の足, 野の足, 川の地, 水の尺, fieldScale, 広げの倍, passable, passableFor, terrainAt, 山が遮るか, 踏み込んだ地, 隊の地, 高低の段, 坂の足, 実の場, 仮橋を架ける, 率いの刻比 } from "./field.js";
 import { clamp, fmt } from "../core/util.js";
-import { 角を切るか, 細かく回る, 繕いの輪, 野の道 } from "./route.js";
+import { 角を切るか, 細かく回る, 繕いの輪, 野の道, 渡りの場 } from "./route.js";
 import { 柵を踏めるか, 柵を挟む, 突撃を阻む, 柵越しの倍, 柵を斬る, 柵を整える, 柵を解く, 柵を置く } from "./saku.js";
 import { 席に就く頃か, 門攻めに就く, 門席を解く, 門席への道, 門を打つ手, 打ち手の数, 門を守る組, 門ごしの的, 門の陰, 門ごしの間, 槌の疲れの限り, 門の疲れ秒, 席への足 } from "./monzeme.js";
 import { px, py } from "../data/geo.js";
 import { 盤の方 } from "../data/shiro_muki.js";
-import { delegated, issueOrder, 内の門へ退く, 退き場, 退き先, 退かせる, 引き取りを進める, 後詰を据える } from "./corps.js";
+import { delegated, 手ずからか, issueOrder, makeDetachment, 任の名, 内の門へ退く, 退き場, 退き先, 退かせる, 引き取りを進める, 後詰を据える } from "./corps.js";
+import { 殿を残すか } from "./kaname.js";
 
 /* 水馴れ（GDD 8.1）。
 
    知略八十を超える将は、瀬の踏み場・渡る間合い・馬の入れ方を心得ている。
    同じ淵を渡っても足がさほど落ちない。ただし戦う力は落ちたままである。
    水の中で当たれば不利、というところは動かさない。渡り方の巧拙であって、
-   水の中で強くなるわけではない。 */
+   水の中で強くなるわけではない。
+
+   実際の土地の野では、足もとの地の足もここで差し替える（field.js 実の足）。川の中では、将の知略で縮むのは足の二割五分から五割増し
+   まで（もとは落ちたぶんの四割五分から七割を取り戻していたので、知略八十の将の隊は、深みを平地の半分の足で渡っていた）。 */
 export function 水馴れの足(c, 地, 足, b = null) {
+  const 率 = !!(b && c && c.手勢 && 率いの刻比(b, c));
+  if (実の場 && !率) {
+    if (実の足[地] != null) 足 = 実の足[地];
+    if (川の地[地]) { const 知 = (c.gen && c.gen.wit) || 55; return 足 * (知 < 80 ? 1 : 1.25 + Math.min(1, (知 - 80) / 20) * 0.25) * Math.min(1, 水の尺 / fieldScale()); }
+  }
+  if (率 && 背の足[地] != null) 足 = 背の足[地];                                             // 背中越しに率いる手勢は、これまでの足のまま
   if (地 !== "deep" && 地 !== "ford" && 地 !== "fukami" && 地 !== "moat" && 地 !== "karabori") return 足;
   /* 背中越しに遊ぶ人が率いる手勢は、淵でも与平が一人で渡るのと同じく、ふだんの足の四分の一より遅くしない（hitori/senaka.js
      地の足。遊ぶ人の申し出：「5人組で移動していたところ、川でやはり先に進めなくなります」。淵の足〇.一のままでは、与平が
      一人で渡るより二倍半遅く、背中越しで川を渡り切るのに十分ほどかかった） */
-  if ((地 === "deep" || 地 === "fukami") && b && c && c.手勢 && 率いの刻比(b, c)) 足 = Math.max(足, 率いる淵の足);
+  if ((地 === "deep" || 地 === "fukami") && 率) 足 = Math.max(足, 率いる淵の足);
   const 知 = (c.gen && c.gen.wit) || 55;
   if (知 < 80) return 足;
   const k = 0.45 + Math.min(1, (知 - 80) / 20) * 0.25;   // 知略八十で四割五分、百で七割ぶん埋める
   return 足 + (1 - 足) * k;
+}
+
+/* 手ずから指された隊の、川の渡り方（遊ぶ人の申し出：「勝手に浅瀬のみを通ろうとします」「プレイヤーが指示したらその通りに動くべき」）。
+   指した所へのまっすぐの筋が深みを跨ぐなら、そのまま渉る。筋から 手の寄せ 歩の内（隊の幅の内）に橋か瀬の口があるときだけ、そこへ寄る。
+   決めた渡り方は隊が覚え（c.手渡り = { 口 }。口 が null なら渉る）、組も同じ渡り方をする（下の 組の歩み）。口へ寄ると決めたあとは、
+   少し外れても変えない。深みの中では、行き先へ向かう岸のうち、いちばん早く上がれる所へ上がる（川筋に沿って水の中を歩かない）。値は仮 */
+const 手の寄せ = 60;
+/* 川に残る兵の割で決まる、隊の目印の足（一〜〇.二。下の 渡河）。割は〇.三秒ごとに量る */
+function 渡河の足(b, c, 場) {
+  if (!場 || !場.近い(c.x, c.y)) { c.渡り割 = 0; return 1; }
+  if (!(b.t < (c.渡り割刻 || 0))) {
+    /* 岸の浅い水（小川の足）にいるだけの組は、隊が川へ入っているときだけ数える（川沿いの道を行くだけの隊を、渡る隊と取り違えない） */
+    const 芯 = terrainAt(c.x, c.y), 川の中 = !!川の地[芯] || 芯 === "bridge"; let 総 = 0, 残 = 0;
+    for (const q of c.squads) { if (!(q.men > 0) || q.engaged || q.routed) continue; 総 += q.men; if ((川の地[q.地] && (川の中 || q.地 !== "ogawa")) || q.地 === "bridge" || 場.跨ぐ所(q.x, q.y, c.x, c.y) >= 0) 残 += q.men; }
+    c.渡り割 = 総 ? 残 / 総 : 0; c.渡り割刻 = b.t + 0.3; if (c.渡り割 < 0.1) c.渡り始め = null; else if (c.渡り始め == null) c.渡り始め = b.t;
+  }
+  return c.渡り割 < 0.1 || b.t - c.渡り始め > 25 ? 1 : 1 - 0.8 * Math.min(1, c.渡り割 / 0.6);
+}
+/* 川の深みの足の底（盤の一秒に、隊は四歩半、組は六歩。平らな岸から入った深みの足とほぼ同じ）。坂・列の乱れ・雨が重なると、幅六十歩の深みを
+   渡るのに三十秒近く掛かり、川の中で止まったように見えた。値は仮 */
+const 深みの底 = 4.5;
+function 手の渡り(場, c) {
+  const 決 = c.手渡り;
+  if (決 && 決.口 && !決.済) { const p = 場.口へ(c.x, c.y, c.tx, c.ty, 0, 0, 決.口, 決.側); if (p) return p; 決.済 = true; }      // 決めた口を渡り切るまで（切ったあとも、遅れた組はこの口を渡る）
+  if (場.深みか(c.x, c.y)) { if (!決) c.手渡り = { 口: null }; return 場.深みか(c.tx, c.ty) ? null : 場.上がる(c.x, c.y, c.tx, c.ty); }
+  const t = 場.跨ぐ所(c.x, c.y, c.tx, c.ty); if (t < 0) return null;
+  const 良 = 場.筋の口(c.x, c.y, c.tx, c.ty, t, 手の寄せ); c.手渡り = 良 ? { 口: 良.口, 側: 良.側 } : { 口: null };
+  return 良 ? 場.口へ(c.x, c.y, c.tx, c.ty, 0, 0, 良.口, 良.側) : null;
+}
+
+/* いまの所で地点 w0 に着いたとして次の地点 w1 へ向かうと、川の深みを切るか（地点そのものから次へは切らないときだけ。淵の 角を切るか と同じ考え） */
+function 深みの角を切るか(c, w0, w1) {
+  const 場 = 渡りの場(c.x, c.y);
+  return !!場 && 場.近い(c.x, c.y) && 場.跨ぐ所(c.x, c.y, w1.x, w1.y) >= 0 && 場.跨ぐ所(w0.x, w0.y, w1.x, w1.y) < 0;
+}
+
+/* 道順に沿って川沿いを行く隊が、押されて岸の浅い水（小川の足）へ入ったときに、次に向かう所。三十歩の内の乾いた所の、少し先を指す。川を渡ろうと
+   している（次に向かう所が深みの向こうにある）なら null。そのまま道順の次の所へ向かうと、川筋に沿って浅い水の中を歩き続け、足が三割のまま長く遅れた */
+function 縁を出る(c) {
+  const 場 = 渡りの場(c.x, c.y); if (!場 || !場.近い(c.x, c.y) || 場.跨ぐ所(c.x, c.y, c.tx, c.ty) >= 0) return null;
+  const L = Math.hypot(c.tx - c.x, c.ty - c.y); if (L < 40) return null;
+  const ux = (c.tx - c.x) / L, uy = (c.ty - c.y) / L, 先 = Math.min(L, 160), gx = c.x + ux * 先, gy = c.y + uy * 先; let 良 = null, 費 = Infinity;
+  for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, vx = Math.cos(a), vy = Math.sin(a);
+    for (let d = 5; d <= 30; d += 5) { const x = c.x + vx * d, y = c.y + vy * d, 地 = terrainAt(x, y); if (地 === "fukami" || 地 === "deep" || !passable(x, y)) break; if (川の地[地]) continue; const v = d * 3 + Math.hypot(gx - x, gy - y); if (v < 費) { 費 = v; const px = x + vx * 6, py = y + vy * 6, qx = px + ux * 24, qy = py + uy * 24; 良 = 場.跨ぐ所(c.x, c.y, qx, qy) < 0 ? { x: qx, y: qy } : { x: px, y: py }; } break; } }
+  return 良 && 場.跨ぐ所(c.x, c.y, 良.x, 良.y) < 0 ? 良 : null;
 }
 
 export function createBattle(playerCorps, enemyCorps, attackerSide) {
@@ -702,7 +758,7 @@ const 門前の受け = 0.85;
 /* 門前を次の隊に譲る。隊の代表点は枡形の中にあるので、そのままだと弓の組まで代表点の周りの席へ向かって橋を渡りかけ、すぐ引き返す。
    代表点を、組の並びの中どころ（将の居所）へ移してから退く。一足で跳ばず、寄せて来た道を一秒に二百歩で戻る（下の 芯を寄せる）。
    陣形の席は、先に中どころへ据える（下の「持ち場の元」）ので、兵は動じない */
-const 芯の足 = 200;
+const 芯の足 = 200, 芯の限り = 4;
 const 門前を退く = (c) => {
   if (!c.門席) return;
   const g = c.門席.門;
@@ -716,13 +772,18 @@ const 門前を退く = (c) => {
 /* 門前を譲った隊の代表点を、決めた道に沿って滑らせる。滑っているあいだは、自分の足では歩まない。着いたか（滑っていなければ false） */
 const 芯を寄せる = (c, dt) => {
   if (!c.芯寄せ) return false;
-  if (c.routed || c.withdraw || c.門席) { c.芯寄せ = null; return false; }
+  if (c.routed || c.withdraw || c.門席) { c.芯寄せ = null; c.芯寄せ経 = 0; return false; }
+  /* 滑る道の終いは、組の並びの中どころへまっすぐ引くので、塀の角を掠めることがある。そこで下の「壁の帯に入り込んだ隊」の押し出しが
+     毎刻はたらくと、寄せる力と打ち消し合い、隊は塀の際で止まり続けた（稲葉山城の二の丸二ノ門で、門の番を持ったまま日が暮れるまで）。
+     滑っているあいだは押し出さない。それでも四秒で着かなければ、終いの所へ据える */
+  c.芯寄せ経 = (c.芯寄せ経 || 0) + dt;
+  if (c.芯寄せ経 > 芯の限り) { const 末 = c.芯寄せ[c.芯寄せ.length - 1]; c.x = 末.x; c.y = 末.y; c.芯寄せ = []; }
   for (let 余 = 芯の足 * dt; 余 > 0 && c.芯寄せ.length;) {
     const p = c.芯寄せ[0], dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
     if (d <= 余) { c.x = p.x; c.y = p.y; 余 -= d; c.芯寄せ.shift(); }
     else { c.x += dx / d * 余; c.y += dy / d * 余; 余 = 0; }
   }
-  if (!c.芯寄せ.length) { c.席x = c.x; c.席y = c.y; c.芯寄せ = null; }
+  if (!c.芯寄せ.length) { c.席x = c.x; c.席y = c.y; c.芯寄せ = null; c.芯寄せ経 = 0; }
   return true;
 };
 /* 門の順を待つ隊が浴びる矢玉の割（竹束と仕寄りの陰に控える）。門に取り付けるのは一隊だけなので、
@@ -1167,7 +1228,7 @@ export function 夜を明かす(b) {
    本隊が崩れたように読める。野戦で三十秒ほどで「〇〇隊が崩れ、退いた」と出たのは、本隊から出た
    百人ほどの分遣隊（騎馬側面攻撃など）であった。分遣隊なら務めの名を添える */
 export function 隊の呼び名(c) {
-  return c.detach ? `${c.gen.name}隊の${c.task || ""}分遣隊` : `${c.gen.name}隊`;
+  return c.detach ? (c.task === "殿" ? `${c.gen.name}隊の殿` : `${c.gen.name}隊の${任の名(c.task)}分遣隊`) : `${c.gen.name}隊`;
 }
 /* 放ちの窓（盤の秒）。放ての下知ののち、この間だけ撃ち控えの手勢が放つ（一つの組は、込め直しの間のうちに二度は放たない）。値は仮 */
 export const 放ちの窓 = 0.35;
@@ -1438,7 +1499,7 @@ export function stepBattle(b, dt) {
     /* 横撃に気づいて向き直った隊は、四秒のあいだ衾を組めない（横撃に気づいて向き直る）。回り込んだ騎馬が当たる
        までの隙である。値は仮 */
     const 向き直ったばかり = c.向き直り刻 != null && b.t - c.向き直り刻 < 4;
-    if (((c.静止t || 0) >= 2 || c.構え) && !向き直ったばかり && c.敵向 != null && !c.routed && !c.withdraw) {
+    if (((c.静止t || 0) >= 2 || c.構え) && !向き直ったばかり && c.敵向 != null && !c.routed && !c.withdraw && 縛り(c.地).衾) {
       const 差 = Math.abs(((c.敵向 - c.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
       if (差 < Math.PI / 3) {
         let 槍n = 0, 槍coh = 0, 総 = 0;
@@ -1497,6 +1558,7 @@ export function stepBattle(b, dt) {
   // 代表点（武将の位置）を兵の側に留める。敗走中や分遣も含め、すべての隊に及ぼす。
   for (const c of alive) {
     c.歩いた幅 = 0;                                  // この刻に自分の足で進んだ幅。歩みの段で書く
+    if (c.展開刻 == null || b.t >= c.展開刻) { c.展開刻 = b.t + 0.5; c.受け方 = 受け方(c); c.展開 = 展開の割(c, commandPost(b, c.side)); }
     // 代表点（武将の位置）が兵から離れすぎないようにする。
     // 兵が川や壁で足止めされている間に武将だけが先へ出てしまうのを防ぐ。
     {
@@ -1687,7 +1749,12 @@ export function stepBattle(b, dt) {
     const 前の隔 = Math.hypot(c.tx - c.x, c.ty - c.y);
     const 押す前x = c.x, 押す前y = c.y;
     /* 味方に押されて、海や川の深い所へ落ちない（下の、敵との押し合いと同じ理。すでに水の中なら動ける） */
-    const 水の中 = 深い水か(terrainAt(c.x, c.y)), 寄れる = (nx, ny) => passable(nx, ny) && (水の中 || !深い水か(terrainAt(nx, ny)));
+    const 水の中 = 深い水か(terrainAt(c.x, c.y));
+    /* 川に深みのある盤では、深みの手前（十四歩）で押されるのを止め、水の中では、押されて動く幅も水の足に合わせる。川沿いの道に六隊が並んだ城攻めで、
+       いちばん川寄りの隊が押されて深みを横切り、向こう岸から川筋に沿って三十秒あまり水の中を歩いた */
+    const 川の盤 = !!渡りの場(c.x, c.y), 今の地 = 川の盤 ? terrainAt(c.x, c.y) : null, 押し = Math.hypot(px, py) || 1;
+    if (川の盤 && 川の地[今の地]) { const k = 野の足(今の地); px *= k; py *= k; }
+    const 寄れる = (nx, ny) => passable(nx, ny) && (水の中 || (!深い水か(terrainAt(nx, ny)) && !(川の盤 && 深い水か(terrainAt(nx + px / 押し * 14, ny + py / 押し * 14)))));
     if (寄れる(c.x + px, c.y + py)) { c.x += px; c.y += py; }
     else if (寄れる(c.x + px, c.y)) c.x += px;
     else if (寄れる(c.x, c.y + py)) c.y += py;
@@ -1856,7 +1923,7 @@ export function stepBattle(b, dt) {
     // 壁の帯に入り込んだ隊は身動きが取れない。城の中心から遠ざかる向きへ押し出す。
     /* ただし城の内にいる城方は、内へ押し戻す（城の芯へ向かう）。外へ押し出していたので、門の
        すぐ内の持ち場へ寄った城方が塀の外の枡形へ出され、そこを持ち場と思って立っていた */
-    if (MAP && !passable(c.x, c.y) && !(c.門の列 && passableFor(c, b, c.x, c.y))) {
+    if (MAP && !c.芯寄せ && !passable(c.x, c.y) && !(c.門の列 && passableFor(c, b, c.x, c.y))) {
       /* 城の外に出ている城方（朝の布陣で城外に置いた隊・打って出た隊・追い討ちの隊）は、これまでどおり
          外へ押し出す（内へ押せば塀を抜けて城に入ってしまう） */
       const 内へ = c.side !== b.attacker && !c.後詰 && !c.sortie && !c.sallied && !c.城外 && !c.chasing;
@@ -1886,8 +1953,17 @@ export function stepBattle(b, dt) {
          出られなくなっていた（遊ぶ人の申し出：「5人組で移動していたところ、川でやはり先に進めなくなります」）。
          地点のすぐそば（六歩のうち）まで来れば着いたとする */
       const 着いた = d0 < (w0.r || 40) && (!MAP || 見通せる(c.x, c.y, w0.x, w0.y))
-        && !(!MAP && d0 > 6 && c.wp.length > 1 && 角を切るか(c.x, c.y, w0, c.wp[1]));   // battle/route.js 角を切るか
-      if (着いた) { c.wp.shift(); c.stuck = 0; c.lastD = null; }
+        && !(!MAP && d0 > 6 && c.wp.length > 1 && 角を切るか(c.x, c.y, w0, c.wp[1]))   // battle/route.js 角を切るか
+        && !(d0 > 6 && c.wp.length > 1 && 深みの角を切るか(c, w0, c.wp[1]));
+      /* 同じ地点を目指す二隊が、互いに押し合って地点のまわりを回り、いつまでも着かないことがある（清洲城の川沿いの道。地点の輪が小さい所）。
+         地点の四十五歩の内に二秒半いれば、着いたとみなして次へ向かう（塀に隔てられているときは除く） */
+      c.輪内 = d0 < 45 && c.輪の地点 === w0 ? (c.輪内 || 0) + dt : 0; c.輪の地点 = w0;
+      const 回っている = c.輪内 > 2.5 && (MAP ? 見通せる(c.x, c.y, w0.x, w0.y) : !!実の場);
+      if (着いた || 回っている) {
+        c.wp.shift(); c.stuck = 0; c.lastD = null; c.輪内 = 0;
+        /* 次の一脚が、道として川の深みを渡るか（地点から地点への筋で見る。下の 岸を行く） */
+        const 場 = c.wp.length ? 渡りの場(w0.x, w0.y) : null; if (場) c.wp[0].渡る = 場.跨ぐ所(w0.x, w0.y, c.wp[0].x, c.wp[0].y) >= 0;
+      }
       else {
         // まったく進めていないときだけ「詰まった」とみなす。
         // 他の隊に阻まれて遅いだけの場合に地点を捨てると、城壁へ突っ込んで動けなくなる。
@@ -1996,16 +2072,19 @@ export function stepBattle(b, dt) {
       }
       if (c.突き抜け先) { c.tx = c.突き抜け先.x; c.ty = c.突き抜け先.y; c.wp = null; }
     } else if (c.突き抜け先 && !(c.噛む敵 && 割れている(b, c.噛む敵, c))) c.突き抜け先 = null;
-    /* 川に深みのある野（battle/jitsu/watari.js）で、道（c.wp）を持たずに真っすぐ歩む隊――盤で行き先を指した隊・分遣・上司の隊に付く手勢――が
-       深みに行き当たるなら、近い橋か瀬の口へ向かう。どの口も遠ければ、そのまま渉る。背中越しに率いて歩ませているあいだは、押した向きへ
-       そのまま入る */
-    const 渡り場 = 実の場 && !MAP && !率刻 && !(c.wp && c.wp.length) ? 実の場.渡り : null;
-    const 渡り口 = 渡り場 && 渡り場.近い(c.x, c.y) ? 渡り場.口へ(c.x, c.y, c.tx, c.ty) : null;
+    /* 川に深みのある野（battle/jitsu/watari.js）で、道（c.wp）を持たずに真っすぐ歩む隊――分遣・上司の隊に付く手勢・委ねた隊――が
+       深みに行き当たるなら、近い橋か瀬の口へ向かう。どの口も遠ければ、そのまま渉る。遊ぶ人が手ずから指した隊は、口へ回らず、まっすぐ
+       渉る（上の 手の渡り）。背中越しに率いて歩ませているあいだは、押した向きへそのまま入る */
+    const 渡り場 = !率刻 && !(c.wp && c.wp.length) ? 渡りの場(c.x, c.y) : null;
+    /* 道順（c.wp）に沿う隊は、口へは回らない（道順が橋や瀬を通る）。ただ、道から外れて深みに落ちたら、次に向かう所の側の岸へ、早く上がる */
+    const 落ちた = !渡り場 && !率刻 && c.wp && c.wp.length && terrainAt(c.x, c.y) === "fukami" && terrainAt(c.tx, c.ty) !== "fukami" ? 渡りの場(c.x, c.y) : null;
+    const 渡り口 = 落ちた ? 落ちた.上がる(c.x, c.y, c.tx, c.ty) : !渡り場 && !率刻 && c.wp && c.wp.length && terrainAt(c.x, c.y) === "ogawa" ? 縁を出る(c) : 渡り場 && 渡り場.近い(c.x, c.y) ? (手ずからか(b, c) && !(c.wp && c.wp.length) ? 手の渡り(渡り場, c) : 渡り場.口へ(c.x, c.y, c.tx, c.ty)) : null;
     const dx = (渡り口 ? 渡り口.x : c.tx) - c.x, dy = (渡り口 ? 渡り口.y : c.ty) - c.y, dist = 滑る ? 0 : Math.hypot(dx, dy);
     if (!(dist > 歩み出す隔) || HOLD || (c.ambush && !c.revealed)) {
       // 止まる隊の足は、すっと止まらず、少しずつ落ちる
       if (c.速) { c.速.x *= Math.max(0, 1 - dt / 0.4); c.速.y *= Math.max(0, 1 - dt / 0.4); }
       c.静止t = (c.静止t || 0) + dt;             // 足を止めている刻（槍衾の条件）
+      if (c.渡り割) c.渡り割 = 0;                 // 渡るのをやめた（上の 渡河の足）
     }
     if (dist > 歩み出す隔 && !HOLD && !(c.ambush && !c.revealed)) {
       c.静止t = 0;
@@ -2033,6 +2112,13 @@ export function stepBattle(b, dt) {
         if (dq > far) far = dq;
       }
       const room = 60 + Math.sqrt(Math.max(1, nq)) * SP * 0.7;
+      /* 川に深みのある盤では、川や橋で一、二組だけが遅れることが多い。その組のために隊がまるごと止まらないよう、遅れの大きいほうから
+         兵の一割までは数えない（遅れた組は、隊の通った跡をたどって自力で追いつく） */
+      if (far > room && 実の場 && 実の場.渡り) {
+        const 隔ら = c.squads.filter((q) => q.men > 0).map((q) => { const 出 = q.type === "kiba" && !q.reserve; return [Math.hypot(q.x - c.x - (出 ? 先駆x : 0), q.y - c.y - (出 ? 先駆y : 0)), q.men]; }).sort((p, q) => q[0] - p[0]);
+        let 除く = corpsMen(c) * 0.1, k = 0; while (k < 隔ら.length - 1 && 隔ら[k][1] <= 除く) 除く -= 隔ら[k++][1];
+        far = 隔ら[k][0];
+      }
       /* 隊が伸びきっていたら足を緩めて組の追いつきを待つ。
          ただし交戦中は隊が広がるのが当たり前なので、伸びを理由に足を止めない。
 
@@ -2043,8 +2129,15 @@ export function stepBattle(b, dt) {
       /* 上司の隊について歩む手勢（hitori/tezei.js 手勢を親に付ける の c.従い）も待たない。十人から三百人の小さな隊で、組は隊に
          ぴたりと付いて追う（下の 追いつき）。待てば、座へ追い付くあいだに隊が組を待って足を落とし、盤の視点で自隊だけが
          遅れて見えた（遊ぶ人の申し出：「盤にしても自隊だけ遅れており変です」） */
-      const lag = (engaged || c.withdraw || c.routed || (c.手勢 && c.従い) || 付く || 門席中) ? 1
+      const 伸び = (engaged || c.withdraw || c.routed || (c.手勢 && c.従い) || 付く || 門席中) ? 1
         : far <= room ? 1 : far > room * 1.8 ? 0.12 : 0.55;
+      /* 川を渡る隊の足は、兵の足もとで決める（遊ぶ人の申し出：「川も普通にスピードに乗って進みます」）。
+
+         隊の目印（代表点）は一点なので、幅二十歩の深みなら二刻みで跨いでしまい、兵が水の中にいるうちから、隊は平地の足で先へ行っていた。
+         まだ水の中にいる組と、目印から見て深みの向こうに残っている組の割だけ、目印の足を落とす（六割より多く残っていれば二割の足）。
+         兵が渡るにつれて足は戻る。渡り始めて二十五秒たてば、残った組は待たない */
+      const 渡河 = 伸び === 1 && (engaged || c.withdraw || c.routed || 率刻 || 付く || (c.手勢 && c.従い)) ? 1 : 渡河の足(b, c, 率刻 ? null : 渡りの場(c.x, c.y));   // 道順に沿う隊にも同じに効く
+      const lag = Math.min(伸び, 渡河);
       /* 隊は、いちばん遅い兵科の足に合わせて進む。
 
          これまでは兵科の平均（男数で重みをつけたもの）で進んでいた。
@@ -2097,7 +2190,8 @@ export function stepBattle(b, dt) {
       const 槍が主 = (c.槍組数 || 0) >= (c.立つ組数 || 1) * 0.4;
       /* 坂の足（field.js 坂の足。実際の土地の野だけで効く）。歩む向きの前後四十歩の傾きで測る */
       const 坂 = 坂の足(c.x, c.y, dx / dist, dy / dist, 40);
-      const v0 = 隊の足 * 坂 * fieldScale() * (b.足の手加減 || 1) * 水馴れの足(c, c.地, terr.speed, b) * W.speed * chg * (engaged && 足元 !== "fukami" ? (突き抜け中 ? 0.7 : 0.35) : 1)   // 川の深みの中では、槍を合わせていても足を緩めない（早く岸へ上がる）
+      const 深み中 = 実の場 && !率刻 && c.地 === "fukami", 地の足 = 水馴れの足(c, c.地, terr.speed, b); if (!率刻) { c.足割 = 坂 * 地の足; c.足割刻 = b.t; }      // 平地に比べた足（隊の欄に出す）
+      const v0 = 隊の足 * 坂 * fieldScale() * (b.足の手加減 || 1) * 地の足 * W.speed * chg * (engaged && 足元 !== "fukami" ? (突き抜け中 ? 0.7 : 0.35) : 1)   // 川の深みの中では、槍を合わせていても足を緩めない（早く岸へ上がる）
         * (c.構え && 槍が主 && !engaged && !率刻 ? 構えの足 : 1)
         * (0.6 + c.morale / 250) * (1 - c.fatigue / 240) * lag * 寄せ道 * 混み
         * (c.後退中 ? 0.62 : 1) * (向きを保つ ? 0.6 : 1)
@@ -2107,7 +2201,7 @@ export function stepBattle(b, dt) {
         * (率刻 && c.押し込み > 0 ? c.押し込み : 1) * ((c.手勢 || c.上司に付く) && c.従い && c.追い付き > 0 ? c.追い付き : 1);   // 追い付きは、背中越しで静まって付いて歩むときも。組下の組（hitori/kumishita.js）も
       /* 与平に付く手勢（上の 付く）は、陣の所までの隔たりを 付く.寄せ秒（実の秒）で寄り切る足に抑える（陣の所の手前で
          ゆるやかに止まる）。遅れていれば 付く.倍 まで足を上げて追い付く */
-      const v = 付く ? Math.min(v0 * (付く.倍 || 1), dist / Math.max(1e-6, (付く.寄せ秒 || 0.35) * 率刻)) : v0;
+      const v = !付く && 深み中 ? Math.max(v0, 深みの底) : 付く ? Math.min(v0 * (付く.倍 || 1), dist / Math.max(1e-6, (付く.寄せ秒 || 0.35) * 率刻)) : v0;
       /* 行き過ぎない（GDD 8.3）。
 
          歩幅を残りの隔たりで頭打ちにしていなかった。足は毎秒三十歩ほど、刻みは
@@ -2242,8 +2336,10 @@ export function stepBattle(b, dt) {
       if (c.chargeT > 0) { const 柵s = 柵を挟む(c.x, c.y, c.x + mvx, c.y + mvy, c.side); if (柵s) 突撃を阻む(b, c, null, 柵s); }
       /* 槍を合わせている隊は、川の深みへ踏み込まない（岸で戦う）。水の中に中どころを置いたまま押し合って、後ろの組が水の中で待つのを避ける。
          渡る途中で当たられた隊は、もう水の中なので、そのまま岸へ上がる */
-      const 岸で戦う = engaged && 足元 !== "fukami" && !!(実の場 && 実の場.渡り) && !MAP;
-      const 踏める = (nx, ny) => passableFor(c, b, nx, ny) && 淵を踏めるか(c, b, nx, ny, 足元) && 柵を踏めるか(c, nx, ny) && !(岸で戦う && terrainAt(nx, ny) === "fukami");
+      const 岸で戦う = engaged && 足元 !== "fukami" && !!渡りの場(c.x, c.y);
+      /* 道順に沿って川のほとりを行く隊は、次に向かう所が同じ岸にあるあいだ、深みへ踏み込まない（道の曲がりで勢いのまま水へ入り、数秒を水の中で過ごしていた） */
+      const 沿う川 = !率刻 && 足元 !== "fukami" && c.wp && c.wp.length ? 渡りの場(c.x, c.y) : null, 岸を行く = !!沿う川 && (c.stuck || 0) < 1.5 && 沿う川.近い(c.x, c.y) && (c.wp[0].渡る != null ? !c.wp[0].渡る : 沿う川.跨ぐ所(c.x, c.y, c.tx, c.ty) < 0);
+      const 踏める = (nx, ny) => passableFor(c, b, nx, ny) && 淵を踏めるか(c, b, nx, ny, 足元) && 柵を踏めるか(c, nx, ny) && !((岸で戦う || 岸を行く) && terrainAt(nx, ny) === "fukami");
       if (踏める(c.x + mvx, c.y + mvy)) { c.x += mvx; c.y += mvy; }
       else if (踏める(c.x + mvx, c.y)) c.x += mvx;
       else if (踏める(c.x, c.y + mvy)) c.y += mvy;
@@ -2368,7 +2464,7 @@ export function stepBattle(b, dt) {
          一歩も歩いていない。歩いた扱いで積むと、当たった側だけ斬り結びの疲れに歩く疲れが重なり（一秒に一.一のところ
          一.六五）、千五百対千五百の正面でも当たった側が六十秒で疲れ切った（tests/sokumen 三）。噛み合っていない隊の
          積み方は変えない（川岸や行列で足が止まる隊の疲れは、これまでどおり） */
-      if (進めた || !噛み縛り) c.fatigue = Math.min(100, c.fatigue + (0.55 + (1 / Math.max(0.1, terr.speed * 坂) - 1) * 0.5) * W.fatigue * (c.chargeT > 0 || (率刻 && c.駆け足) ? 1.8 : 1) * dt);
+      if (進めた || !噛み縛り) c.fatigue = Math.min(100, c.fatigue + (0.55 + (1 / Math.max(0.1, (実の場 && !率刻 ? 野の足(c.地) : terr.speed) * 坂) - 1) * 0.5) * W.fatigue * (c.chargeT > 0 || (率刻 && c.駆け足) ? 1.8 : 1) * dt);
       /* 歩けば、歩く方へ向き直る。ただし槍を合わせている隊は向きを変えない。
 
          噛み合った隊は押し合いで持ち場から押し出され、持ち場へ戻ろうと歩く。
@@ -2390,7 +2486,7 @@ export function stepBattle(b, dt) {
          回り、陣形は元の向きに伸びたまま――「押した方角へ陣形が向く」ことに
          ならない（corps.js の placeSquads を参照）。 */
       const diff = ((c.faceTo - c.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      const rate = 率刻 ? 2.0 * (c.統率の効き ? c.統率の効き.回り : 1) / 率刻 : 0.45 + (c.歩みの統率 != null ? c.歩みの統率 : c.gen.lead) / 130;     // 率いている手勢は実の秒で（上の 率刻）。統率の効きを掛ける。盤で上司について歩む手勢は上司の統率で（hitori/tezei.js 歩みの統率）
+      const rate = 率刻 ? 2.0 * (c.統率の効き ? c.統率の効き.回り : 1) / 率刻 : (0.45 + (c.歩みの統率 != null ? c.歩みの統率 : c.gen.lead) / 130) * (c.展開 || 1);     // 率いている手勢は実の秒で（上の 率刻）。統率の効きを掛ける。盤で上司について歩む手勢は上司の統率で（hitori/tezei.js 歩みの統率）
       if (Math.abs(diff) < 0.05) {
         c.facing = c.faceTo; c.faceTo = null;
         c.陣向き = c.facing;
@@ -2423,7 +2519,7 @@ export function stepBattle(b, dt) {
         const want = Math.atan2(fy - ay, fx - ax);
         const diff = ((want - c.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         /* 槍を合わせながらの向き直りは、転回の下知の四割の足（統率七十で九十度に四秒あまり）。値は仮 */
-        const rate = (0.45 + (c.歩みの統率 != null ? c.歩みの統率 : c.gen.lead) / 130) * 0.4;
+        const rate = (0.45 + (c.歩みの統率 != null ? c.歩みの統率 : c.gen.lead) / 130) * 0.4 * (c.展開 || 1);
         if (Math.abs(diff) > 0.05) {
           c.facing += clamp(diff, -rate * dt, rate * dt);
           c.陣向き = c.facing;
@@ -2453,7 +2549,11 @@ export function stepBattle(b, dt) {
     const 流 = MAP ? 隊の流れ(c) : null;              // 城の盤だけ（下の 回り先）
     /* 堀の輪があるか（城の盤だけ。上の 堀を踏めるか）と、陣の横の広がり（堀に掛かった席を橋の幅へ絞る割） */
     const 堀あり = !!MAP && 堀の輪ら(MAP).length > 0;
-    const 渡り = 実の場 && !MAP && !率いの刻比(b, c) ? 実の場.渡り : null;      // 川に深みのある野（battle/jitsu/watari.js。ほかの盤では null。背中越しに率いる手勢は、率いる者に付いてそのまま渉る）
+    const 渡り = !率いの刻比(b, c) ? 渡りの場(c.x, c.y) : null;      // 川に深みのある野（battle/jitsu/watari.js。ほかの盤では null。背中越しに率いる手勢は、率いる者に付いてそのまま渉る）
+    /* 手ずから指された隊の組（上の 手の渡り）。渉ると決めた隊の組は、口へ回らず、持ち場へまっすぐ渉る。中どころが川を越えるまでは、向こう岸に
+       掛かった持ち場もそのままにする（前の列から水へ入る）。越えれば、残りの持ち場を中どころの側の岸へ寄せる（水の中で待たない） */
+    const 芯の地 = 渡り ? terrainAt(c.x, c.y) : null;
+    const 手渡 = 渡り && 手ずからか(b, c) && !(c.wp && c.wp.length), 渉る隊 = !!手渡 && !(c.手渡り && c.手渡り.口), 渉り中 = 渉る隊 && (渡り.深みか(c.x, c.y) || (渡り.近い(c.x, c.y) && 渡り.跨ぐ所(c.x, c.y, c.tx, c.ty) >= 0));
     let 陣半x = 0, 陣半y = 0;
     if (堀あり) for (const q of c.squads) { if (q.men <= 0) continue; if (Math.abs(q.slotX || 0) > 陣半x) 陣半x = Math.abs(q.slotX); if (Math.abs(q.slotY || 0) > 陣半y) 陣半y = Math.abs(q.slotY); }
     const 曲輪の内 = (x, y) => MAP.layers.some((L) => inLayer(MAP, L, x, y));
@@ -2519,7 +2619,8 @@ export function stepBattle(b, dt) {
     for (const q of c.squads) {
       /* 騎馬の組の持ち場は、先駆けのぶん前へ出る（上の 先駆け）。控えの組は出ない */
       const 出x = q.type === "kiba" && !q.reserve ? 先x : 0, 出y = q.type === "kiba" && !q.reserve ? 先y : 0;
-      let targetX = 元x + q.slotX + 出x, targetY = 元y + q.slotY + 出y;
+      if (!c.手勢 && !(MAP && 城内(c.x, c.y))) 並びの乱れ(c, q, dt, b.t); else { q.乱x = q.乱y = 0; q.揺 = 0; }
+      let targetX = 元x + q.slotX + 出x + (q.乱x || 0), targetY = 元y + q.slotY + 出y + (q.乱y || 0);
       const 席 = 門席中 ? q.門席 : null;                 // 門の前の席（battle/monzeme.js）
       const st0 = ARM_STATS[q.type];
       /* 前列は戦の線を作る（GDD 8.3）。
@@ -2548,8 +2649,8 @@ export function stepBattle(b, dt) {
         // 席の横のずれを、そのまま線の上の並びに移す
         const 横 = (q.slotX || 0) * vx + (q.slotY || 0) * vy;
         const 前へ = Math.max(0, ed / 2 - 9);          // 前面と前面の中ほどの、少し手前
-        targetX = 元x + ux * 前へ + vx * 横;
-        targetY = 元y + uy * 前へ + vy * 横;
+        targetX = 元x + ux * 前へ + vx * 横 + (q.乱x || 0) * 0.5;
+        targetY = 元y + uy * 前へ + vy * 横 + (q.乱y || 0) * 0.5;
       } else if (aggressive && !c.routed && q.foe && !q.reserve
         /* 接戦では騎馬は翼で控える（GDD 8.4）。
 
@@ -2631,7 +2732,14 @@ export function stepBattle(b, dt) {
       }
       /* 川の深みの向こうに掛かった持ち場は、隊の中どころの側の岸へ寄せる（battle/jitsu/watari.js。隊が橋の上なら、橋の幅に絞られる） */
       const 川辺 = 渡り && (渡り.近い(元x, 元y) || 渡り.近い(q.x, q.y));
-      if (川辺) { const p = 渡り.岸へ(元x, 元y, targetX, targetY); if (p) { targetX = p.x; targetY = p.y; } }
+      if (川辺 && !渉り中) {
+        const p = 渡り.岸へ(元x, 元y, targetX, targetY); if (p) { targetX = p.x; targetY = p.y; }
+        /* 隊の中どころが岸の上にいるあいだは、岸の浅い水（小川の足）に掛かった持ち場も、乾いた所まで寄せる。川沿いの道を行く隊の翼の組が、
+           水の中を歩いて遅れ、隊の足まで落としていた */
+        if (!川の地[芯の地] && 芯の地 !== "bridge" && terrainAt(targetX, targetY) === "ogawa") {
+          const L = Math.hypot(元x - targetX, 元y - targetY); for (let d = 6; d <= 30 && d < L; d += 6) { const x = targetX + (元x - targetX) * d / L, y = targetY + (元y - targetY) * d / L; if (!川の地[terrainAt(x, y)]) { targetX = x; targetY = y; break; } }
+        }
+      }
       /* 隊からはぐれた組は、まず隊の来た道を辿って追いつく。追いついたら定位置へ戻る。
 
          ただし槍を合わせている組は「はぐれ」ではない。足を止めて斬り結んで
@@ -2643,8 +2751,8 @@ export function stepBattle(b, dt) {
          噛み合っている組と、離れたばかりの組は、はぐれとしない。 */
       const homeD = Math.hypot(q.x - targetX, q.y - targetY);
       const 噛み最近 = q.engaged || (b.t - (q.噛み刻 == null ? -99 : q.噛み刻) < 3);
-      if (homeD > 110 && !噛み最近 && !席) q.lost = true;
-      else if (homeD < 40 || 噛み最近 || 席) q.lost = false;
+      if (homeD > 110 && !噛み最近 && !席 && !q.橋待ち) q.lost = true;        // 橋の順番を待つ組は、はぐれではない（tousotsu.js 橋を渡る）
+      else if (homeD < 40 || 噛み最近 || 席 || q.橋待ち) q.lost = false;
       // それでも大きく離れたままなら、武将のそばへ引き戻す。
       // 壁や堀を挟んで取り残された一組が、隊全体の足を止めてしまうのを防ぐ。
       /* ただし城の盤で、組と持ち場のあいだに塀や閉じた門があるときは、すぐには飛ばさない。
@@ -2739,7 +2847,7 @@ export function stepBattle(b, dt) {
         if (経) { targetX = 経.x; targetY = 経.y; q.lost = false; }
       }
       /* まっすぐ歩くと川の深みを渉るなら、近い橋か瀬の口を通る。どの口も遠ければ、そのまま渉る（battle/jitsu/watari.js） */
-      if (川辺) { const 経 = 渡り.口へ(q.x, q.y, targetX, targetY, q.slotX, q.slotY); if (経) { targetX = 経.x; targetY = 経.y; q.lost = false; } }
+      if (川辺 && !渉る隊) { const 経 = 渡り.口へ(q.x, q.y, targetX, targetY, q.slotX, q.slotY, 手渡 ? c.手渡り.口 : null); const 元tx = targetX, 元ty = targetY; if (経) { targetX = 経.x; targetY = 経.y; q.lost = false; } const 橋 = c.手勢 || 率刻 || c.routed ? null : 橋を渡る(b, q, 経, 手渡 ? [c.手渡り.口] : 渡り.口, 元tx, 元ty, c.side, c.trail, 渡り); q.橋待ち = 橋 ? (橋.待 ? 2 : 1) : 0; if (橋) { targetX = 橋.x; targetY = 橋.y; q.遠い刻 = 0; q.lost = false; } } else { q.橋待ち = 0; q.橋上 = null; }
       const qd = Math.hypot(targetX - q.x, targetY - q.y);
       const terr = TERRAIN[c.門の列 && q.地 === "gate" ? "gateopen" : q.地];   // 列が開けた門は開いた門の足。閉じた門の地の足（百分の一）で這わせない
       /* 退いている隊の組は、噛み合っていても動く。
@@ -2842,12 +2950,13 @@ export function stepBattle(b, dt) {
            狭い門の口で組が重なり合う */
         /* 背中越しに率いている手勢（上の 率刻）は、遅れ六歩で倍の足（ふだんは三十四歩）。遅れを溜めたまま歩むと、
            止めたあとも組が持ち場へ向けて数m 歩き続けた */
-        const 追いつき = c.routed ? 1 : clamp(1 + 遅れ / (率刻 || (c.手勢 && c.従い) ? 6 : 34), 1, 列中 ? 1.4 : 席 ? 1.2 : 2.4) * (席 ? 席への足 : 1);   // 上司の隊について歩む手勢の組も、隊にぴたりと付く。門の前の席へは、楯を並べて寄せる足
+        const 追いつき = c.routed ? 1 : clamp(1 + 遅れ / (率刻 || (c.手勢 && c.従い) ? 6 : 34) * (率刻 || c.手勢 ? 1 : c.展開 || 1), 1, 列中 ? 1.4 : 席 || (実の場 && !率刻 && 川の地[q.地]) ? 1.2 : 2.4) * (席 ? 席への足 : 1);   // 川の中では駆けて追いつけない。   // 上司の隊について歩む手勢の組も、隊にぴたりと付く。門の前の席へは、楯を並べて寄せる足
         // 斬り結びながら寄り直すのだから、足は半ばである
-        const v = st0.speed * 坂の足(q.x, q.y, (targetX - q.x) / qd, (targetY - q.y) / qd, 15) * 追いつき * (噛みでも戻る ? 0.45 : 1) * fieldScale() * (b.足の手加減 || 1) * 水馴れの足(c, q.地, terr.speed, b) * (q.type === "kiba" ? terr.horse : 1) * WEATHER[b.weather].speed * (0.7 + q.cohesion / 300)
-          * (率刻 && c.駆け足 ? 2 : 1);           // 背中越しに率いている手勢の駆け足（組も隊と同じく倍の足）
-        const sx = ((targetX - q.x) / qd) * Math.min(v * dt, qd);
-        const sy = ((targetY - q.y) / qd) * Math.min(v * dt, qd);
+        const v = (実の場 && !率刻 && q.地 === "fukami" ? (x) => Math.max(x, 深みの底 + 1.5) : (x) => x)(st0.speed * 坂の足(q.x, q.y, (targetX - q.x) / qd, (targetY - q.y) / qd, 15) * 追いつき * (噛みでも戻る ? 0.45 : 1) * fieldScale() * (b.足の手加減 || 1) * 水馴れの足(c, q.地, terr.speed, b) * (q.type === "kiba" ? terr.horse : 1) * WEATHER[b.weather].speed * (0.7 + q.cohesion / 300)
+          * (率刻 && c.駆け足 ? 2 : 1));           // 背中越しに率いている手勢の駆け足（組も隊と同じく倍の足）
+        const 待つ割 = q.橋待ち === 2 ? 0 : q.橋待ち === 1 ? 1 / 追いつき : 1;
+        const sx = ((targetX - q.x) / qd) * Math.min(v * dt, qd) * 待つ割;
+        const sy = ((targetY - q.y) / qd) * Math.min(v * dt, qd) * 待つ割;
         const 足元q = terrainAt(q.x, q.y) === "deep" ? "deep" : q.地;   // 隊と同じく一点で見る
         /* 城の盤では、踏み出す先だけでなく道筋の途中も四歩ごとに見る。広い盤では尺が大きく、
            持ち場へ追いつく組の一歩は一刻みで十歩を超える。先の一点だけを見ていたので、厚さ十歩
@@ -2894,8 +3003,8 @@ export function stepBattle(b, dt) {
              練度八十八・統率六十 → 七十五（将が凡庸でも精鋭は崩れにくい）
              練度五十五・統率九十 → 七十四（将が良ければ新兵も保つ） */
         const 落ち着く先 = clamp(28 + (q.練 == null ? 70 : q.練) * 0.34
-          + c.gen.lead * 0.28 + terr.cohesion * 4, 12, 96);
-        q.cohesion += ((落ち着く先 - q.cohesion) * 0.10 + terr.cohesion * 0.25) * dt;
+          + c.gen.lead * 0.28 + terr.cohesion * 4 * (terr.cohesion < 0 ? c.受け方 || 1 : 1), 12, 96);
+        q.cohesion += ((落ち着く先 - q.cohesion) * 0.10 + terr.cohesion * 0.25 * (terr.cohesion < 0 ? c.受け方 || 1 : 1)) * dt;
       } else {
         // 統率が陣形維持の回復に効く。疲労が回復を鈍らせる（GDD 6.1 / 8.8）
         const rec = (1.2 + c.gen.lead / 40) * (q.engaged ? 0.15 : 1) * (1 - c.fatigue / 200);
@@ -2924,7 +3033,7 @@ export function stepBattle(b, dt) {
              平地・街道・丘 百／林・集落 九十二／森・橋 七十六／山 六十
              湿地 四十四／渡し・淵 二十
            歩けばさらに崩れる（落ち着く先）ことは、これまでどおりである。 */
-        const 地の上限 = clamp(100 + Math.min(0, terr.cohesion + 4) * 13.5, 20, 100);
+        const 地の上限 = clamp(100 + Math.min(0, terr.cohesion + 4) * 13.5 * (c.受け方 || 1), 20, 100);
         /* 上限より整っているなら、そこまで落ちる。平地で組んだ備えのまま山へ
            登れば、登り着いた先で崩れる――上限に頭を押さえるだけでは足りない。 */
         /* 天井までは、ゆっくり下げる。
@@ -3811,11 +3920,13 @@ export function stepBattle(b, dt) {
         const 高差 = clamp(高低の段(q.x, q.y, melee.e.x, melee.e.y), 0, 2), 攻めの利 = 1 + 高差 * 0.12, 守りの弱り = 1 + 高差 * 0.12;
         const 高みの利 = 攻めの利 * 守りの弱り;
         const 死兵の力 = b.死兵 && c.side !== b.attacker && !c.後詰 ? 1.1 : 1;   // 死兵は斬り合いの力が一割増す（城兵だけ）
+        /* 【試作】狭い所（森・集落・山の森・小川・瀬・橋）では、一つの敵の組に群がれない。二組目からは力が大きく落ちる */
+        let 狭さ = 1; { const 群 = 縛り(melee.e.地).群; if (群 != null) { if (b.群がり刻 !== b.t) { b.群がり刻 = b.t; b.群がり = new Map(); } const 幾 = b.群がり.get(melee.e) || 0; b.群がり.set(melee.e, 幾 + 1); if (幾 >= 1) 狭さ = 群; } }
         const 柵越 = 柵越しの倍(c, q, melee.e);   // 柵越しの斬り合い（saku.js）。外から斬り込めば半分、内から突けば一割五分増し
         if (!相手が率い) applyDamage(b, melee.f, melee.e,
           st.melee * (q.men / 50) * (0.45 + q.cohesion / 160) * (0.6 + c.morale / 200)
           * terr.fight * flank * charge * push * guard * 支え * 騎 * (1 - c.fatigue / 260)
-          * 乱れ攻 * 乱れ受 * 器 * 練れ * 高みの利 * 死兵の力 * 柵越 * dt,
+          * 乱れ攻 * 乱れ受 * 器 * 練れ * 高みの利 * 死兵の力 * 柵越 * 狭さ * dt,
           flank, c.gen.valor * (c.chargeT > 0 ? 1.2 : 1), c, q);
       } else if (st.range > 0 && mdist < st.range && q.cool <= 0 && !(c.撃ち控え && 我が率い && !(c.放ち盤 != null && b.t - c.放ち盤 < 放ちの窓))) {
         /* 弓・鉄砲の手勢を背中越しに率いているあいだは、放ての下知（hitori/senaka.js 突く。c.放ち要求 を stepBattle が c.放ち盤 に
@@ -3842,7 +3953,7 @@ export function stepBattle(b, dt) {
              塀の外から射かけても、狭間の陰の者には三分の一しか当たらない */
           const 塀陰 = MAP && MAP.出城 && !MAP.出城.落ちた && 出城の内か(MAP, melee.e.x, melee.e.y)
             && !出城の内か(MAP, q.x, q.y, 4) ? 0.34 : 1;
-          applyDamage(b, melee.f, melee.e, st.vol * wet * 初弾 * (q.men / 50) * (0.5 + q.cohesion / 150) * terr.fight * 塀陰, 1, c.gen.valor, c, q);
+          applyDamage(b, melee.f, melee.e, st.vol * wet * 初弾 * (q.men / 50) * (0.5 + q.cohesion / 150) * terr.fight * 塀陰 * 縛り(melee.e.地).陰, 1, c.gen.valor, c, q);
         }
       }
     }
@@ -3853,7 +3964,7 @@ export function stepBattle(b, dt) {
     const fighting = c.squads.some((q) => q.engaged);
     // 陣形を変えている間は隊列が乱れ、動きも鈍る
     if (c.reformT > 0) {
-      c.reformT -= dt;
+      c.reformT -= dt * (c.展開 || 1);
       for (const q of c.squads) q.cohesion = Math.max(0, q.cohesion - 1.6 * dt);
     }
     // 突撃は長く続かない。時間が切れれば通常の接戦へ戻る。
@@ -4083,15 +4194,17 @@ export function stepBattle(b, dt) {
     const 敵の兵 = alive.filter((o) => o.side !== c.side).reduce((a2, o) => a2 + corpsMen(o), 0);
     const 大勢 = 我が兵 / Math.max(1, 我が兵 + 敵の兵);
     if (!c.withdraw && !c.潰 && !c.dead && delegated(b, c)
-      && (ratio <= 0.10 || c.morale <= 0
+      && (ratio <= 0.10 || c.morale <= (c.task === "殿" ? 12 : 0)
         /* 早めの引き際は、野の戦だけの話である。城に籠る側に退く先は無い――
            城が持ち場なのだから、崩れても内の曲輪へ下がるのが筋である（下の 内の門へ退く）。
            これを分けずに入れたところ、城方が二隊、城を捨てて盤の外へ歩いて出た。 */
         /* 大勢の目は、筋書きの一戦が資料で緩められる（b.引き際の大勢。kassen.js）。長篠の武田は初めから
            一対二.七で数に劣るので、〇.三四のままでは一隊が半ばまで削れた途端に次々と戦場を退き、五分で軍が
            退いた。史実では未の刻まで五番手が懸かった */
-        || (!(MAP && c.side !== b.attacker && !c.後詰) && 大勢 < (b.引き際の大勢 || 0.34)
+        || (!(MAP && c.side !== b.attacker && !c.後詰) && c.task !== "殿" && 大勢 < (b.引き際の大勢 || 0.34)
           && (ratio <= 0.45 || c.morale <= 28)))) {
+      /* 敵が後ろに迫り、退く道に橋・瀬・狭い口があれば、殿を残してから退く（kaname.js 殿を残すか） */
+      const 殿の用 = 殿を残すか(b, c, alive); if (殿の用) makeDetachment(b, c, "殿", { ...殿の用, 采: true });
       退かせる(b, c, true);                              // 統制のとれた退却
       notify(b, `${隊の呼び名(c)}は支えきれず、戦場を退いた。`, c.side === "P" ? "bad" : "good");
       continue;

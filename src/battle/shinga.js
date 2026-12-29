@@ -25,11 +25,13 @@ import { gateOpenU, 区の縁の度, 堀のきわか, 堀の兵の所, 堀の兵
 import { 城の物を並べる, 城壁をよける, 柵の物を並べる } from "./tachimono.js";
 import { 攻めの様を進める, 眺めを控える, 近い道具, 道具をよける, 楼の射手, 楼の寸 } from "./kougu.js";
 import { 門に手が届くか } from "./monzeme.js";
+import { よける手, よけの覚え, よけの席を移す } from "./jitsu/yokeru.js";
+import { 城の静かなものを組む } from "./jitsu/shiroe.js";
 import { 槍の寸, 指物の寸, 馬印の寸, 色組, GZ as 写しの奥, 影X as 日影の横, 影Z as 日影の奥 } from "./rittai.js";
 import { 立体の寄り, 一m, 種番, 側番, 鍵を組む, 動時, 動きの時を進める, 動き席, 席を移す, 足を進める, 徒の姿, 構えて歩む姿, 見回し, 騎の立ち, 倒れの姿, 旗のコマ, 馬印の姿,
   札を取る, 札を取り直す, 取った頭, 急ぎ焼く, 段を選ぶ, 線の下限, 段の焼き寄り, 枚の始め, 足りぬ札を焼く, 影の板を始める, 影の板を重ねる, 立体の計, 棚の具合 } from "./rittai_fuda.js";
 import { FIELD, HILLS, MOUNTAINS, FORESTS, WOODS, MARSH, VILLAGES, RIVERS, ROADS, ROAD,
-  RIVER, hasRiver, riverShift, fieldScale, passable, terrainAt, 率いの刻比 } from "./field.js";
+  RIVER, hasRiver, riverShift, fieldScale, passable, terrainAt, 率いの刻比, 実の場 } from "./field.js";
 
 /* どの盤でも新しい絵で描く。棚の sengoku:旧絵 が「入」なら使わない（逃げ道）。
 
@@ -3143,12 +3145,16 @@ const 組の態 = (q) => { let s = 組態.get(q);
     押x: new Float32Array(50), 押y: new Float32Array(50), 避: new Uint8Array(50), 具避: new Uint8Array(50),
     刻初x: new Float32Array(50), 刻初y: new Float32Array(50),
     初: false, prevMen: q.men, prevCool: q.cool || 0, 撃刻: -99, 向: q.facing || 0, 伸: 8, 偏x: 0, 偏y: 0,
-    見t: -99, 噛: false, 構: false, 槍先: false, 敵角: 0, 目: new Int8Array(50).fill(-1) };
+    見t: -99, 噛: false, 構: false, 槍先: false, 敵角: 0, 目: new Int8Array(50).fill(-1), よ: よけの覚え(50) };
     組態.set(q, s); }
   return s; };
 // 撮る道具・試しが覗く口：組の兵一人ずつの立ち所（絵の上の所）
 export const 組の兵の所 = (q) => { const s = 組態.get(q); return s && s.初 ? { x: s.sx, y: s.sy, 数: Math.max(0, Math.min(50, Math.round(q.men))) } : null; };
 if (typeof window !== "undefined") window.__組の兵の所 = 組の兵の所;
+/* 実際の土地の盤で、兵が家と木の幹をよける手（jitsu/yokeru.js）。盤が実際の土地でなければ null。棚でなく窓の札 __家よけ無し で切れる（比べの撮り） */
+const 家と幹の手 = () => (実の場 && !(typeof window !== "undefined" && window.__家よけ無し) ? よける手(実の場, 城の建物) : null);
+/* 城の内の建物（御殿・長屋・倉・井戸・天守。門と矢倉は入れない。門は兵がくぐる）の四角 */
+const 城の建物 = (場) => { if (!場.実.城) return null; const 控 = { 遮: [], 建: [] }; 城の静かなものを組む(場.実, 控); return 控.建.map((h) => ({ ...h, 種: "城" })); };
 const 盤の態 = (b) => { let s = 盤態.get(b);
   if (!s) { s = { 倒れ: [], 前t: b.t, 飛び数: 0 }; 盤態.set(b, s); }
   return s; };
@@ -3438,7 +3444,9 @@ function 本陣衆を進める(c, b, dt, 本x, 本y) {
   const bx = -Math.cos(向), by = -Math.sin(向);
   /* 席へ向かわせる。元の席（t）と、立体の兵で描くときの広い席（t.広）の二組を、同じ筋で進める */
   const 盤x = c.gx == null ? c.x : c.gx, 盤y = c.gy == null ? c.y : c.gy, 堀際 = !!b.map && 堀のきわか(b.map, 盤x, 盤y, 26);   // 堀のきわの本陣（下の 堀の兵の所）
+  const よけ = 家と幹の手();
   const 席を進める = (T, 間横, 間奥, 順) => {
+    if (!T.よ) T.よ = よけの覚え(本陣の数);
     for (let n = 0; n < t.数; n++) {
       /* 席。五×五の二十五席のうち、十二番が将、十三番が旗持。
          残りが馬廻で、将に近い席から埋める（馬廻の席順）。 */
@@ -3451,13 +3459,15 @@ function 本陣衆を進める(c, b, dt, 本x, 本y) {
         const p = 堀の兵の所(b.map, 盤x, 盤y, tx, ty); if (p) { tx = p[0]; ty = p[1]; }
         const 先 = T.初 ? 堀の兵の道(b.map, T.x[n], T.y[n], tx, ty) : null; if (先) { tx = 先.x; ty = 先.y; }
       }
+      if (よけ && よけ.近く(tx, ty) && よけ.持ち場(tx, ty, T.よ.面, n, T.初 ? T.x[n] : tx, T.初 ? T.y[n] : ty)) { tx = よけ.出.x; ty = よけ.出.y; }     // 家の中や木の幹の上には立たない（jitsu/yokeru.js）
       if (!T.初) { T.x[n] = tx; T.y[n] = ty; T.速[n] = 0; T.描[n] = c.facing || 0; continue; }
       const vx = tx - T.x[n], vy = ty - T.y[n], d = Math.hypot(vx, vy);
       let mv = 0;
       if (d > 600 * 尺) { T.x[n] = tx; T.y[n] = ty; }            // ごく遠いとき（盤の繕いの取りこぼし）だけ据え直す
       else if (d > 0.02) {
         mv = Math.min(d, 185 * 尺 * dt);                          // 遅れた馬廻は駆けて追いつく
-        T.x[n] += vx / d * mv; T.y[n] += vy / d * mv;
+        if (よけ && よけ.近く(T.x[n], T.y[n]) && よけ.歩む(T.x[n], T.y[n], vx / d * mv, vy / d * mv, tx, ty, T.よ, n, b.t)) { T.x[n] = よけ.出.x; T.y[n] = よけ.出.y; }
+        else { T.x[n] += vx / d * mv; T.y[n] += vy / d * mv; }
         T.進x[n] += (vx / d - T.進x[n]) * Math.min(1, dt * 3);
         T.進y[n] += (vy / d - T.進y[n]) * Math.min(1, dt * 3);
       }
@@ -3504,6 +3514,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
   if (b.map && b.map.layers) for (const l of b.map.layers) for (const g of l.gates) if (g.broken) 破れ数++;
   if (dt > 0) 敵の組を離す(b, dt, viewRect);
   const 攻 = b.map ? 攻めの様を進める(b) : null;                 // 打たれる門と、攻城の道具（kougu.js）
+  const よけ = 家と幹の手(), 印ら = よけ ? よけ.印ら : null, 印幅 = よけ ? よけ.印幅 : 0;       // 八歩の升ごとの印。何も無い升の兵には、よける手を呼ばない
   for (const c of b.corps) {
     if (c.dead || c.destroyed) continue;
     if (viewRect && (c.x < viewRect.x0 - 160 || c.x > viewRect.x1 + 160
@@ -3534,7 +3545,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
     const 陣fx = Math.cos(陣向2), 陣fy = Math.sin(陣向2);
     const 陣横半 = 2 * 4.6 + 3.4, 陣奥半 = 2 * 4.2 + 3.4;
     const 本陣よけ = !(c.routed || c.withdraw) && !c.手勢;
-    const 家よけ = (b.map ? 城下の家々().length > 0 : VILLAGES.length > 0) && !(typeof window !== "undefined" && window.__家よけ無し);
+    const 家よけ = !実の場 && (b.map ? 城下の家々().length > 0 : VILLAGES.length > 0) && !(typeof window !== "undefined" && window.__家よけ無し);
     /* 背中越しに率いている手勢（battle/field.js 率いの刻比）は、絵の均し（組の所と勢い・向き・兵の進む向きと描く向き・
        速さの見積もり）を実の秒で効かせる。微速の盤の刻で均すと、押してから兵が歩み出し、向き直るまでに数秒かかる。
        足の速さ（盤の歩の数）はそのまま盤の刻で測る */
@@ -3659,6 +3670,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
           s.描[i] = s.描[j]; s.進x[i] = s.進x[j]; s.進y[i] = s.進y[j]; s.目[i] = s.目[j]; s.生[i] = 1;
           s.押x[i] = s.押x[j]; s.押y[i] = s.押y[j]; s.避[i] = s.避[j]; s.具避[i] = s.具避[j];
           if (s.立) 席を移す(s.立, i, j);                 // 立体の兵の足の控え
+          よけの席を移す(s.よ, i, j);
           死[j] = 1; j--;
         }
       }
@@ -3767,6 +3779,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
       /* 統率の乱れ（hitori/tezei.js 統率の効き）。背中越しに率いている手勢は、統率が低いほど兵が持ち場から前後左右へずれて
          立ち、歩む（ずれは歩いた道のりにつれてゆっくり移る。統率八十で〇、五十で〇.五歩、二十で一.二歩。値は仮） */
       const 乱幅 = 率刻 && c.統率の効き ? (c.統率の効き.乱れ - 1) * 1.5 : 0, 具よけ = 攻 ? 近い道具(攻, s.dx, s.dy) : null;
+      const 回った組 = !!よけ && b.t - s.よ.末 < 5;              // この五秒のうちに、家や幹を回った兵のいる組
       for (let n = 0; n < alive; n++) {
         const o = 場[n];
         /* 噛み合いの深さは、生の engaged でなく均した 噛み中 で切り替える。生の印は刻ごとに
@@ -3814,6 +3827,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
         }
         if (具よけ) { const p = 道具をよける(具よけ, tx, ty, s.具避[n]); if (p) { tx = p[0]; ty = p[1]; s.具避[n] = p[2]; } else s.具避[n] = 0; }   // 破城槌と井楼に被らぬよう（kougu.js）
         if (家よけ) { const p = 家をよける(tx, ty); if (p) { tx = p[0]; ty = p[1]; } }   // 持ち場が家の中なら外へ（sato.js）
+        if (印ら !== null && 印ら[((ty / 8) | 0) * 印幅 + ((tx / 8) | 0)] > 0 && よけ.持ち場(tx, ty, s.よ.面, n, s.初 && s.生[n] ? s.sx[n] : tx, s.初 && s.生[n] ? s.sy[n] : ty)) { tx = よけ.出.x; ty = よけ.出.y; }     // 実際の土地の盤の家と木の幹（jitsu/yokeru.js）
         if (b.map) { const p = 城壁をよける(b.map, q.x, q.y, tx, ty); if (p) { tx = p[0]; ty = p[1]; } }   // 城壁の向こうへ掛からぬよう（tachimono.js）
         if (s.堀際 || s.具避[n]) {                                 // 堀の上へ掛からぬよう。岸を隔てて遅れた者は、橋を回る
           const p = 堀の兵の所(b.map, q.x, q.y, tx, ty); if (p) { tx = p[0]; ty = p[1]; }
@@ -3864,11 +3878,13 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
           else {
             /* 組の芯と一緒に進み、残りを持ち場を直す足で歩く。立ち止まったほうが持ち場に近ければ（岸や塀で行き先が止まっている者）、
                芯には付いて行かず、己の足だけで歩く（上の 持ち場を直す足） */
-            const 足 = 持ち場を直す足(q.type, d) * dt, rx = vx - 芯dx, ry = vy - 芯dy, r = Math.sqrt(rx * rx + ry * ry);
+            const 直足 = 持ち場を直す足(q.type, d), 足 = (回った組 && b.t - s.よ.回刻[n] < 5 ? Math.min(直足, 140) : 直足) * dt, rx = vx - 芯dx, ry = vy - 芯dy, r = Math.sqrt(rx * rx + ry * ry);
             if (r - 足 <= Math.max(0, d - 足)) { const k = r > 足 ? 足 / r : 1; mx = 芯dx + rx * k; my = 芯dy + ry * k; }
             else { const k = d > 足 ? 足 / d : 1; mx = vx * k; my = vy * k; }
             mv = Math.sqrt(mx * mx + my * my);
           }
+          /* 歩く先に家や木の幹があれば、壁や幹に沿って回る。回ったぶん遅れ、持ち場を直す足で追いつく */
+          if (印ら !== null && (印ら[((s.sy[n] / 8) | 0) * 印幅 + ((s.sx[n] / 8) | 0)] > 0 || (mv > 3.5 && 印ら[(((s.sy[n] + my) / 8) | 0) * 印幅 + (((s.sx[n] + mx) / 8) | 0)] > 0)) && よけ.歩む(s.sx[n], s.sy[n], mx, my, tx, ty, s.よ, n, b.t)) { mx = よけ.出.x - s.sx[n]; my = よけ.出.y - s.sy[n]; mv = Math.sqrt(mx * mx + my * my); }
           s.sx[n] += mx; s.sy[n] += my;
           /* 線を越えた者は線の手前へ戻す。ただし一刻に戻すのは足の上限の半分まで。
              噛み合いが始まった刹那に線が立つと、線の向こうまで駆け込んでいた騎馬が
@@ -3950,6 +3966,7 @@ export function 新絵状態を進める(b, nowSec, viewRect) {
     for (let n = 0; n < alive; n++) {
       if (!s.生[n]) continue;
       if (s.堀際) { const p = 堀から出す(b.map, s.sx[n], s.sy[n]); if (p) { s.sx[n] = p[0]; s.sy[n] = p[1]; } }   // 押し合いで水へ踏み出した者
+      if (よけ && s.近敵 && s.よ.回[n] !== 2 && よけ.家から出す(s.sx[n], s.sy[n])) { s.sx[n] = よけ.出.x; s.sy[n] = よけ.出.y; }   // 押し合いで家の中へ入った者
       const 動x = s.sx[n] - s.刻初x[n], 動y = s.sy[n] - s.刻初y[n], mv = Math.sqrt(動x * 動x + 動y * 動y);
       s.歩距[n] += mv;
       s.速[n] += (mv / dt - s.速[n]) * 寄;
@@ -5150,7 +5167,7 @@ export function 遠近の兵(b, nowSec, 目所, 範, 映る, 出) {
   城盤 = false;
   const dt = 新絵状態を進める(b, nowSec, 範 || null), 態 = 盤の態(b), 尺2 = fieldScale(), 段 = 1, 角 = Math.PI / 8;
   動きの時を進める(dt, nowSec, true);
-  const F = 出.f, K = 出.k; let 数 = 0;
+  const F = 出.f, K = 出.k, よけ = 家と幹の手(); let 数 = 0;
   const 置く = (x, y, 鍵, 丈, 幅, 旗位, 印, 倒, 動) => { if (数 >= 出.限) return; const o = 数 * 8; F[o] = x; F[o + 1] = y; F[o + 2] = 丈; F[o + 3] = 幅; F[o + 4] = 旗位; F[o + 5] = 印; F[o + 6] = 倒; F[o + 7] = 動; K[数++] = 鍵; };
   const 見向き = (x, y) => -(Math.atan2(y - 目所[1], x - 目所[0]) + Math.PI / 2) / 角;
   for (const e of 態.倒れ) {
@@ -5176,6 +5193,7 @@ export function 遠近の兵(b, nowSec, 目所, 範, 映る, 出) {
           const 長 = n === 頭, h = 長 ? 組頭の種(q) : 兵の種(q, n), o = 場[n], 横 = 長 ? 0 : o[0], 深 = 長 ? o[1] + 組頭の奥 : o[1];
           let wx = q.x - fy * 横 - fx * 深 + (((h >>> 21) % 7) - 3) * 0.22, wy = q.y + fx * 横 - fy * 深 + (((h >>> 24) % 7) - 3) * 0.22; const 騎 = 長 || 騎隊;
           if (堀際) { const p = 堀の兵の所(b.map, q.x, q.y, wx, wy); if (p) { wx = p[0]; wy = p[1]; } }
+          if (よけ && よけ.家から出す(wx, wy)) { wx = よけ.出.x; wy = よけ.出.y; }
           const 目 = ((Math.round(向 + (((h >>> 18) % 9) - 4) * 0.11) % 16) + 16) % 16, 癖0 = 長 ? 3 : 被り物の癖(h, n, 変わり), 姿 = 遠い姿(q, 歩, h, 騎, 尺2, 先 && 場[n][2] < 2);
           置く(wx, wy, 鍵を組む(側n, 長 ? 種番.頭 : 種, 癖0 === 1 ? 0 : 癖0, 騎 ? (h >>> 15) % 3 : (h >>> 15) & 1, 目, 姿, 段), (0.9 + ((h >>> 3) % 21) / 100) * 倍, (0.92 + ((h >>> 9) % 17) / 100) * 倍, !騎 && 指物を差すか(h) ? ((h >>> 13) % 64) / 64 : -1, 0, 0, 歩.速);
         }

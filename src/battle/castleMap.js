@@ -1,5 +1,5 @@
 import { ROW, SP } from "./corps.js";
-import { BLOCKED, FIELD, FIELD_SEED, ROAD, TERRAIN, fieldScale, genTerrain, passable, terrainAt, 坂の足, 尺を据える } from "./field.js";
+import { BLOCKED, FIELD, FIELD_SEED, ROAD, TERRAIN, fieldScale, genTerrain, passable, terrainAt, 坂の足, 尺を据える, 野の足 } from "./field.js";
 import { 野の道 } from "./route.js";
 import { U, clamp } from "../core/util.js";
 import { 城の回, 盤の方, 盤の隅 } from "../data/shiro_muki.js";
@@ -567,7 +567,7 @@ export function 付城を据える(m, n) {
   const x0 = m.折 ? gatePos(m, o, 大手).x : m.cx + (o.ox || 0) + (大手 ? gateOpenU(大手) : 0);
   const y0 = m.域.y + m.域.r + 150;
   const hw = 150, hh = 80, t = 8;
-  const 避ける = new Set(["deep", "ford", "bridge", "marsh", "forest", "village", "mountain"]);
+  const 避ける = new Set(["deep", "ford", "ogawa", "fukami", "bridge", "marsh", "forest", "village", "mountain"]);
   /* 柵の内と柵が、川・沼・森・村・山に掛からぬ所を探す（城の盤のうちに収める） */
   const 空き = (cx, cy) => {
     if (cx - hw - t < 80 || cx + hw + t > FIELD.w - 80 || cy - hh - t < 80 || cy + hh + t > FIELD.h - 80) return false;
@@ -638,7 +638,7 @@ export function 寄せ手の陣(m, i, n) {
     const [ux, uy] = 並[席];
     const x = f.x + ux * f.hw + (周 ? (周 % 2 ? 1 : -1) * (f.hw + 160 + 220 * Math.floor((周 - 1) / 2)) : 0);
     const y = f.y + uy * f.hh + (周 ? f.hh * 0.6 : 0);
-    const 避 = new Set(["forest", "wood", "village", "deep", "ford", "bridge", "marsh", "mountain"]);
+    const 避 = new Set(["forest", "wood", "village", "deep", "ford", "ogawa", "fukami", "bridge", "marsh", "mountain"]);
     if (!避.has(terrainAt(x, y))) return 置く(x, y);
     for (let r = 1; r <= 8; r++) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const x2 = x + dx * r * 60, y2 = y + dy * r * 40;
@@ -663,7 +663,7 @@ export function 寄せ手の陣(m, i, n) {
   const cx = clamp(入, 半幅, W - 半幅);
   const 置く = (x, y) => ({ x, y, f: Math.atan2(m.cy - y, m.cx - x) });
   const x0 = cx + 席 * 間, y0 = H - 230 - (段数 - 段) * 段間;
-  const 避ける = new Set(["forest", "wood", "village", "deep", "ford", "bridge", "marsh", "mountain", "hill"]);
+  const 避ける = new Set(["forest", "wood", "village", "deep", "ford", "ogawa", "fukami", "bridge", "marsh", "mountain", "hill"]);
   const 良 = (x, y) => x > 60 && y > 60 && x < W - 60 && y < H - 60 && !避ける.has(terrainAt(x, y));
   if (良(x0, y0)) return 置く(x0, y0);
   for (let r = 1; r <= 8; r++) {
@@ -720,7 +720,7 @@ export function 後詰の口(m, 角, i, n, 敵ら = []) {
   const 段 = Math.floor(i / 列), 残 = Math.min(列, n - 段 * 列);
   const 席 = (i - 段 * 列) - (残 - 1) / 2;
   const 内 = (段数 - 1 - 段) * 210;                       // 前の列ほど内へ
-  const 避 = new Set(["forest", "wood", "village", "deep", "ford", "bridge", "marsh", "mountain", "saku"]);
+  const 避 = new Set(["forest", "wood", "village", "deep", "ford", "ogawa", "fukami", "bridge", "marsh", "mountain", "saku"]);
   const 良 = (x, y) => x > 60 && y > 60 && x < W - 60 && y < H - 60 && passable(x, y) && !避.has(terrainAt(x, y))
     && !城の域か(x, y, m) && !敵ら.some((o) => Math.hypot(o.x - x, o.y - y) < 260);
   const 置く = (x, y) => ({ x, y, f: Math.atan2(m.cy - y, m.cx - x) });
@@ -755,7 +755,7 @@ export function 前構えの所(m, i, n) {
   const 席 = 列 - (列数 - 1) / 2;
   const 尺 = fieldScale();
   const a = axisOf(外, g);
-  const 避 = new Set(["forest", "wood", "village", "deep", "ford", "bridge", "marsh", "mountain", "saku", "moat", "karabori"]);
+  const 避 = new Set(["forest", "wood", "village", "deep", "ford", "ogawa", "fukami", "bridge", "marsh", "mountain", "saku", "moat", "karabori"]);
   const 良 = (x, y) => x > 60 && y > 60 && x < FIELD.w - 60 && y < FIELD.h - 60 && passable(x, y) && !避.has(terrainAt(x, y));
   const 置く = (x, y) => ({ x, y, f: Math.atan2(y - m.cy, x - m.cx) });
   const 前 = a.half + m.t + (g.masu || 0) + m.t + 150 * 尺;
@@ -1456,8 +1456,7 @@ export function buildNav(m) {
       if (BLOCKED[t]) continue;
       ok[j * w + i] = 1;
       if (t === "moat" || t === "karabori" || (m.実の地 && t === "deep")) 堀升[j * w + i] = 1;   // 実際の土地の盤の淵は、海と湖と大河。渡らない
-      const 足 = (TERRAIN[t] || {}).speed;
-      重[j * w + i] = 1 / clamp(足 == null ? 1 : 足, 0.25, 1);
+      重[j * w + i] = 1 / clamp(野の足(t), 0.25, 1);
       if (m.折) 重[j * w + i] /= clamp(緩さ(X0 + i * CS + CS / 2, Y0 + j * CS + CS / 2), 0.2, 1);   // 実際の山の斜面は、急なほど重くする（尾根と登り道を通る）
     }
   }
@@ -1546,7 +1545,7 @@ const 格子の内 = (m, nv, x, y) => !m.域 || (x >= nv.x0 && y >= nv.y0 && x <
   && y < nv.y0 + nv.h * nv.CS && 城の域か(x, y, m));
 
 /* 跨がずに回り込みたい地（堀・空堀・川）。継ぎ目と、道の頭を詰めるときに見る */
-const 跨がぬ地 = { moat: 1, karabori: 1, deep: 1, ford: 1 };
+const 跨がぬ地 = { moat: 1, karabori: 1, deep: 1, ford: 1, ogawa: 1, fukami: 1 };
 
 /* 城山の縁の継ぎ目。城山の外から内へ（内から外へ）向かう道は、ここで野の道と城の道を
    継ぐ。城の中ほどから、外の所の方角へ、城山の半径の九割の所。先 … 城の内の側の端（向かう所か、出てきた所） */
@@ -1962,7 +1961,7 @@ export function 足で量る(x, y, 道, 円 = null) {
     for (let k = 0; k < n; k++) {
       const a = x + dx * (k + 0.5) / n, b = y + dy * (k + 0.5) / n;
       if (円 && Math.hypot(a - 円.x, b - 円.y) < 円.r) return 重;
-      重 += L / n / Math.max(0.1, ((TERRAIN[terrainAt(a, b)] || {}).speed || 1) * (L > 1 ? 坂の足(a, b, dx / L, dy / L, 40) : 1));
+      重 += L / n / Math.max(0.1, 野の足(terrainAt(a, b)) * (L > 1 ? 坂の足(a, b, dx / L, dy / L, 40) : 1));
     }
     x = q.x; y = q.y;
   }

@@ -156,7 +156,8 @@ const 並び = (...v) => { let k = 0; return () => v[Math.min(k++, v.length - 1)
     for (const c of [...P, ...E]) { c.formation = '横陣'; H.placeSquads(c, true); }
     const b = H.createBattle(P, E, 'P'); b.mode = 'field'; b.phase = 'fight'; b.dusk = 1100; P[0].auto = true;
     for (let k = 0; k < 2400 && !(b.一番槍 && b.一番槍.P); k++) H.stepBattle(b, 0.25);
-    確('盤はその側でいちばん先に槍を合わせた隊を控える', b.一番槍 && b.一番槍.P && b.一番槍.P.隊 === 'g0' && b.一番槍.E && b.一番槍.E.隊 === 'g10', JSON.stringify(b.一番槍));
+    const 出どころ = (id) => String(id).split('#')[0];   // 要所を守りに出た分遣隊が先に当たれば、その隊の名で控える
+    確('盤はその側でいちばん先に槍を合わせた隊を控える', b.一番槍 && b.一番槍.P && 出どころ(b.一番槍.P.隊) === 'g0' && b.一番槍.E && 出どころ(b.一番槍.E.隊) === 'g10', JSON.stringify(b.一番槍));
     /* 合戦の記：物頭が預かる隊で一番槍 */
     const s2 = 物頭にする(200), f2 = s2.風雲; f2.上司 = 'g0';
     b.result = 'P'; b.phase = 'over';

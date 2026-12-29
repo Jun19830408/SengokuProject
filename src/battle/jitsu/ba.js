@@ -27,7 +27,7 @@ import { 実を起こす, 均す, 橋を拾う } from "./jitsu.js";
 import { 当時にする } from "./toji.js";
 import { 城を開く, 城の隔たり } from "./shirogata.js";
 import { sm, mix } from "./gl.js";
-import { 瀬の節 } from "./se.js";
+import { 瀬の節, 深みを置かぬ縁 } from "./se.js";
 import { 渡りを作る } from "./watari.js";
 import { 格種, 塗り手, TERRAIN } from "../field.js";
 
@@ -58,14 +58,17 @@ export function 場を起こす(元, 設 = {}) {
   const 点ら = (P) => P.map(([x, y]) => ({ x, y }));
   for (const k of 実.家) 塗.丸({ x: k.x, y: k.y, r: 里の輪 }, 番.village);
   for (const r of 実.道) 塗.帯(点ら(r.節), Math.max(r.幅, 道の帯), 番.road);
-  /* 川。深みのある川（se.js。街道ごとの戦場の、幅十歩以上の川）は、岸の八歩ずつを浅い流れ、芯を深みとし、瀬の所だけ浅瀬に戻す。川どうしの落ち合う所で
-     深みが切れないよう、小川・岸・芯・瀬の順に塗る。深みの無い盤（城攻め・関ヶ原・長篠）は、これまでどおり */
+  /* 深みを置く筋。城攻めの盤では、城山の円の内（と縁の四十歩）を除いた、切れ切れの走り */
+  const 深みの筋 = (P) => { if (!形) return [P]; const 出 = []; let 今 = null; for (const p of P) { if (Math.hypot(p[0] - 形.x, p[1] - 形.y) < 形.域r + 深みを置かぬ縁) { 今 = null; continue; } if (!今) 出.push(今 = []); 今.push(p); } return 出.filter((a) => a.length > 1); };
+  /* 川。深みのある川（se.js。街道ごとの戦場と城攻めの盤の、幅十歩以上の川）は、岸の八歩ずつを浅い流れ、芯を深みとし、瀬の所だけ浅瀬に戻す。川どうしの落ち合う所で
+     深みが切れないよう、小川・岸・芯・瀬の順に塗る。深みの無い盤（関ヶ原・長篠）は、これまでどおり */
   for (const r of 実.川) {
     const 深 = 設.深い川 && 設.深い川.includes(r.名);
-    塗.帯(点ら(r.節), r.幅 + 岸の帯, r.幅 < 10 || r.深み ? 番.ogawa : 番.ford);
+    塗.帯(点ら(r.節), r.幅 + 岸の帯, r.幅 < 10 || (r.深み && !形) ? 番.ogawa : 番.ford);
+    if (r.深み && 形) for (const P of 深みの筋(r.節)) 塗.帯(点ら(P), r.幅 + 岸の帯, 番.ogawa);
     if (深) 塗.帯(点ら(r.節), r.幅, 番.deep);
   }
-  for (const r of 実.川) if (r.深み) 塗.帯(点ら(r.節), Math.max(r.幅, 深みの帯), 番.fukami);
+  for (const r of 実.川) if (r.深み) for (const P of 深みの筋(r.節)) 塗.帯(点ら(P), Math.max(r.幅, 深みの帯), 番.fukami);
   for (const g of 実.瀬 || []) 塗.帯(点ら(瀬の節(実.川[g.川], g)), 実.川[g.川].幅 + 岸の帯, 番.ford);
   if (形) for (const b of 橋ら) { const r = b.半 + 14; b.下 = []; for (let j = Math.max(0, Math.floor((b.cy - r) / 升)); j <= Math.min(h - 1, (b.cy + r) / 升); j++) for (let i = Math.max(0, Math.floor((b.cx - r) / 升)); i <= Math.min(w - 1, (b.cx + r) / 升); i++) b.下.push([j * w + i, d[j * w + i]]); }      // 橋を架ける前の地の名（下の 橋を落とす）
   for (const b of 橋ら) 塗.丸({ x: b.cx, y: b.cy, r: b.半 + 14 }, 番.bridge);
@@ -101,12 +104,14 @@ export function 場を起こす(元, 設 = {}) {
     淵か: (x, y) => d[Math.max(0, Math.min(h - 1, (y / 升) | 0)) * w + Math.max(0, Math.min(w - 1, (x / 升) | 0))] === 番.deep,
     深みか: (x, y) => d[Math.max(0, Math.min(h - 1, (y / 升) | 0)) * w + Math.max(0, Math.min(w - 1, (x / 升) | 0))] === 番.fukami,
     引く, 網: (歩, 費) => 網を量る(場, 歩, 費), 並び: 並びを作る(実, 橋ら, 設) };
-  /* 城攻めの盤の橋（field.js 橋を落とす・仮橋を架ける）。城方が落とすのは、寄せ手の来る側で城にいちばん近い、街道の橋。落ちれば、そこも川を歩いて渡る。
+  /* 城攻めの盤の橋（field.js 橋を落とす・仮橋を架ける）。城方が落とすのは、寄せ手が実際に通る橋（所。data/otosu.js）。所 を渡さなければ、寄せ手の来る側で
+     城にいちばん近い、街道の橋とする。落ちれば、そこも川の深みか、浅い流れになる。
      夜のうちに寄せ手が仮橋を架けると、もとどおり橋になる。絵の側は 実.落橋（{ 橋, 仮 }）を見る */
   if (形) {
-    場.橋を落とす = () => { const b = 橋ら.filter((q) => q.長 >= 2.2 && q.半 >= 6 && q.cy > 形.y && Math.abs(q.cx - 形.x) < 2800 && 芯隔(q.cx, q.cy) > R - 100).sort((p, q) => 芯隔(p.cx, p.cy) - 芯隔(q.cx, q.cy))[0]; if (!b || 実.落橋) return null;
-      b.上 = b.下.map(([k]) => [k, d[k]]); for (const [k, v] of b.下) if (d[k] === 番.bridge) d[k] = v; 橋ら.splice(橋ら.indexOf(b), 1); 実.落橋 = { 橋: b, 仮: false }; return [Math.round(b.cx - b.半), Math.round(b.cx + b.半)]; };
-    場.仮橋を架ける = () => { const L = 実.落橋; if (!L || L.仮) return; for (const [k, v] of L.橋.上) d[k] = v; 橋ら.push(L.橋); L.仮 = true; };
+    場.橋を落とす = (所 = null) => { const b = 所 ? 橋ら.filter((q) => Math.hypot(q.cx - 所.x, q.cy - 所.y) < 60).sort((p, q) => Math.hypot(p.cx - 所.x, p.cy - 所.y) - Math.hypot(q.cx - 所.x, q.cy - 所.y))[0]
+        : 橋ら.filter((q) => q.長 >= 2.2 && q.半 >= 6 && q.cy > 形.y && Math.abs(q.cx - 形.x) < 2800 && 芯隔(q.cx, q.cy) > R - 100).sort((p, q) => 芯隔(p.cx, p.cy) - 芯隔(q.cx, q.cy))[0]; if (!b || 実.落橋) return null;
+      b.上 = b.下.map(([k]) => [k, d[k]]); for (const [k, v] of b.下) if (d[k] === 番.bridge) d[k] = v; 橋ら.splice(橋ら.indexOf(b), 1); 実.落橋 = { 橋: b, 仮: false }; 場.渡り = 渡りを作る(場, 橋ら, 実.瀬); return [Math.round(b.cx - b.半), Math.round(b.cx + b.半)]; };
+    場.仮橋を架ける = () => { const L = 実.落橋; if (!L || L.仮) return; for (const [k, v] of L.橋.上) d[k] = v; 橋ら.push(L.橋); L.仮 = true; 場.渡り = 渡りを作る(場, 橋ら, 実.瀬); };
   }
   場.渡り = 渡りを作る(場, 橋ら, 実.瀬);
   if (!設.窓) 控え.set(元, 場);

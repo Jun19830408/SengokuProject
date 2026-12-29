@@ -5,8 +5,11 @@
    川も浅瀬や橋がないところは極端にスピードが落ちる、みたいにしていたと思います」であった。実際の土地の盤で測ると、下りで速くなる
    決まりは無く、高みの利は平均で一分ほどしか効かず、集落は平地と切れ切れに混じり、川はどこでも一秒ほどで渡れていた。次を検める。
 
-     一、川の深み・瀬・橋。幅十歩以上の川の、橋と瀬のほかは深み（足は一割）で、瀬は浅瀬の地である。城攻めの盤・関ヶ原・長篠には無い
-     二、川の渡り方。渡り場が近ければ橋か瀬へ回り、遠ければ深みを渉る。どちらでも向こう岸へ着き、水の中で立ち止まらない
+     一、川の深み・瀬・橋。幅十歩以上の川の、橋と瀬のほかは深み（足は二十五分の一）で、瀬は浅瀬の地である。城攻めの盤では、城の
+         すぐまわりを除いて深みと瀬がある。関ヶ原・長篠には無い
+     二、川の渡り方。委ねた隊の道は橋か瀬を通る。手ずから指した隊は、まっすぐ渡る（遊ぶ人の申し出：「川も普通にスピードに乗って
+         進みますし、しかも勝手に浅瀬のみを通ろうとします。…プレイヤーが指示したらその通りに動くべき」）。どちらでも向こう岸へ着き、
+         水の中で立ち止まらない
          （前の申し出：「川を橋などから渡らず川の中腹を渡ったりして止まり、そのまま動かなくなる」）
      三、坂の足。登りは遅く、緩い下りは少し速く、急な下りは遅い
      四、高みの利。二組の足もとの傾きで決まり、上の組の討つ兵だけが増える。坂で同じ強さの二隊を当てると、下の隊のほうが多く失う
@@ -31,9 +34,10 @@ fs.writeFileSync(entry,
 + 'export { 瀬の浅さ, 深みの幅 } from "../src/battle/jitsu/se.js";\n'
 + 'export { 場を起こす } from "../src/battle/jitsu/ba.js";\n'
 + 'export { 城の野を組む } from "../src/battle/jitsu/shiroba.js";\n'
-+ 'export { FIELD, TERRAIN, terrainAt, fieldScale, 実の場, 筋書きを解く, 高低の段, 格種, setFieldKind } from "../src/battle/field.js";\n'
++ 'export { FIELD, TERRAIN, terrainAt, fieldScale, 実の場, 筋書きを解く, 高低の段, 格種, setFieldKind, 野の足 } from "../src/battle/field.js";\n'
 + 'export { makeCorps, placeSquads, 陸に置く, makeDetachment, issueOrder, 伏せられる地 } from "../src/battle/corps.js";\n'
 + 'export { battleAI } from "../src/battle/ai.js";\n'
++ 'export { 野の道 } from "../src/battle/route.js";\n'
 + 'export { createBattle, stepBattle } from "../src/battle/engine.js";\n'
 + 'export { setBattleMap, buildCastleMap, layoutCastleField } from "../src/battle/castleMap.js";\n'
 + 'export { CASTLES } from "../src/data/castles.js";\n'
@@ -59,7 +63,7 @@ const 水の底 = (t) => t === 'deep' || t === 'fukami';
 console.log('■ 一、川の深み・瀬・橋');
 {
   const T = A.TERRAIN;
-  確('足は、橋がいちばん速く、瀬は三割、深みは一割', T.bridge.speed > 0.9 && T.ford.speed === 0.3 && T.fukami.speed === 0.1 && T.fukami.fight < T.ford.fight);
+  盤('maebashi--fukaya'); 確('足は、橋がいちばん速く、瀬は平地の一割二分、深みは二十五分の一', T.bridge.speed > 0.9 && A.野の足('ford') === 0.12 && A.野の足('fukami') === 0.04 && T.fukami.fight < T.ford.fight, `瀬 ${A.野の足('ford')}・深み ${A.野の足('fukami')}`); A.筋書きを解く();
   for (const 名 of ['maebashi--fukaya', 'odawara--tamanawa', 'kannonji--sakamoto']) {
     const 場 = 盤(名), 実 = 場.実, W = 実.FW, H = 実.FH, 広 = 実.川.filter((r) => r.幅 >= A.深みの幅), 狭 = 実.川.filter((r) => r.幅 < A.深みの幅);
     let 深 = 0, 他 = 0, 幅外 = 0;
@@ -77,16 +81,20 @@ console.log('■ 一、川の深み・瀬・橋');
   }
   A.setFieldKind('街道'); const 城 = { ...A.CASTLES.find((c) => c.id === 'kiyosu') }, m = A.layoutCastleField(A.buildCastleMap(城), { 広く: true, 城id: 'kiyosu', 種: 7, 実: (m2, r, 開) => A.城の野を組む(m2, 元を読む('s_kiyosu'), r, 開) }); A.setBattleMap(m); const 城場 = A.実の場, 城の深み = 城場 ? 城場.格.d.includes(A.格種.indexOf('fukami')) : true;
   const 関場 = A.場を起こす(A.関.筋書き.元, A.関.実の設), 長場 = A.場を起こす(A.長.筋書き.元, A.長.実の設);
-  確('城攻めの盤・関ヶ原・長篠の川は、これまでどおり（深みと瀬を置かない）', !!城場 && !城場.渡り && !城の深み && !関場.渡り && !長場.渡り);
+  確('関ヶ原・長篠の川は、これまでどおり（深みと瀬を置かない）', !関場.渡り && !長場.渡り);
+  /* 城の野の形は、組んだ場の 実.城.形（芯 x・y と 域r）に残る */
+  const 形 = 城場 && 城場.実.城 && 城場.実.城.形; let 近深 = 0; if (形) { A.setBattleMap(null); for (let y = 12; y < 城場.実.FH; y += 24) for (let x = 12; x < 城場.実.FW; x += 24) if (Math.hypot(x - 形.x, y - 形.y) < 形.域r && 城場.格.d[Math.floor(y / 城場.格.ce) * 城場.格.w + Math.floor(x / 城場.格.ce)] === A.格種.indexOf('fukami')) 近深++; }
+  確('城攻めの盤の川には深みと瀬があり、城のすぐまわりには深みが無い', !!形 && !!城場.渡り && 城の深み && 近深 === 0, `城のまわりの深み ${近深}`);
   A.筋書きを解く(); A.setBattleMap(null);
 }
 
-/* 一隊を (x0, y0) から (x1, y1) へ歩かせる。渡った所の地の名・深みに居た刻・着いたか */
+/* 一隊を (x0, y0) から (x1, y1) へ歩かせる。渡った所の地の名・深みに居た刻・着いたか・まっすぐの筋からの外れ。
+   采配 なら、委ねた隊として、道さがしの道に沿って歩ませる */
 const 歩かせる = (場, x0, y0, x1, y1, 限, 采配 = false) => {
   const c = 隊を('P', 1, x0, y0, Math.atan2(y1 - y0, x1 - x0)), 遠 = 隊を('E', 9, x0 < 2600 ? 5200 : 110, y0 < 1770 ? 3430 : 110); 遠.order = '守備';
-  const b = 戦を([c], [遠]); A.issueOrder(b, c, { order: '移動', tx: x1, ty: y1 }); const 記 = { 渡: null, 深組: new Map(), 長: 0, 着: 0, 止: 0 }; let 前 = [c.x, c.y], 止刻 = 0;
+  const b = 戦を([c], [遠]); A.issueOrder(b, c, { order: '移動', tx: x1, ty: y1 }); if (采配) { c.auto = true; c.wp = (A.野の道(x0, y0, x1, y1) || []).slice(); if (c.wp.length) { c.tx = c.wp[0].x; c.ty = c.wp[0].y; } } const 記 = { 渡: null, 深組: new Map(), 長: 0, 着: 0, 止: 0, 外: 0 }, 筋長 = Math.hypot(x1 - x0, y1 - y0); let 前 = [c.x, c.y], 止刻 = 0;
   for (let k = 0; k < 限 * 5 && !b.result; k++) {
-    A.stepBattle(b, 0.2); const t = A.terrainAt(c.x, c.y); if (場.水際(c.x, c.y) < 0) { if (!記.渡 || t !== 'ogawa') 記.渡 = t === 'fukami' ? '深み' : t === 'ford' ? '瀬' : t === 'bridge' || t === 'road' ? '橋' : 記.渡 || t; }
+    b.aiClock = 1e9; A.stepBattle(b, 0.2); 記.外 = Math.max(記.外, Math.abs((c.x - x0) * (y1 - y0) - (c.y - y0) * (x1 - x0)) / 筋長); const t = A.terrainAt(c.x, c.y); if (場.水際(c.x, c.y) < 0) { if (!記.渡 || t !== 'ogawa') 記.渡 = t === 'fukami' ? '深み' : t === 'ford' ? '瀬' : t === 'bridge' || t === 'road' ? '橋' : 記.渡 || t; }
     for (const q of c.squads) { const v = 水の底(A.terrainAt(q.x, q.y)) ? (記.深組.get(q) || 0) + 0.2 : 0; 記.深組.set(q, v); if (v > 記.長) 記.長 = v; }
     if (Math.hypot(c.x - 前[0], c.y - 前[1]) < 1 && Math.hypot(c.x - x1, c.y - y1) > 60) { 止刻 += 0.2; if (止刻 > 記.止) 記.止 = 止刻; } else 止刻 = 0; 前 = [c.x, c.y];
     if (Math.hypot(c.x - x1, c.y - y1) < 40) { 記.着 = b.t; break; } }
@@ -101,10 +109,10 @@ console.log('■ 二、川の渡り方');
     const [x, y] = r.節[i], [ax, ay] = r.節[i - 2], [bx, by] = r.節[i + 2], l = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / l, ny = (bx - ax) / l, 離 = 170; if (A.terrainAt(x, y) !== 'fukami') continue;
     const P = [x + nx * 離, y + ny * 離], Q = [x - nx * 離, y - ny * 離]; if ([P, Q].some(([a, b]) => a < 260 || b < 260 || a > W - 260 || b > H - 260 || 水の底(A.terrainAt(a, b)))) continue;
     if (広.some(({ r: o }) => o !== r && o.節.some(([a, b]) => Math.hypot(a - x, b - y) < 330))) continue; const d = 近い口(x, y); if (d > 120 && d < 190) 近く.push([P, Q]); else if (d > 300) 遠く.push([P, Q]); }
-  const 選 = (ls, n) => ls.filter((_, i) => i % Math.max(1, Math.floor(ls.length / n)) === 0).slice(0, n), 近記 = 選(近く, 5).map(([P, Q]) => 歩かせる(場, ...P, ...Q, 90)), 遠記 = 選(遠く, 4).map(([P, Q]) => 歩かせる(場, ...P, ...Q, 90));
+  const 選 = (ls, n) => ls.filter((_, i) => i % Math.max(1, Math.floor(ls.length / n)) === 0).slice(0, n), 近記 = 選(近く, 5).map(([P, Q]) => 歩かせる(場, ...P, ...Q, 90, true)), 遠記 = 選([...遠く, ...近く], 6).map(([P, Q]) => 歩かせる(場, ...P, ...Q, 90));
   const 述 = (rs) => rs.map((r) => `${r.渡 || '渡らず'}${r.着 ? r.着.toFixed(0) + '秒' : '着かず'}（深み${r.長.toFixed(0)}秒）`).join('・');
-  確('渡り場が近ければ、橋か瀬へ回って渡る', 近記.length >= 3 && 近記.every((r) => r.渡 === '瀬' || r.渡 === '橋'), 述(近記));
-  確('渡り場が遠ければ、深みを渉る', 遠記.length >= 1 && 遠記.some((r) => r.渡 === '深み'), 述(遠記));
+  確('委ねた隊は、近くの橋か瀬へ回って渡る', 近記.length >= 3 && 近記.every((r) => r.渡 === '瀬' || r.渡 === '橋'), 述(近記));
+  確('手ずから指した隊は、橋や瀬へ回らず、深みをまっすぐ渉る', 遠記.length >= 4 && 遠記.filter((r) => r.渡 === '深み').length >= 遠記.length * 0.6 && 遠記.every((r) => r.外 < 110), 述(遠記) + `　筋からの外れ ${遠記.map((r) => r.外.toFixed(0)).join('・')}歩`);
   確('どちらでも、向こう岸の行き先へ着く', [...近記, ...遠記].every((r) => r.着 > 0));
   確('水の中で立ち止まらない（ひと組が深みに居続けるのは十五秒まで）', [...近記, ...遠記].every((r) => r.長 <= 15 && r.止 < 6), `いちばん長い組 ${Math.max(...[...近記, ...遠記].map((r) => r.長)).toFixed(1)}秒`);
   A.筋書きを解く();
@@ -140,7 +148,7 @@ console.log('■ 四、高みの利');
 
 console.log('■ 五、集落');
 {
-  const T = A.TERRAIN; 確('集落は足が落ち、見つかる隔たりが平地の半分になる。森はもっと短い', T.village.speed < 0.8 && T.village.sight === T.plain.sight / 2 && T.forest.sight < T.village.sight && T.forest.speed < T.village.speed);
+  const T = A.TERRAIN; 盤('maebashi--fukaya'); 確('集落と森では足が四割に落ち、見つかる隔たりは集落で平地の半分、森はもっと短い', A.野の足('village') === 0.4 && A.野の足('forest') === 0.4 && A.野の足('wood') < 0.7 && T.village.sight === T.plain.sight / 2 && T.forest.sight < T.village.sight); A.筋書きを解く();
   for (const 名 of ['maebashi--fukaya', 'kannonji--sakamoto']) { const 場 = 盤(名), 家 = 場.実.家.filter((h) => h.x > 60 && h.y > 60 && h.x < 場.実.FW - 60 && h.y < 場.実.FH - 60); let 内 = 0, 数 = 0, 隙 = 0, 隙数 = 0;
     for (const h of 家) { for (let k = 0; k < 8; k++) { const t = A.terrainAt(h.x + Math.cos(k * 0.785) * 30, h.y + Math.sin(k * 0.785) * 30); if (['road', 'bridge', 'ford', 'ogawa', 'fukami', 'deep'].includes(t)) continue; 数++; if (t === 'village') 内++; } const 隣 = 家.filter((o) => o !== h && Math.hypot(o.x - h.x, o.y - h.y) < 85); for (const o of 隣) { const t = A.terrainAt((h.x + o.x) / 2, (h.y + o.y) / 2); if (['road', 'bridge', 'ford', 'ogawa', 'fukami', 'deep'].includes(t)) continue; 隙数++; if (t === 'village') 隙++; } }
     確(`${名}：家のまわりと家のあいだは、切れ目のない集落`, 家.length > 30 && 内 >= 数 * 0.99 && 隙 >= 隙数 * 0.99, `まわり ${内}／${数}・あいだ ${隙}／${隙数}`); A.筋書きを解く(); }
@@ -179,7 +187,7 @@ console.log('■ 九、身を隠せる地');
   for (let k = 0; k < 40000; k++) { const x = 100 + Math.random() * (W * 0.45), y = 100 + Math.random() * (H - 200), t = A.terrainAt(x, y); if (見[t] == null) 見[t] = A.伏せられる地(b, x, y, 'P'); } 確('森・林・集落・山の森には伏せられ、平地・田・川には伏せられない', ['forest', 'wood', 'village', 'yamamori'].every((t) => 見[t] === true) && ['plain', 'ta', 'fukami', 'ford', 'road', 'deep'].every((t) => !見[t]), Object.entries(見).filter(([, v]) => v).map(([t]) => t).join('・')); A.筋書きを解く(); }
 
 console.log('■ 十、説明書');
-{ const 文 = JSON.stringify(A.説明書); 確('深み・浅瀬・坂・高みの利・集落の決まりを述べている', ['橋と浅瀬のほかが深み', '足は一割に落ち', '一割まで速くなり', '一.二五倍', '一.五四倍', '四十五歩までをひとつづきの集落', '川の深みをまたぐ所に置いた隊'].every((w) => 文.includes(w))); 確('古い値（丘の戦う力一.一五・山の一.二八）を残していない', !/戦う力一\.一五|戦う力一\.二八/.test(文)); }
+{ const 文 = JSON.stringify(A.説明書); 確('深み・浅瀬・坂・高みの利・集落の決まりを述べている', ['橋と浅瀬のほかが深み', '足は平地の二十五分の一に落ち', '手ずから命じた隊は、川もまっすぐに渡る', '一割まで速くなり', '一.二五倍', '一.五四倍', '四十五歩までをひとつづきの集落', '川の深みをまたぐ所に置いた隊'].every((w) => 文.includes(w))); 確('古い値（丘の戦う力一.一五・山の一.二八）を残していない', !/戦う力一\.一五|戦う力一\.二八/.test(文)); }
 
 console.log(咎.length ? `\nエラー: ${咎.join(' / ')}` : '\nエラー: なし');
 if (咎.length) process.exit(1);

@@ -1,7 +1,7 @@
 import { 木立を焼く } from "../battle/mori.js";
 import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { MAP, axisOf, fromUV, gateReachable, inLayer, 本丸への道, 出城が保つ, 出城の内か, 押した門, 押せる門, 攻め口を割り振る } from "../battle/castleMap.js";
-import { corpsMen, detachOptions, issueOrder, makeDetachment, 転回させる, moveToGate, notify, outOfCommand, placeSquads, recallDetachment, reformTime, returnToGate, sallyOut, 手綱を取り戻す, 狙いの組, 狙う所, 門へ向かわせる, 城の中を動かす, 陸に置く } from "../battle/corps.js";
+import { corpsMen, detachOptions, issueOrder, makeDetachment, 守れる所, 任の名, 転回させる, moveToGate, notify, outOfCommand, placeSquads, recallDetachment, reformTime, returnToGate, sallyOut, 手綱を取り戻す, 狙いの組, 狙う所, 門へ向かわせる, 城の中を動かす, 陸に置く } from "../battle/corps.js";
 import { drawBattle, drawCastleBuildings, drawCastleTerrain, drawFieldTerrain, inOwnZone, 跡を焼き足す } from "../battle/draw.js";
 import { 結えるか, 結える長さ, 結った長さ, 結える地か, 柵を足す, 柵の線を外す, 柵を整える, 柵の費え, 柵を締める, 一歩の費え, 隊の前に結う } from "../battle/saku.js";
 import { 野の川筋, 新絵か, 野を焼く, 城の地を焼く, 新絵の寄り限り, 新絵の画布上限, 城の画布上限, 城の地の画布上限, 城山の形 } from "../battle/shinga.js";
@@ -10,7 +10,7 @@ import { stepBattle, 夜を明かす, 兵糧攻めに移る, 寄せ手の夜の�
 import { 計略を仕掛ける, 計略の見込み, 計略の減り, 仕掛け手, 仕掛けた, 内応の者 } from "../battle/keiryaku.js";
 import { 鼓舞する, 鼓舞の残り, 鼓舞の見込み, 鼓舞の割, 鼓舞の大将か, 近くにも届くか, 鼓舞の回数 } from "../battle/kobu.js";
 import { 平らな盤にする, 真ん中に据える, 縦の縮み, 盤へ戻す, 斜めに焼く, 斜めに写す, 高さ図があるか, 視点を読む, 視点を替える as 斜めを替える, 斜め, 向きを据える, 視, 視から盤, 視の寸, 区の高さ図を外す, 今の面, 面を据える } from "../battle/naname.js";
-import { ARM_STATS, BASE, FIELD, FORESTS, MARSH, MOUNTAINS, HILLS, RIVER, TERRAIN, VILLAGES, WEATHER, WOODS, fieldScale, passable, terrainAt, 実の場 } from "../battle/field.js";
+import { ARM_STATS, BASE, FIELD, FORESTS, MARSH, MOUNTAINS, HILLS, RIVER, TERRAIN, VILLAGES, WEATHER, WOODS, fieldScale, passable, terrainAt, 実の場, 野の足 } from "../battle/field.js";
 /* 実際の土地の合戦（関ヶ原・長篠）の遠近のある眺めと、その支度のあいだの平らな地図 */
 import { 遠近を作る } from "../battle/jitsu/enkin.js";
 import { 実の地図を描く } from "../battle/jitsu/hira.js";
@@ -21,6 +21,7 @@ import { 二本の指, 捻り始め, 捻りを読む, 捻った向き, 地を指
 import { 伏せ場を探す, 伏兵に置ける, 伏兵の策士, 退かせる, 内応させる, 内応の門を開く } from "../battle/corps.js";
 import { 合戦の問いに答える, 指図の縛り, 筋書きの覚え } from "../battle/kassen.js";
 import { 朝の受け持ちを決める } from "../battle/defense.js";
+import { 要所を探る } from "../battle/kaname.js";
 /* 合戦の効果音（効果音取り込みの手引き「三」）。理からは鳴らさず、ここから鳴らす */
 import { 効果を鳴らす, 兵の音を掛ける, 効果を止める, 音の列を鳴らす, 下知の音, 陣形の音, 地の名, 一人ずつの先の隊, 終わりの締め } from "./senoto.js";
 /* 一人働き（武将一人プレイ）のつなぎ。いまは撮る道具・試しの覗き口（window.__一人働き）を据えるだけ */
@@ -88,8 +89,13 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const [faceMode, setFaceMode] = useState(false);
   const [柵結い, set柵結い] = useState(false);        // 柵を結っている（布陣。盤を二度押して線を引く。battle/saku.js）
   const 柵結いRef = useRef(false);
+  const [所選び, set所選び] = useState(null);         // 要所の守りの置き場を、地図で選んでいる隊の id（下の 所を選ぶ押し）
+  const 所選びRef = useRef(null);
+  const 所選びを = (id) => { 所選びRef.current = id; set所選び(id); b.選べる所 = id ? 守れる所(b) : null; };
   // 受け手の軍師の柵は布陣の画面に出す（battle/saku.js 柵を整える。合戦が始まれば stepBattle も呼ぶが、一度きり）
   useEffect(() => { const b0 = bRef.current; if (b0 && b0.phase === "deploy") 柵を整える(b0); }, []);
+  /* 橋・瀬・狭い口の値打ちは、布陣のあいだに一つずつ量っておく（battle/kaname.js。量り終わらずに合戦が始まれば、残りは采配が一手に一つずつ量る） */
+  useEffect(() => { let 止 = false, 番 = 0; const 量る = () => { const b0 = bRef.current; if (止 || !b0 || b0.map || b0.phase !== "deploy" || (b0.要所 && b0.要所.済)) return; if (要所を探る(b0) || !b0.要所) return; 番 = setTimeout(量る, 80); }; 番 = setTimeout(量る, 1500); return () => { 止 = true; clearTimeout(番); }; }, []);
   const [foeSel, setFoeSel] = useState(null);        // 押した敵の隊（帳面を見る／名指しで狙う）
   const [退き確認, set退き確認] = useState(null);     // 撤退の念押し
   const [軍議選び, set軍議選び] = useState(null);     // 軍議の札（物頭・侍大将。hitori/gungi.js）：{ 持ち場, 策 }。開いていなければ null
@@ -177,6 +183,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     /* 預かる隊から出した組下の組（hitori/kumishita.js 組を出す）も選べる */
     const 出した組か = (id) => !!(bRef.current.組下 && bRef.current.組下.組ら.some((m) => m.隊 === id));
     if (身分 === "物頭" && v !== (一人Ref.current && 一人Ref.current.隊id) && !出した組か(v)) return;
+    if (所選びRef.current && 所選びRef.current !== v) 所選びを(null);      // 別の隊を選んだら、守る所を選ぶのをやめる
     selRef.current = v; setSel(v); if (v) { allRef.current = false; setSelAll(false); 効果を鳴らす("自軍を選ぶ"); }
   };
   const setFace = (v) => { faceRef.current = v; setFaceMode(v); };
@@ -1076,7 +1083,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
        のに盤を指でなぞると、たまたま指の下にいた隊が勝手に歩き出していた。
        寄った画では画面の大半が隊なので、盤を少し動かすたびに命令が飛ぶ。
        選んでいない隊は、掴んでも動かない――選ぶのが先である。 */
-    const 掴める = !柵結いRef.current && own && (allRef.current || selRef.current === own.id);   // 柵を結っている間は隊を掴まない
+    const 掴める = !柵結いRef.current && !所選びRef.current && own && (allRef.current || selRef.current === own.id);   // 柵を結っている間は隊を掴まない
     gesture.current = {
       mode: 掴める ? "unit" : "camera", corps: 掴める ? own : null, moved: 0,
       sx: p.clientX, sy: p.clientY, camX: camRef.current.x, camY: camRef.current.y, 掴: f, lx: p.clientX, ly: p.clientY,
@@ -1126,6 +1133,15 @@ export function BattleScreen({ ctx, land, onEnd }) {
     柵を足す(b.柵, "P", 始.x, 始.y, f.x, f.y);
     b.柵結い始点 = null;
     force((n) => (n + 1) % 1000);
+  };
+  /* 要所の守り（battle/corps.js makeDetachment）の置き場を、地図で選ぶ。釦を入れると、置ける橋・瀬・狭い口に輪が出るので、守りたい所の近くを押す。
+     采配が守りを出すときの条件（battle/kaname.js 守る要所）には縛られない */
+  const 所を選ぶ押し = (f) => {
+    const c = b.corps.find((x) => x.id === 所選びRef.current); if (!c || c.dead || c.destroyed) { 所選びを(null); return; }
+    let 良 = null; for (const z of 守れる所(b)) { const d = Math.hypot(z.x - f.x, z.y - f.y); if (d < Math.max(200, 44 / Math.max(0.05, camRef.current.s)) && (!良 || d < 良.d)) 良 = { d, z }; }
+    if (!良) { set咎め("輪の付いた橋・浅瀬・狭い口の近くを押す。"); return; }
+    if (!detachOptions(b, c).some((o) => o.ok && o.key === "橋渡河点防衛") || !makeDetachment(b, c, "橋渡河点防衛", { 所: 良.z })) set咎め("この隊からは、いま守りを割けない。");
+    所選びを(null); force((n) => (n + 1) % 1000);
   };
   /* 布陣で隊を置く。渡れない水の上には置かず、水際で隊がはみ出すなら陸へ寄せる（battle/corps.js 陸に置く） */
   const 布陣の内か = (x, y) => inOwnZone(b, x, y) && (!b.朝の布陣 || passable(x, y));
@@ -1203,6 +1219,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     if (g.mode === "unit" && g.moved > 8) { if (!f.空) orderTo(g.corps, f, null); return; }   // 部隊ドラッグ＝移動／布陣（遠近のある眺めで、空へ引いたときは何もしない）
     if (g.moved > 8) return;                                                       // カメラ移動だった
     if (柵結いRef.current && b.phase === "deploy") { 柵を結う押し(f); return; }   // 柵を結う（下の 柵を結う押し）
+    if (所選びRef.current) { if (!f.空) 所を選ぶ押し(f); return; }                 // 要所の守りの置き場を選ぶ
     /* 狙い札を先に見る（GDD 8.2）。
 
        敵をタップして差し向ける仕掛けは、隊が重なると押せなかった。槍を合わせて
@@ -1358,7 +1375,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
       return { tx: foe.x + ((c.x - foe.x) / d) * gap, ty: foe.y + ((c.y - foe.y) / d) * gap };
     };
     let patch;
-    if (o === "前進") { c.wp = null; patch = { order: "前進", tx: c.x, ty: Math.max(60, c.y - 190) }; }
+    /* 前進と後退は、隊の向いている方を前として動かす（向き直っている途中なら、向き直る先を前とする） */
+    const 前向 = c.faceTo != null ? c.faceTo : c.facing != null ? c.facing : -Math.PI / 2;
+    const 向きへ = (歩) => ({ tx: clamp(c.x + Math.cos(前向) * 歩, 60, FIELD.w - 60), ty: clamp(c.y + Math.sin(前向) * 歩, 60, FIELD.h - 60) });
+    if (o === "前進") { c.wp = null; patch = { order: "前進", ...向きへ(190) }; }
     else if (o === "接戦") patch = { order: "接戦", ...(t ? standoff(t, 38) : { tx: c.tx, ty: c.ty }) };
     else if (o === "突撃") patch = { order: "突撃", chargeT: c.formation === "鋒矢" ? 26 : 16, ...(t ? standoff(t, 20) : {}) };
     else if (o === "射撃") {
@@ -1376,7 +1396,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     else if (o === "後退") {
       if (t) { const d = Math.hypot(c.x - t.x, c.y - t.y) || 1;
         patch = { order: "移動", tx: c.x + ((c.x - t.x) / d) * 170, ty: c.y + ((c.y - t.y) / d) * 170 }; }
-      else patch = { order: "移動", tx: c.x, ty: Math.min(FIELD.h - 40, c.y + 170) };
+      else patch = { order: "移動", ...向きへ(-170) };
     } else patch = { order: "待機", tx: c.x, ty: c.y };
     下知(b, c, patch);
     force((n) => (n + 1) % 1000);
@@ -1866,7 +1886,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
           {selC ? (
             <>
               <div style={{ fontSize: 10.5, letterSpacing: ".14em", color: U.dim, borderTop: `1px solid ${U.line2}`, paddingTop: 6 }}>
-                {selC.detach ? `${selC.gen.name}隊 ${selC.task || "分遣"}` : selC.name} の命令
+                {selC.detach ? `${selC.gen.name}隊 ${任の名(selC.task) || "分遣"}` : selC.name} の命令
                 {selC.ally && selC.ally !== "自領援軍" && (
                   <span style={{ fontSize: 10.5, color: U.dim, marginLeft: 6 }}>〔{selC.ally}〕</span>
                 )}
@@ -1875,6 +1895,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
                 {fmt(corpsMen(selC))}人／士気{Math.round(selC.morale)}／陣形
                 {Math.round(selC.squads.reduce((a, q) => a + q.cohesion, 0) / Math.max(1, selC.squads.length))}／
                 疲労{Math.round(selC.fatigue)}／{TERRAIN[selC.地 || terrainAt(selC.x, selC.y)].label}
+                {(() => { /* 平地に比べた足。歩んでいるあいだは坂も水も込みで、立っているあいだは足もとの地の足 */
+                  const v = selC.足割 != null && b.t - selC.足割刻 < 0.5 ? selC.足割 : 野の足(selC.地 || terrainAt(selC.x, selC.y));
+                  return v > 0.955 && v < 1.045 ? "" : `（足は平地の${v < 0.1 ? (v * 100).toFixed(1).replace(/\.0$/, "") : Math.round(v * 100)}％）`;
+                })()}
                 {selC.chargeT > 0 ? `／突撃中 残${Math.ceil(selC.chargeT)}秒（攻め強・守り弱）` : ""}
                 {selC.reformT > 0 ? `／陣形替え中 残${Math.ceil(selC.reformT)}秒` : ""}
                 {selC.faceTo != null ? "／回頭中" : ""}
@@ -2025,9 +2049,13 @@ export function BattleScreen({ ctx, land, onEnd }) {
                   </div>
                   <div className="g2">
                     {opts.map((o) => (
-                      <button key={o.key} className="btn sm" disabled={!o.ok} title={o.why}
-                        onClick={() => { makeDetachment(b, selC, o.key); force((n) => (n + 1) % 1000); }}>
-                        {o.key}
+                      <button key={o.key} className={`btn sm ${o.key === "橋渡河点防衛" && 所選び === selC.id ? "on" : ""}`} disabled={!o.ok} title={o.why}
+                        onClick={() => {
+                          if (o.key === "橋渡河点防衛") 所選びを(所選び === selC.id ? null : selC.id);      // 守る所を地図で選ぶ
+                          else { makeDetachment(b, selC, o.key); }
+                          force((n) => (n + 1) % 1000);
+                        }}>
+                        {o.key === "橋渡河点防衛" && 所選び === selC.id ? "守る所の輪を押す" : 任の名(o.key)}
                       </button>
                     ))}
                   </div>
@@ -2044,7 +2072,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
                           <button key={x.id} className="btn sm" style={{ width: "100%", marginBottom: 3 }}
                             disabled={x.task === "帰陣"}
                             onClick={() => { recallDetachment(b, x); force((n) => (n + 1) % 1000); }}>
-                            {x.task === "帰陣" ? "帰陣中" : `${x.task || "分遣"}を本隊へ戻す`}
+                            {x.task === "帰陣" ? "帰陣中" : `${任の名(x.task) || "分遣"}を本隊へ戻す`}
                             <span style={{ fontSize: 10, color: U.dim, marginLeft: 5 }}>{fmt(corpsMen(x))}人</span>
                           </button>
                         ))}

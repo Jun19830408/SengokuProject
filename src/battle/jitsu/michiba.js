@@ -19,6 +19,7 @@
 import { ROADS } from "../../data/roads.js";
 import { BASE, 格種, 筋書きの野を組む, 野の広さ } from "../field.js";
 import { 場を起こす } from "./ba.js";
+import { 高い所を探す } from "./takami.js";
 
 /* 元のデータの出典。出陣前の画面（ui/Shutsujin.jsx）と説明書（data/manual.js「合戦」）に示す。推しはかった所と、おおよその所も併せて書く */
 const 元の出典 = "標高 SRTM・GMTED2010（U.S. Geological Survey。AWS Terrain Tiles より）　森・海・湖 © ESA WorldCover project 2021, Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium（CC BY 4.0。この今の森を元に、合戦の頃の林・草山・松・田を推しはかって置き換えた。海と湖の岸も、今の形から、港や埋立地の形と当時なかった湖・池を除いて均した。いずれも当時の記録によるものではない）", 足した物 = "川筋・街道は、土地の形から起こしたおおよその位置。村・畑・小道・小さな林と、平地の小さな高低、川や街道の細かな曲がりは、想像で足したもの";
@@ -76,7 +77,7 @@ export function 場の窓(元, 兵, 隊数) {
 /* 設 … { 季: "秋"|"夏" }。田は、水を落とした田（どの季も同じ足）とする */
 export function 街道の野を組む(元, 兵, 隊数, 設 = {}) {
   const { 窓, 尺の幅 } = 場の窓(元, 兵, 隊数); let 場 = null;
-  筋書きの野を組む({ w: 窓.w, h: 窓.h, 升: 10, 尺: 尺の幅 / BASE.w, 実: () => (場 = 場を起こす(元, { 田: "ta", 季: "秋", ...設, 窓 })) });
+  筋書きの野を組む({ w: 窓.w, h: 窓.h, 升: 10, 尺: 尺の幅 / BASE.w, 実: () => (場 = 場を起こす(元, { 田: "ta", 季: "秋", ...設, 窓 })), 高い所: 高い所を探す });
   return 場;
 }
 

@@ -55,7 +55,7 @@
 import { placeSquads } from "../battle/corps.js";
 import { terrainAt, 実の場, 率いの刻比 } from "../battle/field.js";
 import { MAP } from "../battle/castleMap.js";
-import { 野の道, 淵をかすめる } from "../battle/route.js";
+import { 野の道, 淵をかすめる, 渡りの場 } from "../battle/route.js";
 
 export const 手勢の数 = { 五人長: 5, 十人長: 10, 五十人長: 50, 百人長: 100, 三百人長: 300 };
 
@@ -445,7 +445,7 @@ export function 従う道(c, 親, tx, ty) {
    いちばん近い所を行き先とする（淵の中の座へは行き着けず、水際で「上司の隊に付く」のまま立ち尽くしていた） */
 export function 淵でない座(tx, ty, 元x, 元y) {
   /* 川の深み（実際の土地の街道の野。battle/jitsu/watari.js）の中や向こうに来た座は、上司の隊の側の岸へ */
-  const 岸 = 実の場 && 実の場.渡り && !MAP ? 実の場.渡り.岸へ(元x, 元y, tx, ty) : null;
+  const 渡 = 渡りの場(元x, 元y), 岸 = 渡 ? 渡.岸へ(元x, 元y, tx, ty) : null;
   if (岸) { tx = 岸.x; ty = 岸.y; }
   if (terrainAt(tx, ty) !== "deep") return [tx, ty];
   const L = Math.hypot(元x - tx, 元y - ty), n = Math.ceil(L / 4);

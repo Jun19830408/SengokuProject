@@ -3,6 +3,7 @@ import { outOfCommand, setAiIssuing, corpsMax, corpsMen, delegated, detachAI, de
 import { ARM_STATS, FIELD, HILLS, RIVER, RIVERS, fieldScale, hasRiver, riverShift, terrainAt, 地の高さ, 実の場, 高み } from "./field.js";
 import { 守りの縄, 柵の守りを見る, 柵を挟む } from "./saku.js";
 import { 道のり, 野の道 } from "./route.js";
+import { 塞がれた所を回る, 守る要所, 渡り場で待つ, 要所を探る, 家側か } from "./kaname.js";
 import { 采配の計略 } from "./keiryaku.js";
 import { 采配の鼓舞 } from "./kobu.js";
 import { clamp } from "../core/util.js";
@@ -141,11 +142,17 @@ export function 狙う敵を選ぶ(alive, c, foes) {
        三隊目を思いとどまらせるだけの重みを、有限で置く。 */
     /* 実際の土地の野では、いま寄せている敵を続けて狙う。二つの敵の費えが並ぶと、采配の一手（〇.六秒）ごとに狙いが入れ替わり、隊はどちらへも進めなかった */
     const 続け = 実の場 && o.id === c.寄せ先 ? 遠回りの費え * 0.3 : 0;
-    return 隔(o) + 登りの費え(o)
+    /* 街道ごとの実際の土地の戦場では、列の割れた敵と、川を渡りかけの敵を好んで狙う（整う前に討つ） */
+    const 割れ = 実の場 && 実の場.渡り && 隔(o) < 500 && (列の締まり(o) < 45 || (o.渡り割 || 0) > 0.3) ? 150 : 0;
+    return 隔(o) + 登りの費え(o) - 割れ
       + (n === 0 ? 0 : n === 1 ? 遠回りの費え : 遠回りの費え * 4) * 先客の重み(o) - 続け;
   };
   return 群.reduce((a, o) => (費え(o) < 費え(a) ? o : a), 群[0]);
 }
+
+/* 隊の列の締まり（組の隊列を、人数で均したもの。〇〜百） */
+const 列の締まり = (c) => { let 和 = 0, 人 = 0; for (const q of c.squads) if (q.men > 0) { 和 += q.cohesion * q.men; 人 += q.men; } return 人 ? 和 / 人 : 100; };
+const 荒れた地 = { forest: 1, yamamori: 1, village: 1, ford: 1, fukami: 1, ogawa: 1, marsh: 1 };
 
 /* 線分（我から寄せ先まで）と、味方の隔たり。前をふさいでいるかを見るのに使う。 */
 function 線までの隔たり(x0, y0, x1, y1, px, py) {
@@ -371,7 +378,8 @@ function 寄せ道を引く(b, c, sx, sy) {
       && Math.hypot(c.道の的.x - sx, c.道の的.y - sy) < 150
       && b.t - (c.道刻 || 0) < 6) return "続行";
   const 押 = !!(c.押し渡る && b.t < c.押し渡る);
-  const 道 = 野の道(c.x, c.y, sx, sy, { 押し渡る: 押 });
+  const 塞 = 塞がれた所を回る(b, c, b.corps, sx, sy);       // 敵の待ち受ける渡り場を避け、別の渡り場へ回る（kaname.js）
+  const 道 = (塞 && 野の道(c.x, c.y, sx, sy, { 押し渡る: 押, 塞ぐ: 塞 })) || 野の道(c.x, c.y, sx, sy, { 押し渡る: 押 });
   if (!道 || !道.length) return null;
   /* 回り道が法外なら、道さがしを捨てて真っすぐ行く。渡り場が遥かに遠い野もある。
      はじめは直の三.二倍で切っていたが、それでは橋が野の端にある野で押し渡る隊が
@@ -829,13 +837,14 @@ export function battleAI(b) {
   const 柵の席に就く = (c) => !!(守り[c.side] && 守り[c.side].席[c.id]);
   /* 分遣隊は所属を問わず割り当てられた任務を自律遂行する（GDD 8.5）。
      割いた隊にも川の掟をかける。本隊にだけ掛けて分遣に掛けぬ道理はない。
-     回り込む騎馬は道を引かずに真っすぐ歩くので、川があれば淵を突っ切っていた。
-     ただし渡河点の守りだけは除く。渡り場の袂に立つのがその役目である。 */
+     ただし渡河点の守りと殿だけは除く。渡り場の袂に立つのがその役目である。
+     道を辿っている隊（corps.js 道を付ける）も除く。道が渡り場を通っている。 */
+  if (!MAP) 要所を探る(b);                     // 橋・瀬・狭い口のうち、塞げば大きな遠回りになる所を、一手に一つずつ量る（kaname.js）
   for (const c of alive) {
     if (!c.detach || c.routed) continue;
     detachAI(b, c, alive);
-    if (MAP || !hasRiver() || c.withdraw || c.ambush) continue;
-    if (c.task === "橋渡河点防衛" || c.order === "待機" || c.order === "守備") continue;
+    if (MAP || !hasRiver() || c.withdraw || c.ambush || (c.wp && c.wp.length)) continue;
+    if (c.task === "橋渡河点防衛" || c.task === "殿" || c.order === "待機" || c.order === "守備") continue;
     const 掟 = 川の掟(b, c, c.tx, c.ty, null);
     c.tx = 掟.sx; c.ty = 掟.sy;
   }
@@ -904,11 +913,26 @@ export function battleAI(b) {
   const 分遣の数 = { P: 0, E: 0 };
   for (const o of alive) if (o.detach) 分遣の数[o.side]++;
   const 分遣の限り = (side) => clamp(Math.round(alive.filter((o) => !o.detach && o.side === side).length / 5), 1, 4);
+  const 兵を割ける = (c) => !(!delegated(b, c) || c.detach || c.routed || c.withdraw
+    || 柵の席に就く(c)                           // 柵の後ろで待つ隊は兵を割かない
+    || c.守備隊 || c.不戦 || c.控え || c.縛り || c.上司に付く || c.破れ口   // 動かぬ隊は兵を割かない（預かる隊へ帰る組下の組も：hitori/kumishita.js。破れ口を塞ぐ隊も：下の 破れ口を守る）
+    || c.morale < 55 || corpsMen(c) < corpsMax(c) * 0.5);
+  /* 要所の守り（kaname.js 守る要所の五つの条件）。軍で一隊、八隊以上の大軍でも二隊まで。着けるうちに出さねば意味が無いので、
+     賽の目によらず、条件が揃いしだい、いちばん近い隊から出す */
+  if (!MAP && !b.筋書き && b.要所 && b.要所.済 && b.要所.一覧.length) for (const side of ["P", "E"]) {
+    if (side === b.attacker) continue;
+    const 隊ら = alive.filter((o) => o.side === side && !o.detach), 守り中 = alive.filter((o) => o.side === side && o.detach && o.task === "橋渡河点防衛");
+    if (守り中.length >= (隊ら.length >= 8 ? 2 : 1) || (b.守りを出した || {})[side] >= (隊ら.length >= 8 ? 2 : 1)) continue;
+    let 良 = null;
+    for (const c of 隊ら) {
+      if (!兵を割ける(c) || !detachOptions(b, c).some((o) => o.ok && o.key === "橋渡河点防衛")) continue;
+      const 用 = 守る要所(b, c, alive); if (!用 || 守り中.some((o) => o.守る所 && Math.hypot(o.守る所.x - 用.所.x, o.守る所.y - 用.所.y) < 60)) continue;
+      const 遠 = Math.hypot(用.所.x - c.x, 用.所.y - c.y); if (!良 || 遠 < 良.遠) 良 = { 遠, c, 用 };
+    }
+    if (良) { makeDetachment(b, 良.c, "橋渡河点防衛", { ...良.用, 采: true }); 分遣の数[side]++; b.守りを出した = { ...(b.守りを出した || {}), [side]: ((b.守りを出した || {})[side] || 0) + 1 }; }
+  }
   for (const c of alive) {
-    if (!delegated(b, c) || c.detach || c.routed || c.withdraw) continue;
-    if (柵の席に就く(c)) continue;               // 柵の後ろで待つ隊は兵を割かない
-    if (c.守備隊 || c.不戦 || c.控え || c.縛り || c.上司に付く || c.破れ口) continue;   // 動かぬ隊は兵を割かない（預かる隊へ帰る組下の組も：hitori/kumishita.js。破れ口を塞ぐ隊も：下の 破れ口を守る）
-    if (c.morale < 55 || corpsMen(c) < corpsMax(c) * 0.5) continue;
+    if (!兵を割ける(c)) continue;
     if (b.t < 3) continue;                       // 布陣直後は様子を見る
     if (b.t < (c.分遣を検めた || 0) + 5) continue;
     if (分遣の数[c.side] >= 分遣の限り(c.side)) continue;
@@ -916,11 +940,15 @@ export function battleAI(b) {
     /* 筋書きの一戦では、割くのは騎馬の側面攻撃だけとする。
        高地を取る・渡河点を守る・森を探るといった分遣は、そのつど盤に隊と札を
        増やす。史実の布陣から始める一戦で、これを並べる意味はない。 */
+    /* 要所の守りは上で、殿は退くとき（engine.js 隊の引き際）に出すので、ここでは選ばない。森を探る隊は軍で一隊まで */
     const opt = detachOptions(b, c)
-      .filter((o) => o.ok && (!b.筋書き || o.key === "騎馬側面攻撃") && 分遣の頃合い(b, c, o.key));
+      .filter((o) => o.ok && o.key !== "橋渡河点防衛" && o.key !== "殿" && (!b.筋書き || o.key === "騎馬側面攻撃")
+        && !(o.key === "森林偵察" && alive.some((x) => x.side === c.side && x.detach && x.task === "森林偵察")))
+      .map((o) => ({ key: o.key, 用: 分遣の頃合い(b, c, o.key) })).filter((o) => o.用);
     if (!opt.length) continue;
     if (Math.random() > 0.3) continue;           // 頃合いでも、必ず割くわけではない
-    makeDetachment(b, c, opt[Math.floor(Math.random() * opt.length)].key);
+    const 選 = opt[Math.floor(Math.random() * opt.length)];
+    makeDetachment(b, c, 選.key, { ...選.用, 采: true });
     分遣の数[c.side]++;
   }
   /* 名指しの目標（GDD 8.2）。
@@ -1150,6 +1178,15 @@ export function battleAI(b) {
     if (c.reforming) {
       if (coh > 72 || b.t > (c.再編まで || 0)) { c.reforming = false; c.再編まで = 0; }
       else { c.order = "待機"; c.tx = c.x; c.ty = c.y; continue; }
+    }
+    /* 街道ごとの実際の土地の戦場では、森・村・川・湿地を抜けて列の割れた隊は、近くに敵がいなければ、六秒まで足を止めて列を整える。
+       割れたまま敵に当たると、槍衾も組めず、囲まれて崩れる。同じ隊が続けて止まらないよう、四十秒は間を置く */
+    if (実の場 && 実の場.渡り && !MAP && !b.筋書き && !c.detach) {
+      if (荒れた地[c.地]) c.荒れ刻 = b.t;
+      else if (coh < 52 && b.t - (c.荒れ刻 == null ? -99 : c.荒れ刻) < 4 && b.t - (c.整えた刻 == null ? -99 : c.整えた刻) > 40 && !(c.渡り割 > 0.1)
+        && !c.squads.some((q) => q.engaged) && !alive.some((o) => o.side !== c.side && !o.routed && !o.withdraw && Math.hypot(o.x - c.x, o.y - c.y) < 420)) {
+        c.reforming = true; c.再編まで = b.t + 6; c.整えた刻 = b.t; c.order = "待機"; c.tx = c.x; c.ty = c.y; continue;
+      }
     }
     // 実際に川を渡った隊だけが渡河後の再編を行う（南から始まった隊は対象外）
     // 川を渡り終えたら隊列を整え直す。どちらの岸から出た隊にも等しく及ぼす
@@ -1725,7 +1762,10 @@ export function battleAI(b) {
       if (丘) {
         const 遠さ = Math.hypot(丘.x - c.x, 丘.y - c.y);
         const 頂 = clamp(丘.r * 0.45, 60, 120);            // ここまで登れば頂とみなす
-        const 間 = 540 + 丘.r * 0.8;                        // 大きな高みほど遠くからでも目指す
+        /* 大きな高みほど遠くからでも目指す。ただし、街道ごとの実際の土地の戦場では、丘の頂が盤に二十四までもある（jitsu/takami.js）。
+           遠い丘まで目指すと、受け手の隊がてんでに別の丘へ散り、味方が戦っているあいだも丘の上で待つ。そこで三百歩より近い丘に限る
+           （委任どうしの六十一戦で、決着までの中央が百七十四秒から百四十六秒へ。値は仮） */
+        const 間 = 丘.生 ? 300 : 540 + 丘.r * 0.8;
         /* 頂に就いたなら、敵が近づいても下りない（GDD 8.1）。
 
            もとは「敵まで二百六十歩より遠いとき」だけこの段を通していた。
@@ -1744,7 +1784,7 @@ export function battleAI(b) {
           continue;
         }
         /* 登りに行くのは、敵がまだ遠く、下がりすぎないときだけである。 */
-        if (敵まで > 260 && 下がり <= 200 && 遠さ < 間 && 岸(c.x, c.y) === 岸(丘.x, 丘.y)) {
+        if (敵まで > 260 && 下がり <= 200 && 遠さ < 間 && 岸(c.x, c.y) === 岸(丘.x, 丘.y) && !(実の場 && 淵を跨ぐ(c.x, c.y, 丘.x, 丘.y))) {
           丘を押さえる(b, 番, c);                           // この高みは我が隊が押さえる
           const 道 = 寄せ道を引く(b, c, 丘.x, 丘.y);
           if (道 === "続行") continue;
@@ -1753,6 +1793,22 @@ export function battleAI(b) {
           continue;
         }
       }
+    }
+    /* 渡り場の手前で待つ（kaname.js 渡り場で待つ）。守る側の本隊は、寄せ手の道の上の橋・瀬・狭い口へ先に着けるなら、その手前に並んで待ち、
+       口を出て来た敵の組から討つ。向こう岸の敵へは出て行かない */
+    const 待 = !MAP && !b.筋書き ? 渡り場で待つ(b, c, alive) : null;
+    if (待) {
+      if (待.討つ) { c.寄せ先 = 待.討つ.隊; c.wp = null; c.道の的 = null; issueOrder(b, c, { order: "接戦", tx: 待.討つ.x, ty: 待.討つ.y, target: 待.討つ.隊 }); continue; }
+      const { x, y, 向 } = 待.席, 遠 = Math.hypot(x - c.x, y - c.y);
+      if (遠 > 60) {
+        const 道 = 寄せ道を引く(b, c, x, y); if (道 === "続行") continue;
+        if (道) { c.wp = 道; issueOrder(b, c, { order: "移動", tx: 道[0].x, ty: 道[0].y, keepPath: true }); }
+        else issueOrder(b, c, { order: "移動", tx: x, ty: y });
+      } else {
+        if (c.order !== "守備" || Math.hypot((c.tx || 0) - x, (c.ty || 0) - y) > 8) issueOrder(b, c, { order: "守備", tx: x, ty: y });
+        if (c.faceTo == null && Math.abs(((向 - c.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 0.3) c.faceTo = 向;
+      }
+      continue;
     }
     // 接敵はプレイヤーと同じ間合いで止まり、命令伝達も同じ遅延を受ける（GDD 13.2）。
     // すでに間合いに入っていれば、狙いを直しても後ろへは下がらない。

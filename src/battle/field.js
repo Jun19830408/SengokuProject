@@ -91,7 +91,7 @@ export function 高みを数え直す() {
   for (const h of HILLS) 高み.push(h);
 }
 /* 高みの格。山は丘より一段上なので、少しくらい遠くても山を選ばせる。 */
-export const 高みの格 = (h) => (MOUNTAINS.includes(h) ? 1.42 : 1);
+export const 高みの格 = (h) => h.格 || (MOUNTAINS.includes(h) ? 1.42 : 1);
 
 /* この野を結ぶ街道の質（街道・山道・難所）。山が立つか否かはこれで決まる。 */
 export let 道の質 = "街道";
@@ -775,6 +775,9 @@ export function 筋書きの野を組む(地) {
   高みを数え直す();
   ROAD.節.length = 0; ROAD.幅 = 0;
   地形格 = 実の場 ? 実の場.格 : 野を焼く(地.升 || 10);
+  /* 街道ごとの実際の土地の戦場では、置いた丘が無いので、高さの図から頂を拾う（battle/jitsu/takami.js）。采配が拠る所を選ぶためだけに使い、
+     名札や絵には出さない */
+  if (実の場 && 地.高い所 && !高み.length) 高み.push(...地.高い所(実の場, terrainAt));
 }
 
 /* 筋書きを畳む。街道ごとの野に戻す（升目を捨てる）。 */
@@ -853,12 +856,13 @@ export const hasRiver = () => RIVER.bot > RIVER.top + 4;
 /* 城攻めの盤の橋（GDD 9.3）。
 
    城方は、城の前の川に架かる橋を落としておける（囲みの札の「橋を落とす」）。落ちた橋の
-   幅は淵になり、寄せ手は浅瀬へ回るか淵を押し渡るほかない。道さがし（route.js）は地形の
+   幅は淵になり、寄せ手は浅瀬へ回るか淵を押し渡るほかない。実際の土地の盤で落とすのは、
+   寄せ手が実際に通る橋である（所 … その橋の所。data/otosu.js）。道さがし（route.js）は地形の
    代で網を張り直すので、橋が無くなれば自ずと浅瀬を選ぶ。
    寄せ手は夜のうちに仮橋を架け直す（engine.js 夜を明かす）。仮橋は元の橋の八割の幅 */
-export function 橋を落とす() {
-  /* 実際の土地の城攻めの盤では、寄せ手の道が越える川の橋（battle/jitsu/ba.js）。落ちれば、そこも歩いて渡る */
-  if (実の場) { const 落 = 実の場.橋を落とす ? 実の場.橋を落とす() : null; if (!落) return false; RIVER.落ちた橋 = 落; RIVER.仮橋 = false; 代++; return true; }
+export function 橋を落とす(所 = null) {
+  /* 実際の土地の城攻めの盤では、寄せ手の道が越える川の橋（battle/jitsu/ba.js）。落ちれば、そこも川の深みか、浅い流れになる */
+  if (実の場) { const 落 = 実の場.橋を落とす ? 実の場.橋を落とす(所) : null; if (!落) return false; RIVER.落ちた橋 = 落; RIVER.仮橋 = false; 代++; return true; }
   if (!hasRiver() || RIVER.落ちた橋 || !(RIVER.bridge[1] > RIVER.bridge[0])) return false;
   RIVER.落ちた橋 = RIVER.bridge.slice();
   RIVER.bridge = [0, 0]; RIVER.仮橋 = false;
@@ -1137,19 +1141,19 @@ export function 踏み込んだ地(x, y, r = 踏み場) {
 export const 隊のかかり = 0.4;
 export function 隊の地(c) {
   const 芯 = c.地芯 !== undefined ? c.地芯 : 踏み込んだ地(c.x, c.y);
-  if (芯 !== "plain") return 芯;                    // 隊長が踏み込んでいる
+  if (芯 !== "plain" && 芯 !== "road") return 芯;    // 隊長が踏み込んでいる（街道は細いので、横に広がった隊なら、まわりの兵の足もとで決める）
   let 総 = 0;
   const 別 = {};
   for (const q of c.squads || []) {
     if (q.men <= 0) continue;
     総 += q.men;
     const t = q.地 !== undefined ? q.地 : 踏み込んだ地(q.x, q.y);
-    if (t !== "plain") 別[t] = (別[t] || 0) + q.men;
+    if (t !== "plain" && t !== "road") 別[t] = (別[t] || 0) + q.men;
   }
-  if (!総) return "plain";
-  let 名 = "plain", 多 = 0;
+  if (!総) return 芯;
+  let 名 = 芯, 多 = 0;
   for (const k in 別) if (別[k] > 多) { 多 = 別[k]; 名 = k; }
-  return 多 / 総 >= 隊のかかり ? 名 : "plain";
+  return 多 / 総 >= 隊のかかり ? 名 : 芯;
 }
 
 // 速度・戦闘力・陣形維持・視界・騎馬適性を一つの表で管理する（GDD 8.6）
@@ -1158,7 +1162,7 @@ export const TERRAIN = {
   /* 街道。踏み固められた土で、隊列を崩さずに速く進める。戦う力は野と変わらない。 */
   road: { speed: 1.08, fight: 1.0, cohesion: 1, sight: 270, horse: 1.1, charge: true, label: "街道" },
   forest: { speed: 0.65, fight: 0.85, cohesion: -6, sight: 95, horse: 0.6, charge: false, label: "森" },
-  wood: { speed: 0.82, fight: 0.92, cohesion: -3, sight: 165, horse: 0.85, charge: true, label: "林" },
+  wood: { speed: 0.8, fight: 0.92, cohesion: -4, sight: 165, horse: 0.85, charge: true, label: "林" },
   marsh: { speed: 0.5, fight: 0.8, cohesion: -9, sight: 240, horse: 0.45, charge: false, label: "湿地" },
   /* 丘と山の「戦う力」は一.〇〇である（GDD 8.1）。
 
@@ -1176,7 +1180,7 @@ export const TERRAIN = {
   /* 山。丘の一段上。登るのに難儀し、隊列は崩れ、騎馬は用をなさない。
      そのかわり見晴らしは野の倍近く、上から当たる強みも丘より大きい。 */
   mountain: { speed: 0.42, fight: 1.0, cohesion: -7, sight: 470, horse: 0.35, charge: false, label: "山" },
-  village: { speed: 0.78, fight: 0.95, cohesion: -3, sight: 130, horse: 0.7, charge: false, label: "集落" },
+  village: { speed: 0.62, fight: 0.95, cohesion: -6.5, sight: 130, horse: 0.7, charge: false, label: "集落" },
   bridge: { speed: 0.95, fight: 0.85, cohesion: -5, sight: 260, horse: 0.9, charge: false, label: "橋" },
   ford: { speed: 0.3, fight: 0.7, cohesion: -14, sight: 260, horse: 0.5, charge: false, label: "浅瀬" },
   deep: { speed: 0.1, fight: 0.5, cohesion: -24, sight: 260, horse: 0.25, charge: false, label: "深い川" },
@@ -1217,11 +1221,25 @@ export const TERRAIN = {
   ta: { speed: 0.86, fight: 0.96, cohesion: -2, sight: 260, horse: 0.8, charge: true, label: "田" },
   fukada: { speed: 0.55, fight: 0.86, cohesion: -7, sight: 260, horse: 0.45, charge: true, label: "深田" },
   ogawa: { speed: 0.5, fight: 0.82, cohesion: -8, sight: 260, horse: 0.55, charge: false, label: "小川" },
-  /* 川の深み（battle/jitsu/ba.js）。幅十歩以上の川の、橋と瀬のほかの所。淵（deep）と同じく足は一割に落ち、列は乱れ、戦う力は半分になる。
+  /* 川の深み（battle/jitsu/ba.js）。幅十歩以上の川の、橋と瀬のほかの所。足は四分に落ち（もとは一割）、列は割れ、戦う力は半分になる。
      淵と違うのは、腹を決めなくても入れること（足を止めて水際で立ち尽くさない）。采配と道さがしは、橋か瀬を通る。
      遊ぶ人の申し出：「川も浅瀬や橋がないところは極端にスピードが落ちる」 */
-  fukami: { speed: 0.1, fight: 0.5, cohesion: -24, sight: 260, horse: 0.7, charge: false, label: "川の深み" },
+  fukami: { speed: 0.04, fight: 0.5, cohesion: -24, sight: 260, horse: 0.7, charge: false, label: "川の深み" },
 };
+
+/* 実際の土地の野での、隊と組の足（平地が一。TERRAIN の speed に代えて使う。背中越しに率いる手勢と、実際の土地を使わない野は、
+   これまでどおり TERRAIN の足）。
+   遊ぶ人の申し出：「オブジェクトの効果はちゃんと効いてますか？川も普通にスピードに乗って進みますし…オブジェクトの効果を明確に出して
+   ください」「通り抜けられないとするとややこしいのであればスピードを落とすようにしたい」。測ると、四百歩を歩くのに平地で三.四秒のところ、
+   森で五.四秒、川を渉って五.二秒しか掛かっておらず、眺めていて違いが分からなかった。森と集落は平地の四割、浅瀬は一割二分まで下げる。
+   値はすべて仮 */
+/* 背中越しに歩む人と、その人が率いる手勢の足。背中越しでは家と幹を通り抜けられず、よけて歩くぶん遅くなるので、盤ほどには落とさない */
+export const 背の足 = { wood: 0.82, village: 0.78, fukami: 0.1 };
+export const 実の足 = { forest: 0.4, yamamori: 0.36, village: 0.4, wood: 0.66, marsh: 0.35, fukada: 0.45, ta: 0.8, ogawa: 0.3, ford: 0.12 };
+export const 野の足 = (地) => { const T = TERRAIN[地]; return !T ? 1 : 実の場 && 実の足[地] != null ? 実の足[地] : T.speed; };
+/* 川の中の足は、盤の広さで決まる足の倍（fieldScale）が 水の尺 を超えたぶんを受けない。川の幅は盤の広さによらず十〜六十歩なので、
+   倍をそのまま掛けると、兵の多い戦ほど川をひと足で越えてしまう（一万五千人の盤で、二十歩の深みを二秒足らず） */
+export const 川の地 = { ogawa: 1, ford: 1, fukami: 1 }, 水の尺 = 3.28;
 
 // 天候（GDD 8.8：悪天候は疲労を増やす）
 export const WEATHER = {
