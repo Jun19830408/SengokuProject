@@ -28,7 +28,9 @@ import { atPeace, 同じ旗の下, 軍の道 } from "../core/state.js";
 import { rosterTake } from "../core/roster.js";
 import { 出征の見立て, 寄せられる見込み } from "../govern/month.js";
 import { setBattleMap } from "../battle/castleMap.js";
-import { FIELD, layoutField, setFieldKind, setFieldSeed } from "../battle/field.js";
+import { 街道の場の名 } from "../battle/jitsu/michiba.js";
+import { ROADS } from "../data/roads.js";
+import { 務めの野を組む, 近在の名 } from "./tsutome_ba.js";
 import { makeCorps, placeSquads } from "../battle/corps.js";
 import { createBattle, stepBattle } from "../battle/engine.js";
 import { 記す, 限, 段の番, 取り立てを見る, 討ち取りの勲功, 内訳の文, 合戦ののちの伸び, 武将の段か, 預かる隊の勲功, 手勢の倒しを据える, 風雲の一人 } from "./fuun.js";
@@ -152,9 +154,18 @@ export function 山賊の務めを決める(s, 乱 = Math.random) {
   const r = 乱(), 重さ = r < 0.4 ? "軽" : r < 0.8 ? "並" : "重";
   return { 種: "山賊退治", 重さ, 文: `${城 ? 城.name : "城"}の近在の山に出る山賊（およそ${主命の重さ[重さ].賊}人）を討て`, 上司: f.上司, 城: f.城 };
 }
+/* 山賊退治の戦う街道：住む城から出る陸の街道を、務めの月ごとに順に替える。返すのは { 名（battle/jitsu/michiba.js 街道の場の名）, 来る側 }。
+   陸の街道が無ければ null */
+export function 山賊の街道(s) {
+  const 城 = s.風雲 && s.風雲.城, 道ら = ROADS.filter((r) => r[3] !== "海路" && (r[0] === 城 || r[1] === 城));
+  if (!道ら.length) return null;
+  const r = 道ら[Math.floor(今の月番(s) / 山賊の間) % 道ら.length];
+  return { 名: 街道の場の名(r[0], r[1]), 来る側: 城 };
+}
 /* 任せ … 任せた山賊退治（百人長から上。下の 任せた山賊退治を裁く）で行かせる隊（名簿の枠）。渡せば、主命の組はその隊の人数・
-   統率（今の統率）・武勇・練れで立ち、主人公は盤に出ない */
-export function 山賊の盤を組む(s, 務め = null, 任せ = null) {
+   統率（今の統率）・武勇・練れで立ち、主人公は盤に出ない。元 … 戦う街道の土地の元（上の 山賊の街道。渡さなければ撒いた野。
+   hitori/tsutome_ba.js） */
+export function 山賊の盤を組む(s, 務め = null, 任せ = null, 元 = null) {
   const f = s.風雲, m = 務め || f.主命;
   const 上 = (s.generals || []).find((x) => x.id === f.上司);
   const 家 = s.factions[s.player] || {};
@@ -163,21 +174,21 @@ export function 山賊の盤を組む(s, 務め = null, 任せ = null) {
   const 我の数 = 任せ ? Math.max(1, 任せ.人) : 単独 ? Math.max(1, (風雲の一人(s) || {}).手勢 || 0) : 40 + 10 * 段の番(f.身分);
   const 練 = 任せ ? 限(Math.round((任せ.練れ || 0.6) * 100), 30, 100) : 62;
   setBattleMap(null);
-  setFieldSeed(f.城, `sanzoku-${s.year}-${s.month}`);
-  setFieldKind("山道");
-  layoutField(我の数 + 重.賊, 2, null);
-  const W = FIELD.w, Hh = FIELD.h;
+  const 野 = 務めの野を組む(元, 我の数 + 重.賊, { 山: true, 来る側: f.城, 質: "山道", 種: [f.城, `sanzoku-${s.year}-${s.month}`] });
   const 我将 = { id: 主命の組, name: 任せ ? 任せ.呼び名 || 任せ.名 : 単独 ? `${f.名}の手勢` : `${上 ? 上.name : ""}の手の者`,
     lead: 任せ ? 今の統率(任せ) : 55, valor: 任せ ? 任せ.武勇 : 58, wit: 45, gov: 40,
     retinue: 我の数, retTrain: 練, rost: 名簿(我の数, 任せ ? [手勢の兵科(f)] : 単独 ? ["yari"] : ["yari", "yari", "yumi"], "fk") };   // 任せた隊は手勢の兵科で（hitori/tezei_meibo.js 兵科）
   const 賊将 = { id: 山賊の隊, name: "山賊", lead: 38, valor: 60, wit: 30, gov: 10,
     retinue: 重.賊, retTrain: 40, rost: 名簿(重.賊, ["yari", "yumi", "yari"], "sz") };
-  const P = makeCorps("P", 我将, 我の数, 0, 練, 60, W * 0.5, Hh * 0.7, -Math.PI / 2, 家.color || "#2F5D8C");
-  const E = makeCorps("E", 賊将, 重.賊, 0, 40, 40, W * 0.5, Hh * 0.32, Math.PI / 2, "#6B5A48");
+  const P = makeCorps("P", 我将, 我の数, 0, 練, 60, 野.我.x, 野.我.y, 野.我.f, 家.color || "#2F5D8C");
+  const E = makeCorps("E", 賊将, 重.賊, 0, 40, 40, 野.敵.x, 野.敵.y, 野.敵.f, "#6B5A48");
   for (const c of [P, E]) { c.formation = "横陣"; placeSquads(c, true); }
   E.山賊 = true;   // 山賊の頭の首は大将首に数えない（hitori/fuun.js 首の値）
   const b = createBattle([P], [E], "P");
-  b.mode = "field"; b.face = "S"; b.myFar = false;
+  /* 面 と myFar … 遊ぶ側の立つ側。崩れた隊と退く隊は、この側の盤の縁へ向かう（battle/corps.js 退き先）。もとは myFar を偽としていて、
+     盤の下に立つ遊ぶ側の隊が、崩れると敵のいる上の縁へ走った */
+  b.mode = "field"; b.face = 野.面; b.myFar = true;
+  if (野.実) b.務めの所 = 近在の名(野.所);
   /* 始めの報せ（「務め：…」「主命：…」）は出さない（遊ぶ人の申し出：威力偵察の報せと同じく「いずれもなくしてください」）。
      務めの中身は、屋敷の務めの予定と記に出ている */
   return b;
@@ -360,7 +371,15 @@ export function 偵察の的を選ぶ(s) {
 export const 大きな偵察の数 = 300, 偵察の上司の兵 = 150;
 export const 大きな偵察か = (f) => !!f && 段の番(f.身分) >= 段の番("五十人長");
 export const 単独の偵察か = (f) => !!f && 段の番(f.身分) >= 段の番("三百人長") && !!名簿の形を見る(f.身分);
-export function 偵察の盤を組む(s, 的, 乱 = Math.random) {
+/* 威力偵察の戦う街道：上司の城から的の城への道の、おしまいの一区間（ふだんの合戦で、寄せ手が最後に通る街道と同じ決め方）。
+   返すのは { 名, 来る側 }。海路なら null */
+export function 偵察の街道(s, 的) {
+  const 道 = 的.上 && 的.上.at ? 軍の道(s, s.player, 的.上.at, 的.城.id) : null;
+  if (!道 || 道.length < 2) return null;
+  const 来る側 = 道[道.length - 2], 名 = 街道の場の名(来る側, 的.城.id);
+  return 名 ? { 名, 来る側 } : null;
+}
+export function 偵察の盤を組む(s, 的, 乱 = Math.random, 元 = null) {
   const 上 = 的.上, 敵家 = s.factions[的.家] || {}, 家 = s.factions[s.player] || {}, f = s.風雲;
   const 六割 = Math.round((上.retinue || 300) * 0.6);
   const 手勢 = 大きな偵察か(f) ? Math.max(0, (風雲の一人(s) || {}).手勢 || 0) : 0;
@@ -370,20 +389,18 @@ export function 偵察の盤を組む(s, 的, 乱 = Math.random) {
     : 限(六割, 150, 450);
   const 敵の数 = 限(Math.round(我の数 * (0.8 + 乱() * 0.4)), 100, Math.max(100, Math.round(的.兵 * 0.35)));
   setBattleMap(null);
-  setFieldSeed(的.城.id, `teisatsu-${s.year}-${s.month}`);
-  setFieldKind("街道");
-  layoutField(我の数 + 敵の数, 2, null);
-  const W = FIELD.w, Hh = FIELD.h;
+  const 街道 = 元 ? 偵察の街道(s, 的) : null;
+  const 野 = 務めの野を組む(街道 ? 元 : null, 我の数 + 敵の数, { 山: false, 来る側: 街道 && 街道.来る側, 質: "街道", 種: [的.城.id, `teisatsu-${s.year}-${s.month}`] });
   const 我将 = { id: 偵察の組, name: 単独 ? `${f.名}の手勢` : `${上.name}の手勢`, lead: 上.lead, valor: 上.valor, wit: 上.wit, gov: 上.gov,
     retinue: 我の数, retTrain: 64, rost: 名簿(我の数, 単独 ? ["yari"] : ["yari", "yari", "yumi"], "ts") };
   const 敵将 = { id: 偵察の敵, name: `${敵家.name || ""}の物見`, lead: 52, valor: 56, wit: 48, gov: 40,
     retinue: 敵の数, retTrain: 58, rost: 名簿(敵の数, ["yari", "yumi", "yari"], "mm") };
-  const P = makeCorps("P", 我将, 我の数, 0, 64, 60, W * 0.5, Hh * 0.7, -Math.PI / 2, 家.color || "#2F5D8C");
-  const E = makeCorps("E", 敵将, 敵の数, 0, 58, 55, W * 0.5, Hh * 0.32, Math.PI / 2, 敵家.color || "#B0483C");
+  const P = makeCorps("P", 我将, 我の数, 0, 64, 60, 野.我.x, 野.我.y, 野.我.f, 家.color || "#2F5D8C");
+  const E = makeCorps("E", 敵将, 敵の数, 0, 58, 55, 野.敵.x, 野.敵.y, 野.敵.f, 敵家.color || "#B0483C");
   for (const c of [P, E]) { c.formation = "横陣"; placeSquads(c, true); }
   E.物見 = true;
   const b = createBattle([P], [E], "P");
-  b.mode = "field"; b.face = "S"; b.myFar = false;
+  b.mode = "field"; b.face = 野.面; b.myFar = true;      // 遊ぶ側の立つ側（山賊の盤を組む と同じ）
   b.偵察 = { 城: 的.城.id, 家: 的.家, 我の数, 敵の数, 単独 };
   /* 始めの報せ（「威力偵察：○○城（○○家）の兵と小競り合い」）は出さない（遊ぶ人の申し出：「この威力偵察の記載不要です。邪魔ですよね？」）。
      手勢だけで出ることは、屋敷の務めの予定に出ている（hitori/FuunYashiki.jsx） */

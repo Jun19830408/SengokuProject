@@ -31,12 +31,14 @@ export function 城の手(手) {
   const { 場 } = 手, 実 = 場.実, 控 = { 遮: [], 建: [] }, 頂 = 城の静かなものを組む(実, 控), 動 = (場.量った盤 && 場.量った盤.動建) || 城の動くものを組む(実, (x, y) => 場.引く(実.内, x, y));
   /* 隠す線を、世界の m で六つ組に並べる：x0, z0, x1, z1, 頭の高さ0, 頭の高さ1 */
   const 線に = (L) => { const o = new Float32Array(L.length * 6); L.forEach(([x0, y0, x1, y1, a, b], i) => o.set([x0 * 尺, -y0 * 尺, x1 * 尺, -y1 * 尺, 手.城の丈(x0, y0, a) * 尺, 手.城の丈(x1, y1, b) * 尺], i * 6)); return o; };
+  /* 丈を縮めない線と天井。俯瞰と同じ描き手で描くとき（hitori/senaka.js 遠い絵で描く）に、写しの腕を量るのに使う */
+  const 素の線に = (L) => { const o = new Float32Array(L.length * 6); L.forEach(([x0, y0, x1, y1, a, b], i) => o.set([x0 * 尺, -y0 * 尺, x1 * 尺, -y1 * 尺, a * 尺, b * 尺], i * 6)); return o; }, 素 = { 線: [素の線に(控.遮), new Float32Array(0)], 天: [] };
   const 塊に = ([x, y, ux, uy, a, b, y0, y1, a2, b2]) => { const o = new Float32Array(24); [[a, b, y0], [a2, b2, y1]].forEach(([p, q, h], k) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([s, t], i) => { const X = x + ux * p * s - uy * q * t, Y = y + uy * p * s + ux * q * t; o.set([X * 尺, 手.城の丈(X, Y, h) * 尺, -Y * 尺], (k * 4 + i) * 3); })); return o; };
   const 線 = [線に(控.遮), new Float32Array(0)]; let 版 = -1, 動頂 = null;
   for (const f of 実.城.形.m.fac || []) if (f.kind === "矢倉") 控.建.push({ x: f.x, y: f.y, hw: f.r * 0.8 + 1, hh: f.r * 0.8 + 1, 元: f, 向: f.向 || 0 });
   /* 道具の塊。芯（盤の歩）と足の高さから、型の中の四角（横の半幅 a・b は前後の端、高さ h0〜h1、上の横の半幅 a2）を、縮めて置く */
   const 立 = (x, y) => 手.橋床(x, y) ?? 手.高(x, y), 具の塊 = (o, fx, fy, 基, x0, x1, z0, z1, h0, h1, 細 = 1) => { const q = new Float32Array(24); [[h0, 1], [h1, 細]].forEach(([h, k], n) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].forEach(([a, z], i) => { const X = o.x + (fx * z + fy * a * k) * 背の割, Y = o.y + (fy * z - fx * a * k) * 背の割; q.set([X * 尺, (基 + h * 背の割) * 尺, -Y * 尺], (n * 4 + i) * 3); })); return q; };
-  return (手.城の手 = { 頂, 建: 控.建, 線, 覆: [], 天: [], 立, 門ら: 動.門ら || 城の門ら(実), 攻: null, 具線: [], 具覆: [],
+  return (手.城の手 = { 頂, 建: 控.建, 線, 覆: [], 天: [], 素, 立, 門ら: 動.門ら || 城の門ら(実), 攻: null, 具線: [], 具覆: [],
     /* 近く（世界の所 cx・cz から百三十 m）の道具が隠すものを量る。竹束は線、槌と井楼は塊。槌は長いので、前後を四つに分ける（脇に立つ兵を隠さないため）。
        破れたばかりの門では、倒れきるまでの塀と扉も隠す（倍の遠さまで） */
     攻めを据える(S, cx, cz) { this.攻 = S; const 覆 = this.具覆 = [], L = []; this.具線 = []; if (!S) return; const 近い = (o, 倍 = 1) => Math.abs(o.x * 尺 - cx) < 覆う遠さ * 倍 && Math.abs(-o.y * 尺 - cz) < 覆う遠さ * 倍;
@@ -44,7 +46,7 @@ export function 城の手(手) {
       for (const u of S.束ら) if (u.倒 < 0.5 && 近い(u)) { const s = Math.sin(u.向), c = Math.cos(u.向), a = 束の寸.幅 / 2 * 束の横(背の割), h = (立(u.x, u.y) + 6.2 * 背の割) * 尺; L.push((u.x + s * a) * 尺, -(u.y - c * a) * 尺, (u.x - s * a) * 尺, -(u.y + c * a) * 尺, h, h); } this.具線.push(new Float32Array(L));
       for (const o of S.槌ら) if (近い(o)) { const fx = Math.cos(o.向), fy = Math.sin(o.向), 寄 = 槌の寄せ(背の割), 芯 = { x: o.x + fx * 寄, y: o.y + fy * 寄 }, 基 = 立(芯.x, 芯.y); for (let i = 0; i < 4; i++) { const z0 = -8.4 + i * 4.1, z1 = z0 + 4.1; 覆.push(具の塊(芯, fx, fy, 基, -4.7, 4.7, z0, z1, 0, 6.3), 具の塊(芯, fx, fy, 基, -5.1, 5.1, z0, z1, 6.1, 10, 0.06)); } 覆.push(具の塊(芯, fx, fy, 基, -1.4, 1.4, 8, 10.9 + o.突, 3.6, 6.4)); }
       for (const o of S.楼ら) if (近い(o) && !(o.高 < 1)) { const fx = Math.cos(o.向), fy = Math.sin(o.向), 基 = 楼の足(o, 立, 背の割), 台 = 楼の寸.台; 覆.push(具の塊(o, fx, fy, 基, -4.8, 4.8, -4.8, 4.8, 台 - 0.5, 台 + 3.4)); for (const a of [-1, 1]) for (const b of [-1, 1]) { 覆.push(具の塊(o, fx, fy, 基, a * 4.6 - 0.6, a * 4.6 + 0.6, b * 4.6 - 0.6, b * 4.6 + 0.6, 0.9, 11)); const x = a * 4.95; 覆.push(具の塊(o, fx, fy, 基, x - 0.5, x + 0.5, b * 3.9 - 1.5, b * 3.9 + 1.5, 0, 3.3)); } } },
-    見る() { const r = 動.見る(); if (r.版 !== 版) { 版 = r.版; 動頂 = r.頂; 線[1] = 線に(r.遮); this.覆 = r.覆.map(塊に); this.天 = r.天.map(([x, y, ux, uy, a, b, h]) => [x * 尺, -y * 尺, ux, -uy, a * 尺, b * 尺, 手.城の丈(x, y, h) * 尺]); } return { 版, 頂: 動頂 }; } });
+    見る() { const r = 動.見る(); if (r.版 !== 版) { 版 = r.版; 動頂 = r.頂; 線[1] = 線に(r.遮); this.覆 = r.覆.map(塊に); this.天 = r.天.map(([x, y, ux, uy, a, b, h]) => [x * 尺, -y * 尺, ux, -uy, a * 尺, b * 尺, 手.城の丈(x, y, h) * 尺]); 素.線[1] = 素の線に(r.遮); 素.天 = r.天.map(([x, y, ux, uy, a, b, h]) => [x * 尺, -y * 尺, ux, -uy, a * 尺, b * 尺, h * 尺]); } return { 版, 頂: 動頂 }; } });
 }
 
 /* ---- 頂 ---- */

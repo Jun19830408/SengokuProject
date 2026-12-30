@@ -105,8 +105,9 @@ export function 遠近を作る(場, 宿) {
     cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (捨てた || 我 !== cv) return; if (軽) { 失う(); return; } 軽 = true; 番.据える(Math.max(番.質, 軽い質)); 片付ける(); 段 = "支度"; 支度の手 = null; });
     for (const s of h.支度()) { 進み = `${s}を支度しています`; yield; }
     棚 = 兵の棚を作る(h.G, { 寸: 1024, 層: 元質.札層, 限: 兵の限, 焼ms: 6, 側色: { P: [122, 200, 255], E: [255, 190, 182], Y: [255, 236, 160] } }); 兵手 = 兵を整える手(h, 棚, 遠近の兵, 兵の限, 兵間); 筆 = 印の筆を作る(h.G, 盤, h.日); 手 = h; 境を引く(); yield;
-    /* はじめの眺めに映る兵の絵を、先に焼いておく（長くても五秒で切り上げる。残りは動かしながら焼く） */
-    進み = "兵の絵を支度しています"; yield; const 始 = 今ms(); for (let i = 0; i < 400 && 目; i++) { 兵を整える(b, i / 30, 30); if (!(棚.計.欠 + 棚.計.影欠) || 今ms() - 始 > 5000) break; yield; }
+    /* はじめの眺めに映る兵の絵を、先に焼いておく（長くても五秒で切り上げる。残りは動かしながら焼く）。背中越しで始まる合戦（口.背で始める）では
+       盤の眺めの絵は要らないので飛ばし、画面の側が肩の後ろの眺めで焼く（ui/BattleScreen.jsx 背の仕上げ） */
+    進み = "兵の絵を支度しています"; yield; const 始 = 今ms(); if (!口.背で始める) for (let i = 0; i < 400 && 目; i++) { 兵を整える(b, i / 30, 30); if (!(棚.計.欠 + 棚.計.影欠) || 今ms() - 始 > 5000) break; yield; }
     段 = "済";
   }
   const 失う = () => { 段 = "失"; 片付ける(); };
@@ -121,7 +122,7 @@ export function 遠近を作る(場, 宿) {
 
   /* 一人ずつの動きを進める範（盤の四角）。兵が三画素より大きく映る所までで、兵が多すぎるときは狭める。外の兵は形だけを並べる
      （battle/shinga.js 遠近の兵） */
-  const 近い範 = (b) => { const [ex, ey, ez] = 目.線.目, 高 = Math.max(0, ey - 丈(clamp(ex, 0, FW), clamp(ez, 0, FH))), a = 目.形.向 * rad, 幅 = Math.atan(目.線.tn[0] * 1.12); let R = Math.min(1400, 目.焦 * 5.4 / 3.2); const R0 = 高 + 60; if (R < R0) return 無い範;
+  const 近い範 = (b, 一m = 3.2) => { const [ex, ey, ez] = 目.線.目, 高 = Math.max(0, ey - 丈(clamp(ex, 0, FW), clamp(ez, 0, FH))), a = 目.形.向 * rad, 幅 = Math.atan(目.線.tn[0] * 1.12); let R = Math.min(1400, 目.焦 * 5.4 / 3.2 * (一m / 3.2)); const R0 = 高 + 60; if (R < R0) return 無い範;
     for (;;) { const q = Math.sqrt(R * R - 高 * 高), 点 = [[ex, ez], ...[-幅, 0, 幅].map((d) => [ex + Math.cos(a + d) * q, ez + Math.sin(a + d) * q])], 範 = { x0: Math.min(...点.map((p) => p[0])) - 40, x1: Math.max(...点.map((p) => p[0])) + 40, y0: Math.min(...点.map((p) => p[1])) - 40, y1: Math.max(...点.map((p) => p[1])) + 40 }; let n = 0; for (const c of b.corps) if (!c.dead && !c.destroyed) for (const s of c.squads) if (s.men > 0 && s.x > 範.x0 && s.x < 範.x1 && s.y > 範.y0 && s.y < 範.y1) n += s.men; if (n <= 近い兵の限) return 範; R *= 0.85; if (R < R0) return 無い範; } };
   let 前整 = 0, 整えms = 0; const 兵を整える = (b, 秒, 焼ms) => { 寸を合わせる(率を()); const t = 今ms(); 兵手.出.隠す = 隠すか(b); 兵手.整える(b, 秒, 今の線(), { 範: 近い範(b), 焼ms }); 前整 = t; 整えms = 整えms * 0.8 + (今ms() - t) * 0.2; };
   const 率を = () => 段の率(番.質, 点比, 面());
@@ -161,10 +162,10 @@ export function 遠近を作る(場, 宿) {
       if (帯) { const x = cx - 帯幅 / 2; ctx.fillStyle = "rgba(20,18,14,0.55)"; ctx.fillRect(x - 1, y - 6, 帯幅 + 2, 6); ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.fillRect(x, y - 5, 帯幅, 4); ctx.fillStyle = q.割 > 0.5 ? "#5C8C4A" : q.割 > 0.22 ? "#C89A3A" : "#B0483C"; ctx.fillRect(x, y - 5, 帯幅 * q.割, 4); } }
     ctx.restore(); };
   const 陰控え = new Map(); const 陰か = (c, x, y) => { const 鍵 = c.id || c.字 || c.元, e = 陰控え.get(鍵), t = 今ms(); if (e && t - e.t < 250 && Math.hypot(e.x - 目.x, e.y - 目.y) < 40 / 目.s) return e.v; const v = !見えるか(x, y); 陰控え.set(鍵, { t, x: 目.x, y: 目.y, v }); return v; };
-  const 上を描く = (ctx, b, { sel, selAll }, dpr) => { const { W, H } = 目; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); b.狙い札 = []; 札の所.clear(); 印の所.clear();
+  const 上を描く = (ctx, b, { sel, selAll }, dpr, 空 = true) => { const { W, H } = 目; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); b.狙い札 = []; 札の所.clear(); 印の所.clear();
     /* 峰と村の名。遠いものほど薄く */
     ctx.save(); ctx.lineJoin = "round"; for (const p of 地の札.野) { const q = 写す(p.x, p.y, 10); if (!q || q[0] < -80 || q[0] > W + 80 || q[1] < 0 || q[1] > H + 30) continue; const 遠さ = q[3] / 目.D, 濃 = 1 - sm(3, 6.5, 遠さ); if (濃 < 0.06 || !見えるか(p.x, p.y)) continue; ctx.globalAlpha = 濃; ctx.font = p.font.replace(/[\d.]+px/, "15px"); ctx.textAlign = p.align; if (p.縁) { ctx.lineWidth = 3; ctx.strokeStyle = p.st; ctx.strokeText(p.s, q[0], q[1]); } ctx.fillStyle = p.fi; ctx.fillText(p.s, q[0], q[1]); } ctx.restore();
-    空模様を被せる(ctx, b, W, H);
+    if (空) 空模様を被せる(ctx, b, W, H);
     const 順 = []; for (const c of b.corps) if (!c.dead) { const q = 写す(c.x, c.y); if (q) 順.push([q[3], c]); } 順.sort((a, z) => z[0] - a[0]);
     標識を描く(ctx, b, { W, H, sel, selAll, shown: 順.map((v) => v[1]), S: (x, y) => 写す(x, y), 倍: (c, p) => p[2], 人で: (c, p) => p[2] >= 1.2, 所: (c) => 遠近の本陣の所(c, b), 陰: 陰か,
       向き: (c, x, y) => { const f = c.facing || 0, a = 写す(x, y), z = 写す(x + Math.cos(f) * 30, y + Math.sin(f) * 30); return a && z ? Math.atan2(z[1] - a[1], z[0] - a[0]) : f; },
@@ -181,10 +182,38 @@ export function 遠近を作る(場, 宿) {
     const 攻 = 口.攻め = 眺めを控える(b, true);
     手.描く(線, ts / 1000, 棚, { 攻め: 攻, 霞: 9000 * Math.max(1, 目.D / 2600), 株: Q.株, 地に: (光) => 筆.描く(光, 線, 率を(), b, 1 - sm(0.45, 0.8, 目.s)) });
     b.__一人ずつ = 見える隊(b); b.__cam = 目.s; 上を描く(ctx, b, 選, dpr); 口.選 = 選.sel || null; return true; };
+  /* ---- 背中越しの眺め ----
+     背中越し（hitori/senaka.js）の地・空・草木・家・兵・煙も、この描き手で描く。遊ぶ人の申し出：「一人称視点と俯瞰視点で画質というか絵の差がありすぎて、
+     一人称視点(特に風雲モードで)がチープに感じます。俯瞰視点の絵を一人称視点にも反映してもらえないでしょうか？」。自分の姿・火花・足もとの輪は、背中越しの側が
+     上の画布に描く。
+       写 … { 目: [x, 高, y]（歩）, 向, 俯（度）, F（焦。画面の点）, D（真ん中に見る所までの歩）, W, H, 一m（人の一 m を何歩に描くか） }
+       選 … { 後(出)（並べた兵へ手を入れる。battle/shinga.js 遠近の兵 の 出 と同じ形で、組・番・薄 を添える）, 跡()（矢玉と煙。hei.js 組む の 跡）,
+              範（一人ずつの動きを進めた四角。下の 背中の範）, 印(筆)（足もとの輪などを地に置く。shirushi.js）,
+              自（自分に重なる手前の木を薄くする所。{ x, 幅（画面の点）, 奥（歩） }。無ければ null）,
+              穴（写しと自分のあいだに残る壁へ、自分のまわりだけ開ける穴。{ x, y, r（画面の点）, 奥（歩。これより手前だけ） }。無ければ null） }
+     返り … { 兵（並べた数）, 欠（絵の足りなかった数） }。支度が済んでいなければ null */
+  const 写に据える = (写) => { const { W, H } = 写, 形 = { 目: 写.目, 向: 写.向, 俯: 写.俯, 画角: 2 * Math.atan(H / 2 / 写.F) / rad, 近: clamp(写.D * 0.08, 1, 60), 遠: 30000 }; 目 = { 形, 線: 眺めを作る({ ...形, W, H }), W, H, D: 写.D, 焦: 写.F, r: 0, 上: false, s: 写.F / 写.D, x: 写.目[0], y: 写.目[2], z: 写.目[1] }; };
+  /* 背中越しの眺めで、一人ずつの動きを進める範（盤の四角。歩。支度が済んでいなければ null）。盤の刻の進みは、一コマのうちの一度目の 新絵状態を進める
+     （battle/shinga.js）が使い切る。二度目に別の範を渡すと、そこだけに入る兵は組が歩んでも足が進まない。それで背中越しの側が、突き合いを見る四角と
+     この範とを合わせた四角で一度に進め、同じ四角を 選.範 に渡す */
+  const 背中の範 = (b, 写) => { if (段 !== "済" || !手) return null; 写に据える(写); return 近い範(b, 写.一m); };
+  /* 目の高さで見ると、陰が画の大半を占めて暗くなる。それで背中越しでは陰を少し持ち上げ、森の中では、目が慣れるようにさらに持ち上げる。
+     写しのまわりの森の濃さで決め、一秒ほどかけて移す（値は仮） */
+  const 陰上げ = { 値: 0, 刻: 0 }, 森の陰 = (写, ts) => { const [x, , y] = 写.目; let f = 0; for (const [a, z] of [[0, 0], [14, 0], [-14, 0], [0, 14], [0, -14]]) f += 場.引く(実.森, clamp(x + a, 0, 実.FW), clamp(y + z, 0, 実.FH)) / 255 / 5; const 的 = 1.6 + 1.4 * sm(0.2, 0.7, f), dt = ts - 陰上げ.刻; 陰上げ.値 = !陰上げ.刻 || dt > 1000 ? 的 : 陰上げ.値 + (的 - 陰上げ.値) * (1 - Math.exp(-dt / 600)); 陰上げ.刻 = ts; return 陰上げ.値; };
+  /* 画の上の点（左上が元）を、画素（左下が元）に直す。隠れたぶんだけ画を低く描くときも、画の上の端は動かない */
+  const 穴を = (穴, W, H) => { const k = cv.width / W; return [穴.x * k, cv.height - 穴.y * k, 穴.r * k, 穴.奥]; };
+  let 兵の元 = null; const 一人称で描く = (b, 写, 選, ts) => { if (段 !== "済" || !手) return null; 点比 = window.devicePixelRatio || 1; const { W } = 写; 写に据える(写);
+    質を見る(ts); const Q = 質の段[番.質], S = 手.設; S.木遠 = Q.木遠; S.木残 = Q.木残; 寸を合わせる(率を()); const 線 = 今の線();
+    if (今ms() - 前整 >= Math.min(120, 整えms * 1.6) - 4) { const t = 今ms(), 出 = 兵手.出, 元 = 兵の元 || (兵の元 = { 組: new Array(兵の限).fill(null), 番: new Int16Array(兵の限), 薄: new Uint8Array(兵の限) }); Object.assign(出, 元); 出.隠す = 隠すか(b);
+      兵手.整える(b, ts / 1000, 線, { 範: 選.範 || 近い範(b, 写.一m), 焼ms: 口.焼ms, 一m: 写.一m, 矢玉: false, 跡: 選.跡 ? 選.跡() : null, 後: 選.後 }); 出.組 = 出.番 = 出.薄 = null; 前整 = t; 整えms = 整えms * 0.8 + (今ms() - t) * 0.2; }
+    if (口.仕上げ中) return { 兵: 兵手.出.数, 欠: 棚.計.欠 };                     // 画に出さないあいだは、兵の絵を焼くだけにする
+    筆.始める(); if (選.印) 選.印(筆); 筆.柵を立てる(b, 目.線, 目.焦); 道具の影を敷く(b); const 攻 = 口.攻め = 眺めを控える(b, true);
+    手.描く(線, ts / 1000, 棚, { 攻め: 攻, 霞: 9000 * Math.max(1, 写.D / 2600), 株: Q.株, 陰上げ: 森の陰(写, ts) * (写.進 == null ? 1 : 写.進), 曇り: { 雨: 1, 雪: 1, 曇: 0.75 }[b.weather] || 0, 木近: 写.木近 || [2.5, 6], 自: 選.自 ? [選.自.x / W * 2 - 1, 選.自.幅 / W * 2, 0, 選.自.奥] : null, 穴: 選.穴 && 穴を(選.穴, W, 写.H), 地に: (光) => 筆.描く(光, 線, 率を(), b, 0) });
+    return { 兵: 兵手.出.数, 欠: 棚.計.欠 }; };
   const 捨てる = () => { 捨てた = true; 片付ける(); if (typeof window !== "undefined" && window.__遠近 === 口) delete window.__遠近; };
   const 窓に出す = () => { if (typeof window !== "undefined") { window.__遠近 = 口; window.__焼き済み = true; 口.支度秒 = (今ms() - 支度始) / 1000; } };
 
-  const 口 = { get 段() { return 段; }, get 進み() { return 進み; }, get 目() { return 目; }, get 手() { return 手; }, get 棚() { return 棚; }, get 筆() { return 筆; }, get 質() { return 番.質; }, set 質(v) { 番.決める(v); } /* 段を決めると、番は止まる（確かめの道具が使う） */, 質の様子: () => ({ 質: 番.質, 率: 率を(), 試し中: 番.試し中, 決めた: 番.決めたか, ...(番.控え ? { 描: 番.控え.描, 間: 番.控え.間, 算: 番.控え.算 } : {}), 覚え: 番.覚え }), 算ms: 0 /* このコマで戦の計算に掛かった時（ミリ秒。画面の側が入れる） */, get cv() { return cv; }, get 隠れ() { return 隠れ; }, set 隠れ(v) { 隠れ = Math.max(0, v || 0); }, 支度秒: 0, 焼ms: 6 /* 一コマで兵の絵を焼く間（ミリ秒） */, 攻め: null /* 打たれる門と攻城の道具の有り様（確かめの道具が見る） */, 選: null /* いま選んでいる隊（確かめの道具が見る） */, 整えms: () => 整えms,
-    進める, 据える, 写す, 地へ, 合わせる, ずらす, 収める, 縮みの限り, 見えるか, 隊を当てる, 芯で当てる, 門を当てる, 描く, 捨てる };
+  const 口 = { get 段() { return 段; }, get 進み() { return 進み; }, get 目() { return 目; }, get 手() { return 手; }, get 棚() { return 棚; }, get 筆() { return 筆; }, get 質() { return 番.質; }, set 質(v) { 番.決める(v); } /* 段を決めると、番は止まる（確かめの道具が使う） */, 質の様子: () => ({ 質: 番.質, 率: 率を(), 試し中: 番.試し中, 決めた: 番.決めたか, ...(番.控え ? { 描: 番.控え.描, 間: 番.控え.間, 算: 番.控え.算 } : {}), 覚え: 番.覚え }), 算ms: 0 /* このコマで戦の計算に掛かった時（ミリ秒。画面の側が入れる） */, get cv() { return cv; }, get 隠れ() { return 隠れ; }, set 隠れ(v) { 隠れ = Math.max(0, v || 0); }, 支度秒: 0, 焼ms: 6 /* 一コマで兵の絵を焼く間（ミリ秒） */, 背で始める: false /* 支度が済んだら、すぐ背中越しで描くか（画面の側が入れる） */, 仕上げ中: false /* 兵の絵を焼くだけで、画に出さないか（同じく） */, 攻め: null /* 打たれる門と攻城の道具の有り様（確かめの道具が見る） */, 選: null /* いま選んでいる隊（確かめの道具が見る） */, 整えms: () => 整えms,
+    進める, 据える, 写す, 地へ, 合わせる, ずらす, 収める, 縮みの限り, 見えるか, 隊を当てる, 芯で当てる, 門を当てる, 描く, 捨てる, 背中の範, 一人称で描く, 上を描く };
   return 口;
 }

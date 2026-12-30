@@ -15,7 +15,10 @@ vec3 空色(vec3 d){float h=max(d.y,0.);float s=pow(max(dot(normalize(d.xz+1e-5)
 /* 霞。xyz … 霞の色、w … 掛かる割合 */
 vec4 霞の度(vec3 p){vec3 w=p-u_cam;float d=length(w);float k=1.-exp(-pow(d/u_haze,1.25));vec3 v=w/max(d,.001);vec3 h=mix(vec3(.115,.225,.390),vec3(.42,.52,.58),clamp(pow(max(dot(normalize(v.xz+1e-5),normalize(u_sun.xz)),0.),3.)*.45+smoothstep(2500.,6500.,d)*.75,0.,1.));return vec4(h,k*.95);}
 vec3 霞(vec3 c,vec3 p){vec4 h=霞の度(p);return mix(c,h.xyz,h.w);}
-vec3 調(vec3 x){x*=.66;x=(x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);x=pow(clamp(x,0.,1.),vec3(1./2.2));float g=dot(x,vec3(.3,.59,.11));x=mix(vec3(g),x,1.10);return clamp(mix(x,x*x*(3.-2.*x),.22),0.,1.);}
+/* u_me … 陰を持ち上げる強さ（背中越しの眺めだけ。森の中では強める。〇なら何も変わらない）。深い陰ほど強く効き、日なたはほとんど動かない。
+   三までなら、濃淡の順が入れ替わらない */
+uniform float u_me;
+vec3 調(vec3 x){float 暗=dot(x,vec3(.3,.59,.11));x*=1.+u_me*(1.9*exp(-暗/.03)+.5/(1.+暗*暗/.0144));x*=.66;x=(x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);x=pow(clamp(x,0.,1.),vec3(1./2.2));float g=dot(x,vec3(.3,.59,.11));x=mix(vec3(g),x,1.10);return clamp(mix(x,x*x*(3.-2.*x),.22),0.,1.);}
 `;
 /* 高さの絵から、盤の所の高さを引く */
 export const 高さ = `uniform sampler2D u_h;uniform float u_st;uniform vec2 u_f;
@@ -69,7 +72,10 @@ void main(){vec2 p=v.xz;vec3 m=normalize(n);vec4 c=地の色(p,m,.5,mix(vec3(1.)
 export const 影だけ = `void main(){}`;
 
 /* 木。一本一枚の札で、眺める高さに合わせて姿を替える。遠くは番の大きい木から縮めて間引く */
-export const 木頂 = `layout(location=0) in vec2 c;layout(location=1) in vec4 b;layout(location=2) in vec4 m;uniform mat4 u_vp;uniform vec3 u_cam,u_sun,u_ma,u_take[8];uniform float u_hw[8];out vec2 t;out vec3 v,R,F,Dv;flat out vec3 u;flat out vec4 比,枠;flat out float 移;out float hh,立;
+export const 木頂 = `layout(location=0) in vec2 c;layout(location=1) in vec4 b;layout(location=2) in vec4 m;uniform mat4 u_vp;uniform vec3 u_cam,u_sun,u_ma,u_take[8];uniform float u_hw[8];out vec2 t;out vec3 v,R,F,Dv;flat out vec3 u;flat out vec4 比,枠;flat out float 移,前薄;out float hh,立;
+#ifndef HIKAGE
+uniform vec4 u_mi;
+#endif
 float 頂丈(vec3 a,float p){return max(a.x*cos(p)+a.y*sin(p)+a.z,.05);}
 void main(){float h=b.w;int kk=int(m.x+.5),k=kk&7;float 駒=float(kk>>3);vec3 up=vec3(0.,1.,0.);float D=distance(b.xyz,u_cam);float f=clamp(pow(u_ma.x/max(D,1.),1.35),u_ma.y,1.),s=f>=1.?1.:clamp((f-m.w)/(.16*f),0.,1.),広=f>=1.?1.:mix(1.,min(1.75,inversesqrt(f)),.8);
 #ifdef HIKAGE
@@ -89,6 +95,10 @@ R=normalize(cross(up,d));vec3 U=cross(d,R);float w=u_hw[k]*広;h*=s;float 縦=c.
 /* 見下ろすほど木の丈は縮む。焼いた角の丈と、いま見る角の丈の比で、根元を動かさずに縦を合わせる */
 移=移る;{float q=clamp(p,.05,1.25),T=頂丈(u_take[k],q);比=vec4(T/頂丈(u_take[k],pt),sin(q)/sin(pt),T/頂丈(u_take[k],次),sin(q)/sin(次));枠=vec4(.5*cos(pt),.5*cos(次),col,列);vec2 A=vec2(枠.x-.66,枠.x+.66)*比.yx,B=vec2(枠.y-.66,枠.y+.66)*比.wz;if(移>0.)A=vec2(min(A.x,B.x),max(A.y,B.y));縦=c.y>0.?A.y:A.x;}立=縦;
 #endif
+#ifndef HIKAGE
+/* 背中越しの眺めで、写しと自分のあいだに立ち、画の横で自分に重なる木は、一本まるごと薄くする。u_mi … 自分の横の所と半幅（画の左右を−一〜一として）、〇、自分までの隔たり（歩。〇なら薄くしない） */
+前薄=1.;if(u_mi.w>0.&&D<u_mi.w){vec4 q=u_vp*vec4(b.xyz+up*h*.4,1.);float 半=abs((u_vp*vec4(R*(w*h*.5),0.)).x)/max(q.w,.01),x=q.w>.01?abs(q.x/q.w-u_mi.x)-半:0.;前薄=mix(.2,1.,smoothstep(u_mi.y*.4,u_mi.y,x));}
+#endif
 vec3 P=b.xyz-up*h*.012+R*(c.x*w*h)+U*(縦*h);
 v=P;Dv=d;hh=h;F=normalize(vec3(d.x,0.,d.z));u=vec3(m.y,m.z,float(k));
 #ifdef HIKAGE
@@ -98,7 +108,7 @@ t=vec2(.5+c.x*m.y*.494,0.);
 #endif
 gl_Position=s<=0.?vec4(0.,0.,-2.,1.):u_vp*vec4(P,1.);}`;
 export const 木面 = 光 + `vec3 解(vec2 e){e=e*2.-1.;vec3 n=vec3(e.xy,1.-abs(e.x)-abs(e.y));float t=max(-n.z,0.);n.x+=n.x>=0.?-t:t;n.y+=n.y>=0.?-t:t;return normalize(n);}
-in vec2 t;in vec3 v,R,F,Dv;flat in vec3 u;flat in vec4 比,枠;flat in float 移;in float hh,立;out vec4 o;uniform sampler2D u_ta,u_tn;uniform vec3 u_tint[8];
+in vec2 t;in vec3 v,R,F,Dv;flat in vec3 u;flat in vec4 比,枠;flat in float 移;in float hh,立;out vec4 o;flat in float 前薄;uniform sampler2D u_ta,u_tn;uniform vec3 u_tint[8];uniform vec2 u_kin;
 #ifdef MS
 float 縁(float a){return clamp((a-.44)/max(fwidth(a),.02)+.5,0.,1.);}
 #else
@@ -106,7 +116,7 @@ float 縁(float a){return step(.44,a);}
 #endif
 void main(){float ya=((立>0.?立/比.x:立/比.y)-枠.x)/.66,yb=((立>0.?立/比.z:立/比.w)-枠.y)/.66;vec2 ta=(vec2(枠.z,u.z)+vec2(t.x,.5+clamp(ya,-1.,1.)*.494))/8.;vec4 a=texture(u_ta,ta,-.6),e=texture(u_tn,ta,-.6);vec2 dx=dFdx(ta)*2048.,dy=dFdy(ta)*2048.;float 太=1.+max(0.,.5*log2(max(dot(dx,dx),dot(dy,dy))))*.16,al=縁(a.a*太)*step(abs(ya),1.);vec3 c=a.rgb/max(a.a,.5);
 if(移>0.){vec2 tb=(vec2(枠.w,u.z)+vec2(t.x,.5+clamp(yb,-1.,1.)*.494))/8.;vec4 b=texture(u_ta,tb,-.6),f=texture(u_tn,tb,-.6);float bl=縁(b.a*太)*step(abs(yb),1.),m=mix(al,bl,移),k=clamp(移*bl/max(m,.01),0.,1.);c=mix(c,b.rgb/max(b.a,.5),k);e=mix(e,f,k);al=m;}
-float 近=smoothstep(22.,46.,distance(v,u_cam)),荒=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));/* 目の前の木は薄く消す */al*=近;
+float 近=smoothstep(u_kin.x,u_kin.y,distance(v,u_cam))*前薄,荒=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));/* 目の前の木は薄く消す */al*=近;
 #ifdef MS
 if(al>.02&&al<.98&&(移>0.||近<1.))al=clamp(al+(荒-.5)*.25,0.,1.);if(al<.06)discard;
 #else
@@ -136,9 +146,13 @@ vec3 c=a.rgb/max(a.a,.2);vec3 e=C*mix(vec3(1.),c/vec3(.26,.30,.085),.50)*mix(.80
 
 /* 家と橋 */
 export const 建頂 = `layout(location=0) in vec3 a;layout(location=1) in vec3 b;layout(location=2) in vec4 c;uniform mat4 u_vp;out vec3 v,n;out vec4 k;void main(){v=a;n=b;k=c;gl_Position=u_vp*vec4(a,1.);}`;
-export const 建面 = 光 + `in vec3 v,n;in vec4 k;out vec4 o;uniform sampler2D u_noise;void main(){vec3 m=normalize(n);vec2 q=vec2(v.x*abs(m.z)+v.z*abs(m.x)+(abs(m.y)>.9?v.x:0.),v.y+(abs(m.y)>.9?v.z:0.));vec4 a=texture(u_noise,q/11.),b=texture(u_noise,q/vec2(3.1,23.)),e=texture(u_noise,q/47.);vec3 c=k.rgb;float D=distance(v,u_cam),近=1.-smoothstep(120.,520.,D);
+/* u_ana … 写しと自分のあいだに残る壁へ開ける穴。画の上の所2（画素）・半径（画素。〇なら開けない）・これより手前だけに開ける奥行き。縁は点を散らしてぼかす */
+const 穴の書 = `uniform vec4 u_ana;
+void 穴抜き(){if(u_ana.z<=0.||1./gl_FragCoord.w>u_ana.w)return;float r=distance(gl_FragCoord.xy,u_ana.xy)/u_ana.z;if(r<1.&&(r<.72||fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453)>(r-.72)/.28))discard;}
+`;
+export const 建面 = 光 + 穴の書 + `in vec3 v,n;in vec4 k;out vec4 o;uniform sampler2D u_noise;void main(){vec3 m=normalize(n);vec2 q=vec2(v.x*abs(m.z)+v.z*abs(m.x)+(abs(m.y)>.9?v.x:0.),v.y+(abs(m.y)>.9?v.z:0.));vec4 a=texture(u_noise,q/11.),b=texture(u_noise,q/vec2(3.1,23.)),e=texture(u_noise,q/47.);vec3 c=k.rgb;float D=distance(v,u_cam),近=1.-smoothstep(120.,520.,D);
 if(k.a<.5)c*=.80+.42*a.b+.10*e.r;else if(k.a<1.5){c*=.62+.55*b.b+.30*(a.a-.5);c=mix(c,vec3(.17,.19,.08),smoothstep(.58,.80,e.g)*.5);}else if(k.a<2.5){float s=.5+.5*sin(q.x*3.6);c*=mix(1.,.62+.62*s,近)*(.82+.36*a.r);}else if(k.a<3.5){float s=abs(fract(q.x*.55)-.5);c*=mix(1.,smoothstep(.0,.07,s)*.35+.70,近)*(.70+.6*b.b);}else c*=.90+.2*e.b;
-float nl=max(dot(m,u_sun),0.);vec3 L=SUNC*nl*影(v,.7)+天(m,.88);o=vec4(調(霞(c*L,v)),1.);}`;
+float nl=max(dot(m,u_sun),0.);vec3 L=SUNC*nl*影(v,.7)+天(m,.88);穴抜き();o=vec4(調(霞(c*L,v)),1.);}`;
 
 /* 水 */
 export const 水頂 = `layout(location=0) in vec3 a;layout(location=1) in vec4 b;uniform mat4 u_vp;out vec3 v;out vec4 q;void main(){v=a;q=b;gl_Position=u_vp*vec4(a,1.);}`;
@@ -147,7 +161,7 @@ vec3 n=normalize(vec3((n1.r+n2.g-1.)*.16,1.,(n1.b+n2.b-1.)*.16)*vec3(1.,1.+D/900
 float al=(1.-smoothstep(.93,1.03,abs(q.y)+(n1.g-.5)*.10))*mix(.93,.70,q.z);o=vec4(調(霞(c,v))*al,al);}`;
 
 export const 空頂 = `layout(location=0) in vec2 a;out vec2 v;void main(){v=a;gl_Position=vec4(a,.99999,1.);}`;
-export const 空面 = 光 + `in vec2 v;out vec4 o;uniform vec3 u_F,u_R,u_U;uniform vec2 u_tn;uniform sampler2D u_noise;uniform float u_t;void main(){vec3 d=normalize(u_F+u_R*v.x*u_tn.x+u_U*v.y*u_tn.y);float h=max(d.y,0.);vec3 c=空色(d);vec2 q=d.xz/(max(d.y,0.)+.10)+vec2(u_t*.0009,u_t*.0004);float n=textureLod(u_noise,q*.055,0.).r*.6+textureLod(u_noise,q*.13+.3,0.).g*.4;c=mix(c,vec3(1.05),smoothstep(.50,.80,n)*.7*smoothstep(.0,.10,h));o=vec4(調(c*1.25),1.);}`;
+export const 空面 = 光 + `in vec2 v;out vec4 o;uniform vec3 u_F,u_R,u_U;uniform vec2 u_tn;uniform sampler2D u_noise;uniform float u_t,u_ku;void main(){vec3 d=normalize(u_F+u_R*v.x*u_tn.x+u_U*v.y*u_tn.y);float h=max(d.y,0.);vec3 c=空色(d);vec2 q=d.xz/(max(d.y,0.)+.10)+vec2(u_t*.0009,u_t*.0004);float n=textureLod(u_noise,q*.055,0.).r*.6+textureLod(u_noise,q*.13+.3,0.).g*.4;c=mix(c,vec3(1.05),smoothstep(.50,.80,n)*.7*smoothstep(.0,.10,h));c=mix(c,vec3(.60,.64,.69)*(.62+.72*n),u_ku*smoothstep(-.02,.15,h));o=vec4(調(c*1.25),1.);}`;
 
 /* 兵・長柄・矢・煙。二点 A・B を結ぶ札（A 根、B 先）。
    細い札（種三。長柄・竿・矢）は、幅十四点の絵を画面の二、三画素へ縮めて貼るので、一点だけ読むと、画素ごとに柄の芯・縁・外のどれに当たるかが替わり、

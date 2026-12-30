@@ -31,12 +31,12 @@ import { 背の割 } from "../battle/kougu.js";
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, u) => a + (b - a) * u;
 
-/* 印を見たときに、実の秒で描く物を生む。態.矢玉 に控える */
-export function 矢玉を集める(b, 態, 物, 環, 尺, nowSec, 止, 兵ら = null) {
+/* 印を見たときに、実の秒で描く物を生み、時を進める。態.矢玉 に控える。C … 写しの所 { x, z }（m） */
+export function 矢玉を進める(b, 態, C, 尺, nowSec, 止, 兵ら = null) {
   const 矢玉 = 態.矢玉 || (態.矢玉 = { 見た: new WeakSet(), 撃: new WeakMap(), 物ら: [], 時: 0, 前: null });
   const dt = 矢玉.前 == null ? 0 : clamp(nowSec - 矢玉.前, 0, 0.1); 矢玉.前 = nowSec;
   if (!止) 矢玉.時 += dt;
-  const 時 = 矢玉.時, C = 環.C;
+  const 時 = 矢玉.時;
   const 世 = (x, y) => [x * 尺, -y * 尺];
   /* 一、兵の見えている鉄砲組・弓組の一斉射（撃刻の変わり目）。はじめて見た組は、いまの撃刻を覚えるだけ */
   const 組の兵 = new Map();
@@ -81,8 +81,13 @@ export function 矢玉を集める(b, 態, 物, 環, 尺, nowSec, 止, 兵ら = 
       矢玉.物ら.push({ 種: "砂", x, z, r0: 1.1 + 乱 * 1.2, 始: 時, 長: 1.2, 乱 });
     }
   }
-  /* 消えた物を除き、描く物を奥行きと共に積む */
+  /* 消えた物を除く */
   矢玉.物ら = 矢玉.物ら.filter((o) => 時 < o.始 + o.長 + (o.立 || 0));
+  return 矢玉;
+}
+/* 二枚目の画布（または GL筆）で描く眺めのとき：生んで進め、描く物を奥行きと共に 物 へ積む */
+export function 矢玉を集める(b, 態, 物, 環, 尺, nowSec, 止, 兵ら = null) {
+  const 矢玉 = 矢玉を進める(b, 態, 環.C, 尺, nowSec, 止, 兵ら), 時 = 矢玉.時;
   for (const o of 矢玉.物ら) {
     const a = 時 - o.始; if (a < 0) continue;
     const 所 = 今の所(o, a); if (!所) continue;
@@ -91,6 +96,33 @@ export function 矢玉を集める(b, 態, 物, 環, 尺, nowSec, 止, 兵ら = 
     const 見 = 環.見え ? 環.見え(...所, o.r0 ? o.r0 * 1.4 : 0.1) : 1; if (見 < (o.r0 ? 0.03 : 0.5)) continue;
     物.push({ d, f: () => 描く(環.ctx, o, a, 所, d, 環, 見) });
   }
+}
+
+/* 俯瞰と同じ描き手で描く眺め（battle/jitsu/enkin.js 一人称で描く）のとき：いまある矢玉を、その描き手の 跡 の形（battle/jitsu/hei.js 組む。歩で測る）にして返す。
+     煙と砂 … [x, y, 地からの高さ, 半径, 種, 絵の番, 濃さ]　火 … 同じ形　弾と矢 … [0, 0, 0, 0, "矢", 先, 元, "弾" か 濃さ（〇〜二五五）]
+     丈(x, y) … 盤の所の、人の立つ高さ（歩）。倍 … 人の大きさの倍（城の盤では大きい。高さと煙の大きさに掛ける）。写しのすぐ前（四m より手前）の煙を薄くするのは、下の 描く と同じ */
+export function 矢玉の跡(態, C, 尺, 丈, 倍 = 1) {
+  const 矢玉 = 態.矢玉, 出 = []; if (!矢玉) return 出;
+  const 時 = 矢玉.時, 奥 = (x, z) => (x - C.x) * C.fx + (z - C.z) * C.fz, 所を = (p) => { const x = p[0] / 尺, y = -p[2] / 尺; return [x, 丈(x, y) + p[1] * 倍 / 尺, y]; };
+  for (const o of 矢玉.物ら) {
+    const a = 時 - o.始; if (a < 0) continue;
+    const 所 = 今の所(o, a); if (!所) continue;
+    const d = 奥(所[0], 所[2]); if (d < 0.8 || d > 420) continue;
+    if (o.種 === "煙" || o.種 === "砂") {
+      const 煙 = o.種 === "煙", k = clamp(a / o.長, 0, 1), r = o.r0 * (1 + (o.広 != null ? o.広 : 煙 ? 0.75 : 1.1) * k) * 倍 / 尺;
+      const 濃 = (煙 ? 0.55 : 0.36) * Math.pow(1 - k, 1.3) * clamp(a / 0.12, 0, 1) * clamp((d - 1.5) / 2.5, 0, 1); if (濃 < 0.012) continue;
+      for (let i = 0; i < 2; i++) { const 角 = (o.乱 * 7 + i * 2.9) % 6.3, 寄 = r * 0.28; 出.push([所[0] / 尺 + Math.cos(角) * 寄, -所[2] / 尺 + Math.sin(角) * 寄, 所[1] * 倍 / 尺 + Math.sin(角) * 寄 * 0.4, r * (0.95 + 0.22 * i), o.種, ((o.乱 * 13 + i * 2) | 0) & 3, 濃]); }
+    } else if (o.種 === "火") {
+      const k = 1 - a / o.長; for (const [先, 半] of [[0, 0.42], [0.5, 0.3]]) { const p = [所[0] + o.u[0] * 先, 所[1], 所[2] + o.u[2] * 先]; 出.push([p[0] / 尺, -p[2] / 尺, p[1] * 倍 / 尺, 半 * 倍 / 尺, "火", 0, clamp(k, 0, 1)]); }
+    } else if (o.種 === "弾") {
+      const L = Math.hypot(o.先[0] - o.元[0], o.先[2] - o.元[2]) || 1, u = clamp(a / o.長 - 3 / L, 0, 1);
+      出.push([0, 0, 0, 0, "矢", 所を(所), 所を([lerp(o.元[0], o.先[0], u), lerp(o.元[1], o.先[1], u), lerp(o.元[2], o.先[2], u)]), "弾"]);
+    } else {
+      const [頭, 尻] = 矢の両端(o, a, 所), 濃 = a < o.長 ? 255 : clamp(1 - (a - o.長) / (o.立 || 1), 0, 1) * 255; if (濃 < 8) continue;
+      出.push([0, 0, 0, 0, "矢", 所を(頭), 所を(尻), 濃]);
+    }
+  }
+  return 出;
 }
 
 /* 打たれる城門・倒れる扉・崩れる塀の土煙（battle/kougu.js の 塵）。広がり方と濃さは、遠近のある眺め（battle/jitsu/hei.js）と同じ。
@@ -142,6 +174,14 @@ function 今の所(o, a) {
   return null;
 }
 const 矢の所 = (o, u) => [lerp(o.元[0], o.先[0], u), lerp(o.元[1], o.先[1], u) + 4 * o.高 * u * (1 - u), lerp(o.元[2], o.先[2], u)];
+/* 矢の先と尻（世界。長さ〇.九m）。飛んでいるあいだは弧の向き、落ちたあとは地に立つ */
+function 矢の両端(o, a, 所) {
+  const 飛ぶ = a < o.長, u = clamp(a / o.長, 0, 1), du = 0.02, 長 = 0.9;
+  const 前 = 矢の所(o, Math.max(0, u - du)), 後 = 矢の所(o, Math.min(1, u + du));
+  let tx = 後[0] - 前[0], ty = 後[1] - 前[1], tz = 後[2] - 前[2]; const tL = Math.hypot(tx, ty, tz) || 1; tx /= tL; ty /= tL; tz /= tL;
+  const 頭 = 飛ぶ ? 所 : [所[0], 0.15, 所[2]];
+  return [頭, [頭[0] - tx * 長, 頭[1] - ty * 長, 頭[2] - tz * 長], [tx, ty, tz]];
+}
 
 /* 柔らかい塊の絵（中ほどが濃く、縁へ消える）。色ごとに一度だけ作る。画布の無い所（試験）では作らず、濃淡で描く */
 const 塊の絵ら = new Map();
@@ -192,10 +232,7 @@ function 描く(ctx, o, a, 所, d, 環, 見 = 1) {
       }
     }
   } else if (o.種 === "矢") {
-    const 飛ぶ = a < o.長, u = clamp(a / o.長, 0, 1), du = 0.02;
-    const 前 = 矢の所(o, Math.max(0, u - du)), 後 = 矢の所(o, Math.min(1, u + du));
-    let tx = 後[0] - 前[0], ty = 後[1] - 前[1], tz = 後[2] - 前[2]; const tL = Math.hypot(tx, ty, tz) || 1; tx /= tL; ty /= tL; tz /= tL;
-    const 長 = 0.9, 頭 = 飛ぶ ? 所 : [所[0], 0.15, 所[2]], 尻 = [頭[0] - tx * 長, 頭[1] - ty * 長 + (飛ぶ ? 0 : 0.0), 頭[2] - tz * 長];
+    const 飛ぶ = a < o.長, [頭, 尻, [tx, ty, tz]] = 矢の両端(o, a, 所);
     const A = P(...頭), B = P(...尻); if (A[2] < 0.5 || B[2] < 0.5) { ctx.restore(); return; }
     ctx.globalAlpha = 飛ぶ ? 1 : clamp(1 - (a - o.長) / (o.立 || 1), 0, 1);
     ctx.strokeStyle = 環.霞([58, 46, 34], d, 120); ctx.lineWidth = Math.max(0.8, px(0.025)); ctx.lineCap = "round";

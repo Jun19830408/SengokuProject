@@ -85,6 +85,9 @@ export function BattleScreen({ ctx, land, onEnd }) {
      開戦の釦を押すまで始めない（遊ぶ人の申し出：「開戦ボタンを作って、そのボタンが押されるまで表示、押したら消すかたちにしましょう」） */
   const [開戦待ち, set開戦待ち] = useState(false);
   const 開戦待ちRef = useRef(false);
+  /* 背の仕上げ：背中越しで始まる野の合戦（風雲モード）で、描き手の支度が済んだあと、肩の後ろから見える兵の絵を焼き終えるまで待つあいだの控え
+     { 始（ミリ秒）}。支度と仕上げのあいだは無地に「戦場を支度しています」とだけ出し、手引きと開戦の釦は、眺めがそろってから出す */
+  const 仕上げRef = useRef(null);
   const [selAll, setSelAll] = useState(false);
   const [wide, setWide] = useState(false);
   const [faceMode, setFaceMode] = useState(false);
@@ -552,7 +555,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
       if (委ねRef.current) { if (b.音) b.音.length = 0; 兵の音を掛ける(null); handle = requestAnimationFrame(loop); return; }
       const 遠 = 遠Ref.current;                 // 遠近のある眺め（実際の土地の合戦だけ）。支度が済むまでは戦を進めない
       let 算ms = 0;                              // このコマで戦の計算に掛かった時
-      if (b.phase === "fight" && sp > 0 && !(遠 && 遠.段 === "支度")) {
+      if (b.phase === "fight" && sp > 0 && !(遠 && 遠.段 === "支度") && !仕上げRef.current) {
         /* 早送り（上の 早送りの速さ）は、一コマを幾つかの刻みに割って踏む */
         const 回 = Math.max(1, Math.ceil(sp / 一歩の上限 - 1e-9)), 算始 = performance.now();
         for (let i = 0; i < 回 && b.phase === "fight"; i++) stepBattle(b, (dt * sp) / 回);
@@ -570,8 +573,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
       音の列を鳴らす(b);                       // 理が積んだ音（知らせの有利・不利、鼓舞の勝鬨など）
       /* 地の焼きを少しずつ進める（GDD 8.11）。一コマ十ミリ秒を上限に汲み、
          焼き上がったら数コマかけて溶暗で差し替える。 */
-      /* 遠近の眺めの支度を先に済ませる。細かい平らな地図は、背中越しの眺め（身分のあるとき）と、遠近の眺めを描けない機器のほかは要らない */
-      const 焼 = 遠 && (遠.段 === "支度" || (遠.段 === "済" && !身分 && !降りRef.current)) ? null : 焼きRef.current;
+      /* 遠近の眺めの支度を先に済ませる。細かい平らな地図は、遠近の眺めを描けない機器のほかは要らない（背中越しも、遠近の眺めの描き手で描く。hitori/senaka.js 遠い絵で描く） */
+      const 焼 = 遠 && (遠.段 === "支度" || 遠.段 === "済") ? null : 焼きRef.current;
       if (焼) {
         if (!焼.済) {
           const t0 = performance.now();
@@ -613,7 +616,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
           cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); 平描きRef.current = 0;
         }
         // 新しく増えた戦の痕だけを、跡の画布へ焼き足す
-        if (跡Ref.current && !(遠 && 遠.段 === "済" && !身分)) 跡を焼き足す(跡Ref.current.getContext("2d"), b, Math.min(0.5, 画布の倍()));
+        if (跡Ref.current && !(遠 && 遠.段 === "済")) 跡を焼き足す(跡Ref.current.getContext("2d"), b, Math.min(0.5, 画布の倍()));
         /* 斜めの地。高さの図がある野だけ焼き直す（溶暗の最中は待つ） */
         let 斜め地 = null;
         const 四方 = 向きを据える(向きRef.current, FIELD.w, FIELD.h);     // 野の寸法は戦ごとに違うので、毎コマ据え直す
@@ -668,11 +671,13 @@ export function BattleScreen({ ctx, land, onEnd }) {
         if (遠 && 遠.段 === "支度") {
           遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入);
           if (!触ったRef.current && !降りRef.current && 初めの四角()) { 触ったRef.current = "初め"; const 四角 = 初めの四角(); Object.assign(camRef.current, 遠.収める(...四角, W, H, 向きRef.current, !斜め.入, 0.96, 欄の下Ref.current.丈, 釦の下())); 遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入); }
+          if (地 && u >= 1) { 遠.背で始める = true; if (!仕上げRef.current) 仕上げRef.current = { 始: 0 }; } else { 遠.背で始める = false; 仕上げRef.current = null; }
           遠.進める(b, 45);
         }
+        if (仕上げRef.current && !(地 && 遠 && u >= 1 && (遠.段 === "支度" || 遠.段 === "済"))) { 仕上げRef.current = null; if (遠) { 遠.焼ms = 6; 遠.仕上げ中 = false; } }      // 盤へ昇った・描けなかったときは、待たずにふだんどおり描く
         const 盤を描く = () => {
           if (遠 && 遠.段 === "済") {
-            { const r = 欄の下Ref.current; 遠.隠れ = r.丈 && ts - r.刻 > 320 ? r.丈 : 0; }      // 下の欄が出きってから、隠れた所を描くのをやめる。しまい始めたらすぐ下まで描く
+            隠れを据える(); 遠.焼ms = 6;
             遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入);
             if (遠.描く(cv.getContext("2d"), b, { sel: selRef.current, selAll: allRef.current }, dpr, ts)) return;
           } else if (遠 && 遠.段 === "支度") { if (ts - 平描きRef.current < 400) return; 平描きRef.current = ts; }      // 支度のあいだは、平らな地図を間を置いて描く（支度を早く済ませるため）
@@ -680,7 +685,17 @@ export function BattleScreen({ ctx, land, onEnd }) {
         };
         const 平らに描く = () => drawBattle(cv.getContext("2d"), b, selRef.current, terrainRef.current, camRef.current, W, H, dpr, allRef.current, 跡Ref.current, 城Ref.current, 斜め地, 区Ref.current);
         const 止め = sp === 0 || b.phase !== "fight";
-        if (地 && u < 寄りで動ける境) {
+        /* 実際の土地の合戦（野も城攻めも）では、背中越しも俯瞰と同じ描き手で描く（hitori/senaka.js 遠い絵で描く）。盤から降りる途中も一枚の絵のまま、
+           写しだけを盤の眺めから肩の後ろへ運ぶので、盤の絵を下に敷いて重ねない */
+        const 隠れを据える = () => { const r = 欄の下Ref.current; 遠.隠れ = r.丈 && ts - r.刻 > 320 ? r.丈 : 0; };      // 下の欄が出きってから、隠れた所を描くのをやめる。しまい始めたらすぐ下まで描く
+        const 無地を描く = () => { const g = cv.getContext("2d"); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = "#AEB9B6"; g.fillRect(0, 0, cv.width, cv.height); g.restore(); };
+        if (仕上げRef.current && 遠.段 === "支度") 無地を描く();
+        else if (地 && 遠 && 遠.段 === "済") {
+          const 仕 = 仕上げRef.current; if (仕) { 仕.始 = 仕.始 || ts; 遠.焼ms = 45; 遠.仕上げ中 = true; } else 遠.焼ms = 止め ? 18 : 6;      // 戦を止めているあいだ（開戦の釦を待つあいだなど）は、足りない兵の絵を多めに焼く
+          隠れを据える(); if (u < 1) 遠.据える(camRef.current, W, H, 向きRef.current, !斜め.入);
+          背中を描く(cv.getContext("2d"), b, 地, W, H, dpr, ts / 1000, 止め || !!仕, 降り2 && u < 1 ? 降り2 : null, terrainRef.current, 地版Ref.current, 遠, { sel: selRef.current, selAll: allRef.current });
+          if (仕) { const 計 = 遠.棚 && 遠.棚.計; if (!計 || !(計.欠 + 計.影欠) || ts - 仕.始 > 8000) { 仕上げRef.current = null; 遠.焼ms = 6; 遠.仕上げ中 = false; } 無地を描く(); }
+        } else if (地 && u < 寄りで動ける境) {
           盤を描く();
           const 板 = 板Ref.current || (板Ref.current = document.createElement("canvas"));
           if (板.width !== cv.width || 板.height !== cv.height) { 板.width = cv.width; 板.height = cv.height; }
@@ -2541,7 +2556,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
             {/* 遠近のある眺めの画布の置き場（下）と、その支度の知らせ。上の画布は透けていて、名札と空模様を描く */}
             {実か.current && <div ref={宿Ref} aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }} />}
             <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block", touchAction: "none", position: "relative" }} />
-            {遠Ref.current && 遠Ref.current.段 === "支度" && !委ね中 && (
+            {遠Ref.current && (遠Ref.current.段 === "支度" || 仕上げRef.current) && !委ね中 && (
               <div className="mn" style={{ position: "absolute", left: "50%", top: "42%", transform: "translate(-50%,-50%)", zIndex: 5, pointerEvents: "none", textAlign: "center",
                 padding: "10px 20px", borderRadius: 8, background: "rgba(40,40,36,.88)", color: "#fff", fontSize: 15, lineHeight: 1.7 }}>
                 戦場を支度しています<div style={{ fontSize: 12, opacity: 0.85 }}>{遠Ref.current.進み}</div>
@@ -2684,8 +2699,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
             {/* 縦に持った画面では、下の欄とつまみの上までを札の場とする（方向キー・釦が欄やつまみに隠れない。上の 下の欄） */}
             {降り段 && 背中Ref.current && (
               <div style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "calc(var(--sheet-h, 0px) + var(--tab-h, 0px))", zIndex: 4, transition: "bottom .25s ease" }}>
-                <SenakaFuda 態={背中Ref.current} b={bRef.current} 段={寄りで動ける ? "地" : 降り段} 止め={bRef.current.phase !== "fight" ? "段" : speed === 0 ? "停止" : ""}
-                  報せら={報せを左上に ? 今の報せ : null} 開戦待ち={開戦待ち} on開戦={開戦する} on寄り={(k) => zoomAt(k)} onLeave={釦で昇る} />
+                <SenakaFuda 態={背中Ref.current} b={bRef.current} 段={寄りで動ける ? "地" : 降り段} 止め={仕上げRef.current ? "" : bRef.current.phase !== "fight" ? "段" : speed === 0 ? "停止" : ""}
+                  報せら={報せを左上に ? 今の報せ : null} 開戦待ち={開戦待ち && !仕上げRef.current} on開戦={開戦する} on寄り={(k) => zoomAt(k)} onLeave={釦で昇る} />
               </div>
             )}
             {wide && (

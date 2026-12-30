@@ -61,6 +61,11 @@ export function 印の筆を作る(G, 盤, 日) {
   /* 地の上の輪（計略「鼓舞」）。半 … 半径（歩） */
   const 輪 = (x, y, 半, 色, 濃, 点) => { const n = 28; let a = null; for (let i = 0; i <= n; i++) { const t = i / n * Math.PI * 2, b = 地(x + Math.cos(t) * 半, y + Math.sin(t) * 半, 0.8); if (a) 線(地線, a, b, 0, 点, 色, 濃, 0, 0.6, 1); a = b; } };
 
+  /* 地の面（水に入る所では水の面）に沿わせた円。背中越しの眺めの、足もとの輪と持ち場の円（hitori/senaka.js）。半 … 半径（歩）、上 … 面からの高さ（歩）、
+     点 … 線の太さ（画面の点）、破 … 点線の [描く節, 空ける節]（無ければ続けて引く） */
+  const 面の丈 = (x, y) => { const h = 丈(x, y), w = 盤.水位 ? 盤.水位(x, y) : -1e9; return w > h ? w : h; };
+  const 地の円 = (x, y, 半, 上, 色, 濃, 点, n = 24, 破 = null) => { let a = null; for (let i = 0; i <= n; i++) { const t = i / n * Math.PI * 2, px = x + Math.cos(t) * 半, py = y + Math.sin(t) * 半, b = [px, 面の丈(px, py) + 上, py]; if (a && !(破 && (i - 1) % (破[0] + 破[1]) >= 破[0])) 線(地線, a, b, 0, 点, 色, 濃, 0, 0.6, 1); a = b; } };
+
   /* 柵の一枚。目 … 眺める所、焦 … 焦（画面の点）、俯 … 見下ろす角の（正弦, 余弦） */
   const 柵の一枚 = (s, 目, 焦, 余弦) => { const L = s.長 || Math.hypot(s.x1 - s.x0, s.y1 - s.y0) || 1, ux = (s.x1 - s.x0) / L, uy = (s.y1 - s.y0) / L, mx = (s.x0 + s.x1) / 2, my = (s.y0 + s.y1) / 2, 尺 = 焦 / Math.max(6, Math.hypot(mx - 目[0], 丈(mx, my) - 目[1], my - 目[2]));
     const 寄 = sm(0.7, 1.5, 尺), 側 = s.side === "P" ? "P" : "E"; let 間 = 杭の間; { const vx = mx - 目[0], vy = my - 目[2], h = Math.hypot(vx, vy) || 1, 奥 = (vx * ux + vy * uy) / h, 見 = Math.hypot((vx * uy - vy * ux) / h, 奥 * Math.min(1, (目[1] - 丈(mx, my)) / Math.hypot(h, 目[1] - 丈(mx, my)))); while (間 * 尺 * Math.max(0.12, 見) < 5.6 && 間 < L) 間 *= 2; }      // 画に映る杭の間が五点より詰まらないように間引く（奥へ延びる柵が、一色の帯に潰れて見えるため）
@@ -89,7 +94,7 @@ export function 印の筆を作る(G, 盤, 日) {
     if (痕.数 !== 前 || !痕送) { 痕.送る(); 痕送 = true; } }; let 痕送 = false;
 
   return {
-    始める() { 地線.数 = 縁線.数 = 木線.数 = 地面.数 = 0; 帯出 = false; }, 枠, 輪, 物の影, 地に引く, 布陣の帯,
+    始める() { 地線.数 = 縁線.数 = 木線.数 = 地面.数 = 0; 帯出 = false; }, 枠, 輪, 地の円, 物の影, 地に引く, 布陣の帯,
     柵を立てる(b, 目線, 焦) { const L = 柵の一覧(); if (!L.length) return; 柵の内を決める(b); const 余弦 = Math.cos(目線.俯 * Math.PI / 180); for (const s of L) 柵の一枚(s, 目線.目, 焦, 余弦); },
     杭を立てる(x, y, 側, 尺, 余弦) { const z = 丈(x, y), H = Math.max(8, 18 / (尺 * Math.max(0.42, 余弦))); 線(縁線, [x, z, y], [x, z + H, y], 1.8, 5, 柵の縁[側], 1, 0, 0.15, 1); 線(木線, [x, z, y], [x, z + H * 0.8, y], 1.5, 3.4, 丸太, 1, 1, 0.22, 0); 線(木線, [x, z + H * 0.8, y], [x, z + H, y], 1.5, 3.4, 柵の頭[側], 1, 1, 0.24, 0); },
     木屑(x, y, 高, 長, 角, 濃) { const z = 丈(x, y) + Math.max(0.2, 高), c = Math.cos(角) * 長, s = Math.sin(角) * 長; 線(木線, [x - c, z - s * 0.5, y - s], [x + c, z + s * 0.5, y + s], 0.7, 1.2, [150, 116, 74], 濃, 0, 0.2, 0); },

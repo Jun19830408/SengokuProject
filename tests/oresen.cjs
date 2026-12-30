@@ -59,9 +59,10 @@ const 歩けない = new Set(['wall', 'gate', 'moat', 'karabori', 'masuwall', 'd
 
 console.log('■ 一、形');
 {
-  let 交 = 0, はみ = 0, 門外 = 0, 短 = 0, 大手 = 0, 同名 = 0, 門数 = 0; const 短い = [];
+  let 交 = 0, はみ = 0, 門外 = 0, 短 = 0, 大手 = 0, 同名 = 0, 門数 = 0; const 短い = [], 天外 = [];
   for (const id of 見本) {
-    const { m } = 盤を立てる(id), 鍵 = new Set();
+    const { m } = 盤を立てる(id), 鍵 = new Set(), 天 = m.天守所;
+    if (!天 || A.隔(m.layers[m.layers.length - 1].形, 天.x, 天.y) > 2 - 天.半) 天外.push(id);
     for (const l of m.layers) {
       const E = l.形.辺; for (let i = 0; i < E.length; i++) for (let j = i + 2; j < E.length; j++) { if (i === 0 && j === E.length - 1) continue; const a = E[i], b = E[j], 横 = (p, x, y) => (x - p.ax) * p.uy - (y - p.ay) * p.ux; if (横(a, b.ax, b.ay) * 横(a, b.bx, b.by) < -1 && 横(b, a.ax, a.ay) * 横(b, a.bx, a.by) < -1) 交++; }
       const 外 = m.layers[l.i - 1]; if (外) for (const [x, y] of l.形.点) if (A.隔(外.形, x, y) > 0.6) はみ++;
@@ -76,6 +77,7 @@ console.log('■ 一、形');
   確('奥の曲輪は、外の曲輪の内に収まる', はみ === 0, `はみ出た角 ${はみ}`);
   確('門は塀の線の上にあり、門の幅の倍ほどはまっすぐ', 門外 === 0 && 短 === 0, `門 ${門数}、外れ ${門外}、辺の足りない所 ${短}　${短い.join('　')}`);
   確('どの輪にも大手が一つあり、門の名は重ならない', 大手 === 0 && 同名 === 0, `${大手} ${同名}`);
+  確('天守の所は、狭い本丸でも塀の内に決まる', !天外.length, 天外.join('・'));
 }
 
 console.log('■ 二、閉じている・三、道');

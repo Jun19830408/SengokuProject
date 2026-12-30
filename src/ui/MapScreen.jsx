@@ -51,7 +51,7 @@ import { 組織の図, 身の上の図 } from "../hitori/Soshiki.jsx";
 /* 風雲モードの主命（上司から下される務め。山賊退治は盤の小さな戦。hitori/shumei.js） */
 import { 主命の月の初め, 主命の月が明けた, 山賊の盤を組む, 山賊退治の果て, 主命の組, 偵察の組, 山賊の月か, 偵察の月か, 山賊の務めを決める,
   山賊退治を任せるか, 任せた山賊退治を裁く, 任せた山賊退治の果て,
-  偵察の的を選ぶ, 偵察の盤を組む, 偵察の果て, 偵察を見合わせる } from "../hitori/shumei.js";
+  偵察の的を選ぶ, 偵察の盤を組む, 偵察の果て, 偵察を見合わせる, 山賊の街道, 偵察の街道 } from "../hitori/shumei.js";
 import { SeaScreen, 海戦を仕立てる } from "./SeaScreen.jsx";
 import { CastleSheet } from "./CastleSheet.jsx";
 import { seatOf } from "./DaimyoSelect.jsx";
@@ -1313,6 +1313,15 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(送る, 0));
     setTimeout(送る, 1000);
   };
+  /* 務めの戦の土地（街道の実際の土地。hitori/tsutome_ba.js）を取り寄せてから始める。取り寄せられないとき（つながっていない・海路しか
+     無い）は、これまでの撒いた野で始める。支度のあいだは、ふだんの合戦と同じ「戦場を支度しています」の窓を出す（下の startBattle と同じ） */
+  const 務めの場を支度する = (街道, 始める) => {
+    const 名 = 街道 && 街道.名;
+    if (!名 || !(場を取り寄せるべきか(名) || 持つ場(名))) { 始める(null); return; }
+    if (場の支度Ref.current) return;
+    場の支度Ref.current = 名; set場の支度(名);
+    Promise.all([場を取り寄せる(名), new Promise((r) => setTimeout(r, 40))]).then(() => { 場の支度Ref.current = null; set場の支度(null); 始める(持つ場(名)); });
+  };
   /* 屋敷の「月を送る」。務めの月なら、先に盤を開く（遊ぶ人の申し出：三か月ごとに山賊との戦い・半年に一度の威力偵察。
      hitori/shumei.js）。威力偵察は、上司が出陣中なら翌月へ、的が無ければ半年先へ見合わせて、そのまま月を送る */
   const 風雲の月送り = (行い) => {
@@ -1323,12 +1332,12 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       const 的 = 偵察の的を選ぶ(g);
       if (!的.城) { 風雲の月を送る(行い, (s) => 偵察を見合わせる(s, 的.訳)); return; }
       const 敵家 = g.factions[的.家] || {};
-      setBattle({
-        出陣前: false, mode: "偵察", b: 偵察の盤を組む(g, 的), armyId: `teisatsu-${g.year}-${g.month}`, castleId: 的.城.id,
+      務めの場を支度する(偵察の街道(g, 的), (元) => setBattle({
+        出陣前: false, mode: "偵察", b: 偵察の盤を組む(g, 的, Math.random, 元), armyId: `teisatsu-${g.year}-${g.month}`, castleId: 的.城.id, 実の戦場: !!元,
         playerIsAtk: true, 一人: { ...風雲の一人(g), 隊id: 偵察の組 }, 行い,
         pName: 家.name, eName: 敵家.name || "", pColor: sideHue(家.color || "#2F5D8C", true), eColor: sideHue(敵家.color || "#B0483C", false),
         place: `${的.城.name}の近く`,
-      });
+      }));
       return;
     }
     /* 三か月ごとの山賊退治（務め）。前の記録の主命（山賊退治）は、これまでどおり「主命に励む」で出る */
@@ -1343,12 +1352,12 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
       return;
     }
     if (務め || 古い主命) {
-      setBattle({
-        出陣前: false, mode: "主命", b: 山賊の盤を組む(g, 務め), armyId: `shumei-${g.year}-${g.month}`, castleId: f.城,
+      務めの場を支度する(山賊の街道(g), (元) => { const 盤 = 山賊の盤を組む(g, 務め, null, 元); setBattle({
+        出陣前: false, mode: "主命", b: 盤, armyId: `shumei-${g.year}-${g.month}`, castleId: f.城, 実の戦場: !!元,
         playerIsAtk: true, 一人: { ...風雲の一人(g), 隊id: 主命の組 }, 行い, 務め,
         pName: 家.name, eName: "山賊", pColor: sideHue(家.color || "#2F5D8C", true), eColor: sideHue("#6B5A48", false),
-        place: `${城 ? 城.name : ""}の近在の山`,
-      });
+        place: `${城 ? 城.name : ""}の${盤.務めの所 || "近在の山"}`,
+      }); });
       return;
     }
     風雲の月を送る(行い);

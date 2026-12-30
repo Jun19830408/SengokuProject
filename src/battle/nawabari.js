@@ -102,12 +102,17 @@ function 普請を据える(m, 縄, 芯) {
   /* 広い所の真ん中へ（中に）、塀に沿って（際に）。値 … 所の良さ。入らなければ、小さくして探し直す */
   const 中に = (l, 次, w, h, 向, 値, 余 = 12) => { for (const k of [1, 0.86, 0.74, 0.62, 0.5, 0.4]) { let 良 = null, 高 = -Infinity; const [x0, y0, x1, y1] = l.形.枠; for (let y = y0 + 10; y < y1; y += 14) for (let x = x0 + 10; x < x1; x += 14) { const v = 値(x, y); if (v > 高 && 空き(l, 次, x, y) > 余 && 置けるか(l, 次, x, y, w * k, h * k, 向, 余)) { 高 = v; 良 = { x, y, w: w * k, h: h * k, 向 }; } } if (良) return 良; } return null; };
   const 際に = (l, 次, w, h, 値, 余 = 6) => { for (const k of [1, 0.84, 0.7, 0.56, 0.44]) { let 良 = null, 高 = -Infinity; const W = w * k, H = h * k; for (const e of l.形.辺) { if (e.L < W * 0.8) continue; for (let s = Math.min(e.L / 2, W / 2 + 14); s <= Math.max(e.L / 2, e.L - W / 2 - 14); s += 18) { const d = 14 + 余 + H / 2 + 2, x = e.ax + e.ux * s - e.nx * d, y = e.ay + e.uy * s - e.ny * d, v = 値(x, y); if (v > 高 && 置けるか(l, 次, x, y, W, H, 沿う(e), 余)) { 高 = v; 良 = { x, y, w: W, h: H, 向: 沿う(e) }; } } } if (良) return 良; } return null; };
+  /* 狭い本丸で、塀ぎわにも真ん中にも天守が入らないとき。台を縮めながら、門の通り道だけを空けて、本丸の内の、門から遠い所へ立てる。それも無ければ、塀からいちばん離れた所へ、入る大きさで立てる */
+  const 狭い所に = (l, 半元, 向, 値) => { const c = Math.cos(向), s = Math.sin(向), [x0, y0, x1, y1] = l.形.枠, 四隅 = [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (const k of [1, 0.86, 0.74, 0.64, 0.55]) { const 半 = Math.max(12, 半元 * k); let 良 = null, 高 = -Infinity; for (let y = y0; y <= y1; y += 8) for (let x = x0; x <= x1; x += 8) { const v = 値(x, y); if (v <= 高 || 四隅.some(([a, b]) => 隔(l.形, x + (a * c - b * s) * 半, y + (a * s + b * c) * 半) > -12)
+      || l.gates.some((g) => { const { u, v: w } = 軸へ(g.軸, x, y); return Math.abs(u) < g.w / 2 + 半 + 4 && w > g.軸.half - 64 - 半 && w < g.軸.half + 20; }) || fac.some((f) => Math.hypot(f.x - x, f.y - y) < f.r + 半 * 1.2 + 4)) continue; 高 = v; 良 = { x, y, 向, w: 半 * 2.2 }; } if (良) return 良; }
+    const p = 内の芯(l.形); return { x: p.x, y: p.y, 向, w: clamp((p.余 - 8) / 1.42, 8, 半元) * 2.2 }; };
   const 建てる = (kind, p) => { if (p) 普請.push({ kind, ...p }); }, 近さ = (x, y, p) => -Math.hypot(x - p.x, y - p.y);
   const 決 = 縄.普請 || [], 決めた = (種, 段) => 決.filter((q) => q.種 === 種 && (q.段 == null || q.段 === 段)).map((q) => ({ x: q.所[0], y: q.所[1], w: q.幅, h: q.奥, 向: q.向 || 0 }));
   /* 本丸 */
   { const 向 = 辺の向き(長い辺(奥.形)), [W, H] = 広さ(奥.形, 向), 小 = Math.min(W, H), 表 = 奥.gates.find((g) => g.大手) || 奥.gates[0], 表口 = 表 ? 軸から(表.軸, 0, 表.軸.half) : 芯, 遠さ = (x, y) => Math.hypot(x - 表口.x, y - 表口.y);
     /* 天守の所。本丸の奥寄り、門からいちばん遠い塀ぎわ。天守の無い城でも、所だけは空けておく */
-    const 半 = clamp(小 * 0.13, 22, 56), 天 = 縄.天守 ? { x: 縄.天守[0], y: 縄.天守[1], 向: 縄.天守[2] ?? 向 } : 際に(奥, null, 半 * 2.3, 半 * 2.3, (x, y) => 遠さ(x, y) + 0.3 * 近さ(x, y, 芯), 8) || 中に(奥, null, 半 * 2.2, 半 * 2.2, 向, (x, y) => 遠さ(x, y), 6); if (天) m.天守所 = { x: 天.x, y: 天.y, 半: 縄.天守 && 縄.天守[3] ? 縄.天守[3] : 天.w ? Math.min(半, 天.w / 2.2) : 半, 向: 天.向 };
+    const 半 = clamp(小 * 0.13, 22, 56), 天 = 縄.天守 ? { x: 縄.天守[0], y: 縄.天守[1], 向: 縄.天守[2] ?? 向 } : 際に(奥, null, 半 * 2.3, 半 * 2.3, (x, y) => 遠さ(x, y) + 0.3 * 近さ(x, y, 芯), 8) || 中に(奥, null, 半 * 2.2, 半 * 2.2, 向, (x, y) => 遠さ(x, y), 6) || 狭い所に(奥, 半, 向, 遠さ); if (天) m.天守所 = { x: 天.x, y: 天.y, 半: 縄.天守 && 縄.天守[3] ? 縄.天守[3] : 天.w ? Math.min(半, 天.w / 2.2) : 半, 向: 天.向 };
     if (決.length) for (const 種 of ["御殿", "蔵", "井戸", "馬屋"]) for (let i = 0; i < n; i++) for (const p of 決めた(種, i)) if (決.some((q) => q.種 === 種 && (q.段 ?? n - 1) === i && q.所[0] === p.x && q.所[1] === p.y)) 建てる(種, p);
     if (!決.some((q) => q.種 === "御殿")) 建てる("御殿", 中に(奥, null, W * 0.46, H * 0.29, 向, (x, y) => 近さ(x, y, 芯)));
     if (!決.some((q) => q.種 === "蔵" && q.段 === n - 1)) 建てる("蔵", 際に(奥, null, W * 0.15, H * 0.10, (x, y) => 0.6 * 遠さ(x, y) + 近さ(x, y, m.天守所 || 芯)));
