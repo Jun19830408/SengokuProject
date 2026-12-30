@@ -93,9 +93,9 @@ export function* 実の盤を量る段(実, 設 = {}) {
   if (城) { const 静 = 城の静かなものを組む(実), V = new Float32Array(建v.length + 静.length); V.set(建v); V.set(静, 建v.length); 建v = V; }      // 城のものは、引いても大きさを変えない（寄v は家と橋のぶんだけ）
   /* 海と湖の水面（jitsu.js 水を据える の板）。川の水面と同じ筆で描く。筆は二つめの値の大きさで縁を透かすので、縁に当たらない値を入れ、
      波の模様は盤の所（x・y）で引く */
-  const 板ら = [...(実.水面 || []), ...(城 ? 水堀の面(実).map((q) => [...q, true]) : [])];      // 城の水堀は、縁を岸の印で切らず、四角のまま張る（際は、掘り下げた地に隠れる）
-  if (板ら.length) { const 川頂 = 水v.length / 7, V = new Float32Array(水v.length + 板ら.length * 28), I = new Uint32Array(水i.length + 板ら.length * 6); V.set(水v); I.set(水i); let p = 水v.length, q = 水i.length, k = 川頂;
-    for (const [x0, x1, y0, y1, 高さ, 堀] of 板ら) { const 広 = 堀 ? 9e4 : 2e5; for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) { V[p++] = x; V[p++] = 高さ - 0.05; V[p++] = y; V[p++] = x; V[p++] = y * 2 / 広; V[p++] = 0.1; V[p++] = 広; } I[q++] = k; I[q++] = k + 1; I[q++] = k + 2; I[q++] = k + 2; I[q++] = k + 1; I[q++] = k + 3; k += 4; }
+  const 板ら = [...(実.水面 || []), ...(城 ? 水堀の面(実).map(([x0, x1, y0, y1, h, 切]) => [x0, x1, y0, y1, h, true, 切]) : [])];      // 城の水堀は、縁を岸の印で切らず、四角のまま張る（際は、掘り下げた地に隠れる。折れ線の縄張りの城では、際の線で切った形 切 が付く）
+  if (板ら.length) { const 川頂 = 水v.length / 7, 点数 = 板ら.reduce((n, q) => n + (q[6] ? q[6].length : 4), 0), V = new Float32Array(水v.length + 点数 * 7), I = new Uint32Array(水i.length + (点数 - 板ら.length * 2) * 3); V.set(水v); I.set(水i); let p = 水v.length, q = 水i.length, k = 川頂;
+    for (const [x0, x1, y0, y1, 高さ, 堀, 切 = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]] of 板ら) { const 広 = 堀 ? 9e4 : 2e5; for (const [x, y] of 切) { V[p++] = x; V[p++] = 高さ - 0.05; V[p++] = y; V[p++] = x; V[p++] = y * 2 / 広; V[p++] = 0.1; V[p++] = 広; } for (let n = 1; n + 1 < 切.length; n++) { I[q++] = k; I[q++] = k + n; I[q++] = k + n + 1; } k += 切.length; }
     水v = V; 水i = I; }
   刻む("水と家と橋"); yield "水と家と橋";
 

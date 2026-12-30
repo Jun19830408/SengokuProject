@@ -56,6 +56,7 @@ import { placeSquads } from "../battle/corps.js";
 import { terrainAt, 実の場, 率いの刻比 } from "../battle/field.js";
 import { MAP } from "../battle/castleMap.js";
 import { 野の道, 淵をかすめる, 渡りの場 } from "../battle/route.js";
+import { 手勢を列に入れる, 手勢を列から出す } from "../battle/juretsu.js";
 
 export const 手勢の数 = { 五人長: 5, 十人長: 10, 五十人長: 50, 百人長: 100, 三百人長: 300 };
 
@@ -496,7 +497,16 @@ export function 手勢を親に付ける(b, c) {
     c.親の座 = 持ち場の内か(親, c) ? 座のずれ(親, c) : { ...c.元の座 };
   }
   c.auto = false;
-  if (c.squads.some((q) => q.engaged && q.men > 0)) { c.従い = false; return; }
+  if (c.squads.some((q) => q.engaged && q.men > 0)) { c.従い = false; 手勢を列から出す(c); return; }
+  /* 上司の隊が、両脇のふさがった街道を縦の列で行くあいだは、手勢も組ごとその列に入る（battle/juretsu.js）。座のままに付くと、
+     街道の脇の森や深田を歩み、上司の隊に遅れた */
+  { const p = 手勢を列に入れる(親, c);
+    if (p) {
+      const d = Math.hypot(p.x - c.x, p.y - c.y);
+      c.追い付き = d > 遠い追い付きの隔 ? 遠い追い付きの倍 : d > 追い付きの隔 ? 追い付きの倍 : null;
+      c.order = "移動"; c.狙い = null; c.向きを保つ = false; c.駆け足 = false; c.pending = null; c.faceTo = null; c.従い = true; c.wp = null; c.tx = p.x; c.ty = p.y;
+      return;
+    } }
   const 座 = c.親の座, 座x = 元x + fx * 座.前 - fy * 座.横, 座y = 元y + fy * 座.前 + fx * 座.横;
   const d = Math.hypot(座x - c.x, 座y - c.y);
   const 親の足 = 親.速 ? Math.hypot(親.速.x, 親.速.y) : 0;

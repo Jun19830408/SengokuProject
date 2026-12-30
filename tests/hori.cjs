@@ -351,7 +351,8 @@ console.log('■ 七、回る隊');
       水 += qs.filter((q) => 堀か(q.x, q.y)).length;
       /* 隊が堀の外にいて、どの橋からも二百歩より離れているあいだ（堀ぎわを回っているあいだ） */
       const 遠い = R.橋.every((B) => { const p = 橋の芯(R, B); return Math.hypot(p.x - c.x, p.y - c.y) > 200; });
-      if (側(R, c.x, c.y) === 2 && 遠い) { 回る見++; 内へ += qs.filter((q) => 側(R, q.x, q.y) !== 2).length; }
+      /* 門に取り付いた後は数えない。雨の日は足が遅く、取り付いてもしばらくは隊の芯が橋から遠いが、先頭の組はもう橋へ出ている */
+      if (取付 == null && 側(R, c.x, c.y) === 2 && 遠い) { 回る見++; 内へ += qs.filter((q) => 側(R, q.x, q.y) !== 2).length; }
     }
     if (取付 != null && b.t > 取付 + 20) break;
   }

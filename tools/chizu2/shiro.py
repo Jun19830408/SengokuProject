@@ -73,7 +73,7 @@ def 一城(id):
         u, v = 裏へ[回](E, S); u, v = u * 倍, v * 倍; 野 = (np.abs(u) < 3600) & (v > 域r) & (v < FH - CY); 縁 = (np.abs(u) < 2600) & (np.abs(v - (FH - CY - 250)) < 60)
         p水, p坂 = float(大水[野].mean()), float((U.斜[野] > .30).mean()); 陣 = (np.abs(u) < 2600) & (v > FH - CY - 1100) & (v < FH - CY); p陣 = float((大水[陣] | (U.斜[陣] > .22)).mean()); q = float(費[縁].min()) / ((FH - CY - 250) / 倍)
         点ら.append((p水 * 3.2 + p坂 * 1.6 + p陣 * 1.8 + max(0, q - 1.1) * .5 + (0, .06, .12, .06)[回], 回, p水, p坂, p陣, q))
-    点, 回, p水, p坂, p陣, q費 = min(点ら); 表 = 表へ[回]; 裏 = 裏へ[回]
+    点, 回, p水, p坂, p陣, q費 = min(点ら) if c.get('回') is None else 点ら[c['回']]; 表 = 表へ[回]; 裏 = 裏へ[回]
     # 縄張りの芯。本丸の芯が、城の所（峰）に重なるように置く
     ox, oy = c['本'] if 坂 > 0 else (0, 0); dE, dS = 表(ox / 倍, oy / 倍); lo -= dE / KX; la += dS / KY; 芯x, 芯y = U.升(lo, la); E, S = (xx - 芯x) * 刻, (yy - 芯y) * 刻; bu, bv = 裏(E, S); bu, bv = bu * 倍 + CX, bv * 倍 + CY
     盤へ = lambda P: [(lambda e, s: (lambda u, v: (u * 倍 + CX, v * 倍 + CY))(*裏(e, s)))((x - 芯x) * 刻, (y - 芯y) * 刻) for x, y in P]

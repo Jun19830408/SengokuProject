@@ -119,25 +119,28 @@ export const 軸の面 = (a) => (a.along === "x" ? (a.sgn > 0 ? "S" : "N") : a.s
 export const 軸へ = (a, dx, dy) => { const ex = dx - a.ox, ey = dy - a.oy; return { u: ex * a.ux + ey * a.uy, v: ex * a.vx + ey * a.vy }; };
 export const 軸から = (a, u, v) => ({ x: a.ox + a.ux * u + a.vx * v, y: a.oy + a.uy * u + a.vy * v });
 
-/* 輪郭の、門のある辺に、門の前の張り出し（枡形の立つ台）を足した輪郭。堀の内の際は、これを外へ広げた線になる。
-   張ら … { a（門の軸）, u0, u1, 深 }。張り出しが辺の端より広ければ、角をまたいで外へ張り出す（出っ張った角だけ） */
+/* 輪郭に、門の前の張り出し（枡形の立つ台）を合わせた輪郭。堀の内の際は、これを外へ広げた線になる。
+   張ら … { a（門の軸）, u0, u1, 深 }。張り出しは、門のある辺より広くてもよい（となりの辺の上や、出っ張った角の外まで、そのまま張り出す） */
+export const 沈み = 12;      // 張り出しの四角を、塀の内へ沈める深さ（わずかに曲がる塀とのあいだに、細い隙間を残さない）
 export function 張り出しを足す(形, 張ら) {
-  const { 辺 } = 形, 足 = 辺.map(() => []);
-  for (const q of 張ら) {
-    const p = 軸から(q.a, (q.u0 + q.u1) / 2, q.a.half); let k0 = 0, 近 = Infinity;
-    辺.forEach((e, k) => { const s = Math.abs((p.x - e.ax) * e.nx + (p.y - e.ay) * e.ny), t = (p.x - e.ax) * e.ux + (p.y - e.ay) * e.uy, 外 = Math.max(0, -t, t - e.L), 傾 = 1 - (e.nx * q.a.vx + e.ny * q.a.vy); const d = s + 外 + 傾 * 60; if (d < 近) { 近 = d; k0 = k; } });
-    足[k0].push(q);
-  }
-  const 点 = [];
-  辺.forEach((e, k) => {
-    const 列 = 足[k].map((q) => { const A = 軸から(q.a, q.u0, q.a.half), B = 軸から(q.a, q.u1, q.a.half), ta = (A.x - e.ax) * e.ux + (A.y - e.ay) * e.uy, tb = (B.x - e.ax) * e.ux + (B.y - e.ay) * e.uy; return { q, t0: Math.min(ta, tb), t1: Math.max(ta, tb), 逆: ta > tb }; }).sort((x, y) => x.t0 - y.t0);
-    if (!列.length || 列[0].t0 > 1) 点.push([e.ax, e.ay]);
-    for (const { q, t0, t1, 逆 } of 列) {
-      const [ua, ub] = 逆 ? [q.u1, q.u0] : [q.u0, q.u1], 足元 = (t) => [e.ax + e.ux * t, e.ay + e.uy * t], 先a = 軸から(q.a, ua, q.a.half + q.深), 先b = 軸から(q.a, ub, q.a.half + q.深);
-      if (t0 > 1) 点.push(足元(t0)); 点.push([先a.x, 先a.y], [先b.x, 先b.y]); if (t1 < e.L - 1) 点.push(足元(t1)); else 点.外れ = k;
-    }
-  });
-  /* 張り出しが辺の終わりより先まで伸びたときは、次の辺の始まりの角を除く（張り出しの角から、そのまま次の辺へつなぐ） */
-  if (点.外れ != null) { const e = 辺[(点.外れ + 1) % 辺.length]; const i = 点.findIndex((p) => p[0] === e.ax && p[1] === e.ay); if (i >= 0) 点.splice(i, 1); }
+  let 点 = 形.点;
+  張ら.forEach((q, j) => { const c = (u, v) => { const p = 軸から(q.a, u, q.a.half + v); return [p.x, p.y]; }, 深 = q.深 + j * 0.11, 底 = -沈み - j * 0.13; 点 = 合わせる(点, 時計回り([c(q.u0, 底), c(q.u0, 深), c(q.u1, 深), c(q.u1, 底)])); });      // 同じ塀に並ぶ二つの門の張り出しは、縁がぴたり重なると交わりが求まらない。ごくわずかに変える
   return 輪郭を作る(点);
+}
+const 面積2 = (点) => { let 面 = 0; for (let i = 0; i < 点.length; i++) { const p = 点[i], q = 点[(i + 1) % 点.length]; 面 += p[0] * q[1] - q[0] * p[1]; } return 面; }, 時計回り = (点) => (面積2(点) < 0 ? 点.slice().reverse() : 点);
+const 点の内か = (点, [x, y]) => { let 内 = false; for (let i = 0, j = 点.length - 1; i < 点.length; j = i++) { const a = 点[i], b = 点[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) 内 = !内; } return 内; };
+/* 二つの輪郭（どちらも時計回り。Q は出っ張りだけの形）を合わせた、外まわりの点。交わる所ごとに、外を通るほうへ乗り換えて一周する。
+   入り隅をまたいで中に穴が残るときは、いちばん大きな一周（外まわり）を取る */
+function 合わせる(P, Q) {
+  const 交 = [];
+  P.forEach((a, i) => { const b = P[(i + 1) % P.length], rx = b[0] - a[0], ry = b[1] - a[1]; Q.forEach((c, j) => { const d = Q[(j + 1) % Q.length], sx = d[0] - c[0], sy = d[1] - c[1], 外 = rx * sy - ry * sx; if (Math.abs(外) < 1e-9) return; const t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / 外, s = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / 外; if (t > 0 && t < 1 && s > 0 && s < 1) 交.push({ i, t, j, s, p: [a[0] + rx * t, a[1] + ry * t] }); }); });
+  if (!交.length) return P;
+  const 列 = (S, k, t) => S.flatMap((p, i) => [{ p, i }, ...交.filter((c) => c[k] === i).sort((a, b) => a[t] - b[t])]), A = 列(P, "i", "t"), B = 列(Q, "j", "s"), 済 = new Set(); let 良 = P, 広 = 0;
+  A.forEach((始, k0) => {
+    if (始.t != null || 済.has(始) || 点の内か(Q, 始.p)) return;
+    const 出 = []; let 今 = A, k = k0;
+    for (let n = 0; n < 2 * (A.length + B.length); n++) { const q = 今[k]; 出.push(q.p); 済.add(q); if (q.t != null) { 今 = 今 === A ? B : A; k = 今.indexOf(q); } k = (k + 1) % 今.length; if (今 === A && k === k0) break; }
+    const 面 = 面積2(出); if (面 > 広) { 広 = 面; 良 = 出; }
+  });
+  return 良;
 }

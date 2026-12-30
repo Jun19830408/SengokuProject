@@ -41,8 +41,26 @@ export function 当時にする(実) {
     const h = 内[o] - 位[W.番[q]], k = Math.hypot(細(i + 4, j) - 細(i - 4, j), 細(i, j + 4) - 細(i, j - 4)) / (8 * s), v = (1 - sm(260, 420, d + n1(x / 260, y / 260) * 240)) * (1 - sm(6.5, 11, h)) * (1 - sm(0.035, 0.07, k)) * (1 - 柴[o] / 60) * (1 - 森[o] / 60), v2 = 実.野 ? Math.max(v * (1 - 0.95 * (実.野.平[o] / 255) * sm(0.3, 0.7, 実.野.高[o] / 255)), 野耕 * (1 - 柴[o] / 60) * (1 - 森[o] / 60)) : v; 田[o] = 255 * clamp(v2, 0, 1); if (v2 > 0.5) 田数++; }
   実.田 = 田; 実.当時の計 = { 林の前: +(前 / 森.length).toFixed(3), 林の後: +(後 / 森.length).toFixed(3), 草山: +(草 / 森.length).toFixed(3), 田: +(田数 / 森.length).toFixed(3) }; return 実; }
 
-/* 田の印を、乙の透け（いっぱいで半分）に書く */
-export function 田を描く(乙, 実, mk) { const g = 乙.getContext("2d", { willReadFrequently: true }), w = 乙.width, h = 乙.height, D = g.getImageData(0, 0, w, h), a = D.data, { gw, gh, s, 田 } = 実; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = clamp(i / mk / s, 0, gw - 1.001), y = clamp(j / mk / s, 0, gh - 1.001), p = x | 0, q = y | 0, u = x - p, v = y - q, o = q * gw + p; const k = (田[o] * (1 - u) + 田[o + 1] * u) * (1 - v) + (田[o + gw] * (1 - u) + 田[o + gw + 1] * u) * v; a[(j * w + i) * 4 + 3] = 255 - k * 0.5; } g.putImageData(D, 0, 0); }
+/* 深田。田のうち、いちばん近い流れか湖の水の位から、高さが一歩（一m）に届かない、水の抜けにくい低い所。人も馬も足を取られ、街道の脇にあれば
+   隊は道の上を縦に進むほかない（battle/juretsu.js）。沖田畷のような「田の中の一本道」を出すためのもので、どの田が深田だったかの記録に
+   よるものではない（仮）。街道ごとの戦場だけ（michiba.js の 設.深田） */
+const 深田の高さ = 1, 深田の隔 = 700;
+export function 深田を量る(実) {
+  const { gw, gh, s, 内, 田, 川位, 水 } = 実; if (!田) return null;
+  const N = gw * gh, D = new Float32Array(N).fill(1e9), W = new Float32Array(N), 斜 = s * Math.SQRT2; let 有 = false;
+  for (let o = 0; o < N; o++) { const w = 川位 ? 川位[o] : NaN; if (w === w) { D[o] = 0; W[o] = w; 有 = true; } else if (水 && 水[o] > 127) { D[o] = 0; W[o] = 内[o] + 1; 有 = true; } }
+  if (!有) return null;
+  const 見る = (o, p, k) => { if (D[p] + k < D[o]) { D[o] = D[p] + k; W[o] = W[p]; } };
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const o = j * gw + i; if (i) 見る(o, o - 1, s); if (j) { 見る(o, o - gw, s); if (i) 見る(o, o - gw - 1, 斜); if (i < gw - 1) 見る(o, o - gw + 1, 斜); } }
+  for (let j = gh - 1; j >= 0; j--) for (let i = gw - 1; i >= 0; i--) { const o = j * gw + i; if (i < gw - 1) 見る(o, o + 1, s); if (j < gh - 1) { 見る(o, o + gw, s); if (i < gw - 1) 見る(o, o + gw + 1, 斜); if (i) 見る(o, o + gw - 1, 斜); } }
+  const 粗 = new Float32Array(N), 深 = new Uint8Array(N); for (let o = 0; o < N; o++) if (田[o] > 60 && D[o] < 深田の隔) 粗[o] = 255 * (1 - sm(深田の高さ - 0.25, 深田の高さ + 0.25, 内[o] - W[o])) * (1 - sm(深田の隔 - 120, 深田の隔, D[o]));
+  /* 細かな起伏で縁が千切れないように、まわり三升で均す */
+  for (let j = 1; j < gh - 1; j++) for (let i = 1; i < gw - 1; i++) { const o = j * gw + i; if (田[o] <= 60) continue; let 和 = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) 和 += 粗[o + b * gw + a]; 深[o] = 和 / 9; }
+  return 実.深田 = 深;
+}
+
+/* 田の印を、乙の透け（いっぱいで半分）に書く。深田は、その下の半分（四半まで）に書く */
+export function 田を描く(乙, 実, mk) { const g = 乙.getContext("2d", { willReadFrequently: true }), w = 乙.width, h = 乙.height, D = g.getImageData(0, 0, w, h), a = D.data, { gw, gh, s, 田 } = 実; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = clamp(i / mk / s, 0, gw - 1.001), y = clamp(j / mk / s, 0, gh - 1.001), p = x | 0, q = y | 0, u = x - p, v = y - q, o = q * gw + p; const k = (田[o] * (1 - u) + 田[o + 1] * u) * (1 - v) + (田[o + gw] * (1 - u) + 田[o + gw + 1] * u) * v; let 深 = 0; if (実.深田 && k > 127) { const F = 実.深田; 深 = ((F[o] * (1 - u) + F[o + 1] * u) * (1 - v) + (F[o + gw] * (1 - u) + F[o + gw + 1] * u) * v) * sm(127, 200, k); } a[(j * w + i) * 4 + 3] = 255 - k * 0.5 - 深 * 0.25; } g.putImageData(D, 0, 0); }
 
 /* 筆。田の色を足し、柴の地を明るめにする。季 … 「秋」は実った稲と刈り跡（関ヶ原。旧暦九月）、「夏」は苗を植えて間もない水の田（長篠。旧暦五月） */
 const 田の季 = {
@@ -58,9 +76,10 @@ uniform float u_px;vec4 線値;
 vec4 外の線(vec2 p){vec3 d=24.-textureLod(u_wl,(p-u_wq.xy)/u_wq.zw,0.).rgb*32.;float 歩=distance(vec3(p.x,0.,p.y),u_cam)/u_px,広=clamp(歩*.62-1.4,0.,9.),境=max(2.,歩*.6);float 切=smoothstep(0.,14.,length(max(vec2(0.),max(-p,p-u_f))));vec3 q=1.-smoothstep(vec3(-境),vec3(境),d-vec3(広,広,広*.6)-vec3(1.5,0.,2.));return vec4(q*切,min(min(d.x,d.y),d.z)-広);}
 #endif
 `;
-const 里の田畑 = `float 乱数(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}
+const 里の田畑 = `float 田縁=0.,田籤=1.,田水=0.;
+float 乱数(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}
 vec3 田の色(vec2 p,vec3 g,float k){if(k<.02)return g;vec2 z=textureLod(u_noise,p/2300.+.23,3.5).rg-.5,y=textureLod(u_noise,p/700.+.61,4.5).ba-.5;vec2 q=mat2(.978,.208,-.208,.978)*p+z*210.+y*34.;vec2 B=floor(q/96.),b=q-B*96.;float h1=乱数(B),h2=fract(h1*37.7),h3=fract(h1*91.3);vec2 e=min(b,96.-b);float 外縁=min(e.x,e.y);if(h1<.5)b=b.yx;
-float 段=h2<.45?5.:h2<.8?6.:4.,h=96./段,行=floor(b.y/h),割=乱数(B+vec2(行,3.7)),列数=割<.34?1.:割<.80?2.:3.,幅=96./列数,列=floor(b.x/幅);vec2 f=vec2(b.x-列*幅,b.y-行*h);float 縁=min(min(f.x,幅-f.x),min(f.y,h-f.y)),r=乱数(B*7.+vec2(列,行)*3.1+.5),r2=fract(r*17.31);
+float 段=h2<.45?5.:h2<.8?6.:4.,h=96./段,行=floor(b.y/h),割=乱数(B+vec2(行,3.7)),列数=割<.34?1.:割<.80?2.:3.,幅=96./列数,列=floor(b.x/幅);vec2 f=vec2(b.x-列*幅,b.y-行*h);float 縁=min(min(f.x,幅-f.x),min(f.y,h-f.y)),r=乱数(B*7.+vec2(列,行)*3.1+.5),r2=fract(r*17.31);田縁=min(縁,外縁-1.2);田籤=fract(r*53.77);
 vec4 広=textureLod(u_noise,p/520.+.17,1.5),粒=textureLod(u_noise,p/23.,0.);float 刈=smoothstep(-.06,.06,(広.r-.5)*1.5+(r2-.5)*.62+(h3-.5)*.42);
 vec3 穂=mix(vec3(.205,.176,.068),vec3(.262,.222,.092),r)*(.88+.24*粒.r),跡=mix(vec3(.176,.158,.086),vec3(.214,.190,.106),r)*(.86+.28*粒.g),蘖=mix(vec3(.128,.150,.056),vec3(.160,.174,.070),r);跡=mix(跡,蘖,smoothstep(.40,.72,広.g+(r-.5)*.3));vec3 c=mix(穂,跡,刈),草地=vec3(.112,.132,.050);
 #ifdef TOOKU
@@ -69,6 +88,10 @@ float 畦=(1.-smoothstep(.4,2.6,縁))*.42,路=(1.-smoothstep(.8,3.6,外縁))*.62
 float 畦=(1.-smoothstep(.40,1.15,縁))*.80,路=(1.-smoothstep(1.2,2.3,外縁))*.92;
 #endif
 c=mix(c,草地,畦);c=mix(c,mix(草地,vec3(.205,.180,.110),step(.62,h3)),路);return mix(g,c,smoothstep(.34,.60,k)*.95);}
+/* 深田。水の抜けない低い田。暗い泥の色にし、およそ半分の田は、畦のあいだに水を張る（田縁・田籤 … 田の色 が決めた、畦までの隔たりと一枚ごとの籤）。
+   田水 … 水面の度。細かな草や土の絵を重ねず、低い眺めほど空を映す（下の 地面） */
+vec3 深田の色(vec2 p,vec3 g,float k){vec4 a=textureLod(u_noise,p/211.+.37,0.),b=textureLod(u_noise,p/47.+.11,0.);float 度=smoothstep(.20,.75,k),張=smoothstep(-.02,.05,.34+(a.g-.5)*1.1+.22*smoothstep(.5,1.,k)-田籤),水=張*smoothstep(.5,1.9,田縁+(b.r-.5)*3.)*(1.-.55*smoothstep(.60,.72,b.b)*smoothstep(.45,.6,a.b));
+vec3 泥=g*vec3(.60,.64,.60)+vec3(.004,.007,.008),鏡=vec3(.092,.118,.122)*(.86+.28*b.g);田水=水*度;return mix(g,mix(泥,鏡,水),度);}
 vec3 畑の色(vec2 p,vec3 g,float k){if(k<.02)return g;vec2 z=textureLod(u_noise,p/1700.+.41,3.5).rg-.5;vec2 q=mat2(.891,-.454,.454,.891)*p+z*240.;float 行=floor(q.y/29.),幅=26.+36.*fract(sin(行*217.3)*7531.7),x=q.x/幅+5.*fract(sin(行*91.7)*31337.1),列=floor(x);vec2 f=vec2(fract(x)*幅,fract(q.y/29.)*29.);float 縁=min(min(f.x,幅-f.x),min(f.y,29.-f.y)),r=乱数(vec2(列,行)*1.7+.3),r2=fract(r*23.17),r3=fract(r*7.93);
 vec3 土=mix(vec3(.146,.120,.070),vec3(.204,.170,.098),r2),菜=mix(vec3(.094,.126,.048),vec3(.150,.170,.070),r2),枯=vec3(.224,.200,.108),c=r<.42?土:r<.74?菜:枯;
 #ifdef TOOKU
@@ -96,18 +119,21 @@ float g=abs(fract(u/2.1)-.5),帯=min(1.,step(abs(f-.18),.035)+step(abs(f-.50),.0
 export const 当時の筆を作る = (季, 里 = false, 城 = false) => { const 出 = { ...筆元.実の筆 }, 直す = (a, b) => { let n = 0; for (const k of Object.keys(出)) if (typeof 出[k] === "string" && 出[k].includes(a)) { 出[k] = 出[k].split(a).join(b); n++; } if (!n) throw new Error("筆の直す所が無い: " + a.slice(0, 60)); };
   if (城) { 直す(`uniform sampler2D u_noise;void main(){vec3 m=normalize(n);vec2 q=vec2(v.x*abs(m.z)`, `uniform sampler2D u_noise;` + 城の材 + `void main(){vec3 m=normalize(n);vec2 q=vec2(v.x*abs(m.z)`); 直す(`}else c*=.90+.2*e.b;`, `}else if(k.a<4.5)c*=.90+.2*e.b;else c=城の色(c,k.a,v,m,a,b,e,D);`); }
   if (城) 直す(`vec3 庭=so*vec3(.86,.88,.90);`, `vec3 庭=so*vec3(.64,.655,.67);`);      // 城の中の土は、踏み固めて少し暗い
-  直す(`0.,村`, 里 ? `clamp((1.-m.a)*2.,0.,1.),村` : `clamp((1.-m.a)*2.,0.,1.),村`);
+  直す(`0.,村`, 里 ? `clamp((1.-m.a)*2.,0.,1.)+clamp((.49-m.a)*4.2,0.,1.),村` : `clamp((1.-m.a)*2.,0.,1.),村`);      // 一を越えた分は、深田の度
   /* 街道ごとの戦場（里）は、畑も塗り、盤の外の田と畑は、外の印（u_wt。赤と緑。hirano.js 盤の外の草木）から塗る。青は、海と湖の印（chikei_jitsu.js） */
-  直す(`g=mix(g,g*vec3(.50,.62,.58)+vec3(.004,.010,.008),w.z);`, 里 ? `{vec2 of=max(vec2(0.),max(-p,p-u_f));float 内=1.-smoothstep(0.,30.,length(of)),田k=w.z,畑k=clamp((1.-textureLod(u_m1,p/u_f,0.).a)*2.,0.,1.);
+  直す(`g=mix(g,g*vec3(.50,.62,.58)+vec3(.004,.010,.008),w.z);`, 里 ? `{vec2 of=max(vec2(0.),max(-p,p-u_f));float 内=1.-smoothstep(0.,30.,length(of)),深k=clamp(w.z-1.,0.,1.)*内,田k=min(w.z,1.),畑k=clamp((1.-textureLod(u_m1,p/u_f,0.).a)*2.,0.,1.);
 #ifdef SOTO
 vec4 外田=textureLod(u_wt,(p-u_wr.xy)/u_wr.zw,0.);田k=mix(外田.r,田k,内);畑k=mix(外田.g,畑k,内);
 #endif
-g=田の色(p,g,田k);g=畑の色(p,g,畑k);}` : `if(w.z>.02){float 外れ=length(max(vec2(0.),max(-p,p-u_f)));g=田の色(p,g,w.z*(1.-smoothstep(20.,230.,外れ+(textureLod(u_noise,p/310.,0.).r-.5)*min(外れ,160.))));}`);      // 関ヶ原と長篠は、縁の田の色が帯になって外へ延びないように、縁の先で切れ切れに消す
+g=田の色(p,g,田k);if(深k>.02)g=深田の色(p,g,深k);g=畑の色(p,g,畑k);}` : `if(w.z>.02){float 外れ=length(max(vec2(0.),max(-p,p-u_f)));g=田の色(p,g,w.z*(1.-smoothstep(20.,230.,外れ+(textureLod(u_noise,p/310.,0.).r-.5)*min(外れ,160.))));}`);      // 関ヶ原と長篠は、縁の田の色が帯になって外へ延びないように、縁の先で切れ切れに消す
   /* 田。川筋に沿わない升目でも並びが揃いすぎないよう、広い斑で曲げた升に畦を引く。遠くから見る一枚では畦を太く薄くする */
   /* 里の街道と小道は、草に埋もれて途切れないように、道の土をはっきり出す（幅の狭い小道も、芯の土は必ず残す） */
   if (里) 直す(`float e=d+(a.r-.5)*6.+(b.g-.5)*5.;float 土=1.-smoothstep(-8.,6.,e);`, `float e=d+(a.r-.5)*5.+(b.g-.5)*4.;float 土=max(1.-smoothstep(-6.5,7.,e),(1.-smoothstep(.4,3.0,d+(a.r-.5)*3.4))*.70);`);
   /* 盤の外の道と川。盤の内の道の絵は、縁から先へ真っすぐ延びてしまうので、縁ですぐ消す */
   出.外面 = 出.外面.replace(`uniform vec4 u_wr;`, `uniform vec4 u_wr;uniform sampler2D u_wt,u_wl;uniform vec4 u_wq;`); 直す(`vec4 地の色(vec2 p,vec3 n,float 凹,`, 外の線筆 + `vec4 地の色(vec2 p,vec3 n,float 凹,`);
+  /* 深田の水面。焼いた絵の透けを、草〇〜土〇.八・水一と読む */
+  if (里) { 直す(`return vec4(c,max(t,max(w.w*.82,w.x*.9)));}`, `return vec4(c,mix(max(t,max(w.w*.82,w.x*.9))*.8,1.,田水*(1.-t)*(1.-w.x)*(1.-w.w)));}`);
+    直す(`mix(vec3(1.),texture(u_soil,p/13.).rgb/u_ms,.75),c.a);o=vec4(調(霞(c.rgb/.55*g,v)),1.);`, `mix(vec3(1.),texture(u_soil,p/13.).rgb/u_ms,.75),min(c.a*1.25,1.));float 水=smoothstep(.86,.97,c.a);vec3 色=c.rgb/.55*mix(g,vec3(1.),水);if(水>.004){vec3 d=normalize(v-u_cam);色=mix(色,空色(vec3(d.x,abs(d.y),d.z))*.62,水*(.03+.80*pow(1.-max(-d.y,0.),4.)));}o=vec4(調(霞(色,v)),1.);`); }
   直す(`float q=1.-smoothstep(-10.,200.,ol);`, `float q=1.-smoothstep(0.,16.,ol);`);
   直す(`vec4 k=度(p),w=岸(p);mat2 r1`, `vec4 k=度(p),w=岸(p);
 #ifdef SEN

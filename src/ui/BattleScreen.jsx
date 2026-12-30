@@ -22,6 +22,7 @@ import { 伏せ場を探す, 伏兵に置ける, 伏兵の策士, 退かせる, 
 import { 合戦の問いに答える, 指図の縛り, 筋書きの覚え } from "../battle/kassen.js";
 import { 朝の受け持ちを決める } from "../battle/defense.js";
 import { 要所を探る } from "../battle/kaname.js";
+import { 縦列中 } from "../battle/juretsu.js";
 /* 合戦の効果音（効果音取り込みの手引き「三」）。理からは鳴らさず、ここから鳴らす */
 import { 効果を鳴らす, 兵の音を掛ける, 効果を止める, 音の列を鳴らす, 下知の音, 陣形の音, 地の名, 一人ずつの先の隊, 終わりの締め } from "./senoto.js";
 /* 一人働き（武将一人プレイ）のつなぎ。いまは撮る道具・試しの覗き口（window.__一人働き）を据えるだけ */
@@ -1899,6 +1900,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
                   const v = selC.足割 != null && b.t - selC.足割刻 < 0.5 ? selC.足割 : 野の足(selC.地 || terrainAt(selC.x, selC.y));
                   return v > 0.955 && v < 1.045 ? "" : `（足は平地の${v < 0.1 ? (v * 100).toFixed(1).replace(/\.0$/, "") : Math.round(v * 100)}％）`;
                 })()}
+                {縦列中(selC) ? "／狭い道を縦の列で進む" : ""}
                 {selC.chargeT > 0 ? `／突撃中 残${Math.ceil(selC.chargeT)}秒（攻め強・守り弱）` : ""}
                 {selC.reformT > 0 ? `／陣形替え中 残${Math.ceil(selC.reformT)}秒` : ""}
                 {selC.faceTo != null ? "／回頭中" : ""}

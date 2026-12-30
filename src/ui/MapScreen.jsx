@@ -1902,13 +1902,13 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
 
     /* 布陣の地を選ぶ（GDD 8.1）。
 
-       森・林・川・集落に陣は敷かない。木立の中で隊を組めば出るのに手間取り、
-       村を踏めば民が逃げ、川は言うまでもない。
+       森・林・川・集落・深田に陣は敷かない。木立の中で隊を組めば出るのに手間取り、
+       村を踏めば民が逃げ、川と深田は言うまでもない。
        丘と山は、頂ではなく麓に構える。頂から降りるには時が要る。
        置けぬ地に当たったら、そのまわりを少しずつ探して、初めに見つかった
        置ける所へ寄せる。どこも駄目なら、元の所にそのまま置く（街道の実際の戦場の、水の上だけは別。下）。 */
-    /* 後ろの三つは、街道の実際の戦場だけにある地（山の森・急な斜面・小川） */
-    const 避ける地 = new Set(["forest", "wood", "village", "river", "deep", "ford", "marsh", "hill", "sakamichi", "yamamori", "kyushamen", "ogawa", "fukami"]);
+    /* 後ろの五つは、街道の実際の戦場だけにある地（山の森・急な斜面・小川・川の深み・深田） */
+    const 避ける地 = new Set(["forest", "wood", "village", "river", "deep", "ford", "marsh", "hill", "sakamichi", "yamamori", "kyushamen", "ogawa", "fukami", "fukada"]);
     /* 街道の実際の戦場では、街道の通る陸と地続きの所だけに置く（離れ小島や、盤の外でしかつながらない岬に置かない） */
     const 良 = (x, y) => x > 30 && y > 30 && x < FIELD.w - 30 && y < FIELD.h - 30
       && !避ける地.has(terrainAt(x, y)) && (!街道の場 || 陸続きか(街道の場, x, y));

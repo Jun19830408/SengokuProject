@@ -236,9 +236,9 @@ export function 城の段(形, 水堀) {
       else if (d < t + 出城.堀) { const 掘 = Math.min(1, (d - t) / 7, (t + 出城.堀 - d) / 7), 渡 = (Y > 0 && Math.abs(X - 出城.門[0].off) <= 出城.門[0].w * 0.8) || (Y < 0 && Math.abs(X - 出城.口.off) <= 出城.口.w * 0.8); if (!渡) v = -12 * 掘; } }
     return v; };
 }
-/* 起こした盤（八歩おき）の、城のところの高さを書き入れる。素 … 引き伸ばしたばかりの、襞も川の掘り込みも無い高さ */
-export function 城の段を付ける(V, 素, gw, gh, s, 形, 地) {
-  if (形.折) return 折の段を付ける(V, 素, gw, gh, s, 形, 地);
+/* 起こした盤（八歩おき）の、城のところの高さを書き入れる。素 … 引き伸ばしたばかりの、襞も川の掘り込みも無い高さ。川の縁 … 升ごとの、川の岸からの隔たり（川の中は負） */
+export function 城の段を付ける(V, 素, gw, gh, s, 形, 地, 川の縁 = null) {
+  if (形.折) return 折の段を付ける(V, 素, gw, gh, s, 形, 地, 川の縁);
   const { x: cx, y: cy } = 形, 段 = 城の段(形, 地.水堀), 余 = 150, i0 = Math.max(0, Math.floor((cx - 形.外[0] - 余) / s)), i1 = Math.min(gw - 1, Math.ceil((cx + 形.外[0] + 余) / s)), 下 = Math.max(形.外[1], 形.出城 ? 形.出城.y + 形.出城.hh + 40 + 形.出城.堀 : 0), j0 = Math.max(0, Math.floor((cy - 形.外[1] - 余) / s)), j1 = Math.min(gh - 1, Math.ceil((cy + 下 + 余) / s)), w = i1 - i0 + 1, h = j1 - j0 + 1, 台 = new Float32Array(w * h);
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const o = j * gw + i, x = i * s - cx, y = j * s - cy, d = 城の隔たり(形, x, y), b = d <= 30 ? 素[o] : mix(素[o], V[o], sm(30, 120, d)); 台[(j - j0) * w + i - i0] = b; V[o] = b + (d < 1 ? 段(x, y) : 0); }
   const 台丈 = (x, y) => { const a = clamp(x / s - i0, 0, w - 1.001), b = clamp(y / s - j0, 0, h - 1.001), i = a | 0, j = b | 0, u = a - i, v = b - j, o = j * w + i; return (台[o] * (1 - u) + 台[o + 1] * u) * (1 - v) + (台[o + w] * (1 - u) + 台[o + w + 1] * u) * v; };

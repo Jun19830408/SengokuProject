@@ -56,12 +56,16 @@ export function 折の土(実) {
   return { 矩ら: [], 形ら, 筋ら: 折の道(形) };
 }
 
-/* 水堀の水面。[x0, x1, y0, y1, 高さ] の升の並び（四角の城の四つの板と同じ入れ物）。升は、堀の帯に掛かるものだけ */
+/* 水堀の水面。[x0, x1, y0, y1, 高さ, 切り口] の升の並び（はじめの五つは、四角の城の四つの板と同じ入れ物）。升は、堀の帯に掛かるものだけ。
+   切り口 … 堀の外の際をまたぐ升を、際の線で切った形（点の並び。またがない升には無い）。遠くの地の網は粗く、際の土が低く抜けるので、升のままだと、角が堀の外へのこぎりの歯のように出る */
 const 水の升 = 28;
 export function 折の水面(実) {
-  const { 形, 水位, 台丈 } = 実.城, 出 = [], 済 = new Set(), 余 = 水の升 * Math.SQRT1_2; for (const R of 形.輪ら) { if (!R.水) continue; const [x0, y0, x1, y1] = R.形.枠, 外 = R.内 + R.幅 + 余, l = 形.層[R.層];
-    const h = 形.平 ? 水位 : Math.min(...ぐるり(R.形, R.内 + R.幅 / 2, 60).map((p) => 台丈(p.x + 形.x, p.y + 形.y))) + l.下 - 3.4;
-    for (let j = Math.floor((y0 - 外) / 水の升); j * 水の升 < y1 + 外; j++) for (let i = Math.floor((x0 - 外) / 水の升); i * 水の升 < x1 + 外; i++) { const 印 = j * 4096 + i; if (済.has(印)) continue; const d = 隔(R.形, (i + 0.5) * 水の升, (j + 0.5) * 水の升) - R.内; if (d < -10 - 余 || d > R.幅 + 余 || (R.外枠 && 隔(R.外枠, (i + 0.5) * 水の升, (j + 0.5) * 水の升) > 余)) continue; 済.add(印); 出.push([形.x + i * 水の升, 形.x + (i + 1) * 水の升, 形.y + j * 水の升, 形.y + (j + 1) * 水の升, h]); } }
+  const { 形, 水位, 台丈 } = 実.城, 出 = [], 済 = new Set(), 余 = 水の升 * Math.SQRT1_2, 位ら = new Map(); for (const R of 形.輪ら) if (R.水) 位ら.set(R, 形.平 ? 水位 : Math.min(...ぐるり(R.形, R.内 + R.幅 / 2, 60).map((p) => 台丈(p.x + 形.x, p.y + 形.y))) + 形.層[R.層].下 - 3.4);
+  for (const [R, h] of 位ら) { const [x0, y0, x1, y1] = R.形.枠, 外 = R.内 + R.幅 + 余, 同 = [...位ら.keys()].filter((Q) => Math.abs(位ら.get(Q) - h) < 0.01), 際 = (x, y) => Math.min(...同.map((Q) => 隔(Q.形, x, y) - Q.内 - Q.幅));      // 際 … 同じ高さの水面の、外の際からの隔たり（堀の内は負）
+    for (let j = Math.floor((y0 - 外) / 水の升); j * 水の升 < y1 + 外; j++) for (let i = Math.floor((x0 - 外) / 水の升); i * 水の升 < x1 + 外; i++) { const 印 = j * 4096 + i; if (済.has(印)) continue; const d = 隔(R.形, (i + 0.5) * 水の升, (j + 0.5) * 水の升) - R.内; if (d < -10 - 余 || d > R.幅 + 余 || (R.外枠 && 隔(R.外枠, (i + 0.5) * 水の升, (j + 0.5) * 水の升) > 余)) continue; 済.add(印);
+      const 角 = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => [a * 水の升, b * 水の升]), 値 = 角.map(([x, y]) => 際(x, y)); if (値.every((v) => v > 0)) continue;
+      const 切 = 値.some((v) => v > 0) ? 角.flatMap((p, k) => { const q = 角[(k + 1) % 4], a = 値[k], b = 値[(k + 1) % 4], t = a / (a - b); return [...(a <= 0 ? [p] : []), ...(a > 0 !== b > 0 ? [[mix(p[0], q[0], t), mix(p[1], q[1], t)]] : [])]; }).map(([x, y]) => [形.x + x, 形.y + y]) : null;
+      出.push([形.x + i * 水の升, 形.x + (i + 1) * 水の升, 形.y + j * 水の升, 形.y + (j + 1) * 水の升, h, ...(切 ? [切] : [])]); } }
   return 出;
 }
 

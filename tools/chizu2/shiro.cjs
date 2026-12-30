@@ -17,7 +17,7 @@ const { CASTLES, ROADS, buildCastleMap, layoutCastleField, 書き手, 読み手,
 const 所 = JSON.parse(fs.readFileSync(path.join(__dirname, 'shiro_koko.json'), 'utf8'));
 const 城 = {}; for (const c of CASTLES) { const p = 所[c.id]; if (!p) { console.error('shiro_koko.json に無い城：' + c.id); process.exit(1); }
   const m = layoutCastleField(buildCastleMap({ ...c, 出城: null }), { 広く: true, 城id: c.id, 種: 7 }), 本 = m.layers[m.layers.length - 1];
-  城[c.id] = { 名: c.name, 国: c.kuni, 経: p.経, 緯: p.緯, 坂: m.坂, 本: [Math.round(本.ox || 0), Math.round(本.oy || 0)], 域r: Math.round(m.域.r) }; }
+  城[c.id] = { 名: c.name, 国: c.kuni, 経: p.経, 緯: p.緯, ...(p.回 == null ? {} : { 回: p.回 }), 坂: p.据 ? 0 : m.坂, 本: p.据 ? [0, 0] : [Math.round(本.ox || 0), Math.round(本.oy || 0)], 域r: Math.round(m.域.r) }; }
 const 城道 = path.join(仮, 'shiromichi.json'); fs.writeFileSync(城道, JSON.stringify({ 城, 道: ROADS }));
 function 詰める(id) {
   const 元 = JSON.parse(fs.readFileSync(path.join(仮, id, 'moto.json'), 'utf8')), 値 = 元.層.map((L) => { const B = fs.readFileSync(path.join(仮, id, L.名 + '.bin')); return L.林 ? Uint8Array.from(B) : new Int16Array(new Uint8Array(B).buffer); });

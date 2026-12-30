@@ -181,17 +181,20 @@
   {"名":"御坊の発電所の島","経":135.151,"緯":33.859},
   {"名":"姫路の港の切れ端","経":134.665,"緯":34.774}
  ],
+ "川の筋": {
+  "s_kushiro":{"川3":{"幅":68.2,"点":[[4048,7476,6.1],[3736,7075,6.1],[3666,6756,5.9],[4220,6032,5.7],[4287,5798,5.7],[4181,5586,5.7],[3827,5230,5.3],[3803,4916,4.6],[4404,4196,3.3],[4572,3556,3.3],[4938,3076,3.3],[5648,2388,3.3],[6368,2066,3.3],[7568,1995,1.8],[8368,1785,0.3]]}}
+ },
  "川幅": {
+  "s_kushiro":{"川4":8},"s_nakagusuku":{"川3":8},
   "edo--tamanawa":{"川5":8,"川6":8},"hasuike--himenono":{"川4":8},"ishiyama--kishiwada":{"川3":8,"川6":8},"ishiyama--takaya":{"川5":34.1},"iwaya--kishitake":{"川3":8},
   "kagomori--itajima":{"川3":8},"kasugayama--negoshi":{"川5":8},"katsuyama_k--kounkoji":{"川2":8},"kawagoe--takiyama":{"川3":8},"kokura--umagatake":{"川4":8,"川5":8},
   "kouyama--shibushi":{"川6":8},"kuwana--nagashima":{"川2":8,"川3":8,"川5":8},"matsugashima--toba":{"川4":8,"川5":14.3},"matsumae--esashi":{"川3":8,"川6":8},
   "mihara--kannabe":{"川3":8},"negoroji--kishiwada":{"川6":8},"nochiseyama--miyazu":{"川4":8},"odawara--tamanawa":{"川3":8},"ojio--tenjinyama":{"川3":28.1},
-  "okou--aki":{"川3":8},"oshamanbe--sizunai":{"川1":8,"川4":8,"川6":8},"otaru--ishikari":{"川4":8},"s_abashiri":{"川2":8,"川3":8},"s_esashi":{"川4":8},"s_funai":{"川5":8},
+  "okou--aki":{"川3":8},"oshamanbe--sizunai":{"川1":8,"川4":8,"川6":8},"otaru--ishikari":{"川4":8},"s_abashiri":{"川2":8,"川3":8},"s_esashi":{"川4":8},
   "s_hanakuma":{"川3":8},"s_hikuma":{"川4":8},"s_hirado":{"川4":83.1},"s_iki":{"川2":8},"s_itajima":{"川6":8},"s_kanaishi":{"川1":8,"川2":8},"s_katsuyama_n":{"川3の2":8},
-  "s_kawanoe":{"川2":8,"川5":8,"川5の2":8},"s_kishiwada":{"川5":69.9},"s_kokura":{"川4":8,"川9":8},"s_kozukata":{"川6":31.4},"s_kuniyoshi":{"川2":8,"川4":8},
-  "s_kushiro":{"川2":68.2,"川4":8},"s_kuwana":{"川2":8,"川2の2":8,"川2の3":8},"s_matsugashima":{"川10":8},"s_miyako":{"川3":8},"s_miyazaki_e":{"川4":8},"s_miyazu":{"川3":8},
+  "s_kawanoe":{"川2":8,"川5":8,"川5の2":8},"s_kishiwada":{"川5":69.9},"s_kokura":{"川4":8,"川9":8},"s_kozukata":{"川6":31.4},"s_kuniyoshi":{"川2":8,"川4":8},"s_kuwana":{"川2":8,"川2の2":8,"川2の3":8},"s_matsugashima":{"川10":8},"s_miyako":{"川3":8},"s_miyazaki_e":{"川4":8},"s_miyazu":{"川3":8},
   "s_motoyama":{"川3":8},"s_nagashima":{"川1":8,"川1の2":8,"川1の3":8,"川2":8,"川6":8,"川7の2":26.4},"s_nemuro":{"川1":8},"s_nochiseyama":{"川6":8},"s_oki":{"川2":8,"川5の2":8},
-  "s_omura":{"川6":8},"s_otaru":{"川6":8,"川7":60.5},"s_rumoi":{"川2":8},"s_saika":{"川6":8},"s_shibushi":{"川6":8,"川6の2":8},"s_sizunai":{"川4":8},"s_soya":{"川2":100.7},
+  "s_omura":{"川6":8},"s_otaru":{"川6":8,"川7":60.5},"s_rumoi":{"川2":8},"s_saika":{"川6":8},"s_sizunai":{"川4":8},"s_soya":{"川2":100.7},
   "s_tahara":{"川3":8,"川3の2":8},"s_takebeyama":{"川6":16.5},"s_toba":{"川3":8},"s_uozu":{"川5":25.9},"s_usuki":{"川4":8},"s_yoita":{"川3":16.0},"s_yonago":{"川2":8,"川3":23.1},
   "sakurao--kuragake":{"川5":8},"shurijo--nakagusuku":{"川2":8,"川3":8},"tachibanayama--kishitake":{"川5":8},"takebeyama--miyazu":{"川6":9},"tamanawa--misaki":{"川1":8,"川2":8},
   "tsutagatake--tachibanayama":{"川2":8,"川5":8},"uozu--matsukura":{"川4":34.1},"wakae--takaya":{"川3":34.1},"yamabuki--miyake":{"川3":8},
