@@ -1105,8 +1105,18 @@ export function 音を積む(b, 音) {
   if (列.length > 8) 列.shift();
 }
 
-export function issueOrder(b, c, patch, { 即 } = {}) {
+/* 伏せている隊が、木立を出て動き出す。姿を見せて歩き、出てから 不意の秒 のうちに敵へ百五十歩まで寄せれば、隠れて待った伏兵と同じに
+   敵の士気と隊列を削る（engine.js 伏兵の段）。軍議の伏兵が飛び出すとき（sakusen.js）と、遊ぶ人が伏せた隊へ行き先のある下知をしたときに呼ぶ。
+   もとは、敵が百五十歩まで来ないかぎり足が出ず、飛び出せと命じても、隊は森の中に残った。値は仮 */
+export const 不意の秒 = 12;
+export function 伏せを出る(b, c) { if (c.ambush && !c.revealed) { c.revealed = true; c.不意 = b.t + 不意の秒; } }
+const 伏せたまま = new Set(["待機", "転回", "守備", "密集防御"]);
+
+export function issueOrder(b, c, patch, { 即, 作戦 } = {}) {
   if (!c || c.dead || c.destroyed) return;
+  /* 軍議の作戦（sakusen.js）で動いている隊は、作戦のほかから下知を受けたところで作戦から外れ、その下知に従う。布陣のあいだに手ずから
+     行き先のある下知を受けた隊は、作戦に加えない */
+  if (!作戦) { c.作戦中 = false; if (b && b.phase === "deploy" && !AI_ISSUING && c.side === "P" && patch && patch.order && patch.order !== "待機" && patch.order !== "転回") c.作戦外 = true; }
   c.pinned = false;                      // 命令を受けたら門の前の据え置きを解く
   /* 退きの印は、別の下知で解ける（GDD 8.3）。
 
@@ -1125,6 +1135,7 @@ export function issueOrder(b, c, patch, { 即 } = {}) {
     c.筋の下知 = null;                                // 筋書きの下知（kassen.js 筋書きで命じる）も、手ずからの下知で取りやめる
     c.引き取り = null;                                // 出城からの引き取りも、別の下知で取りやめる
     if (b) b.手出し = b.t;                            // 遊ぶ側が手を出した刻（膠着の見極めに使う）
+    if (b && b.phase !== "deploy" && patch.order && !伏せたまま.has(patch.order)) 伏せを出る(b, c);
   }
   if (!patch.keepPath) { c.wp = null; c.手渡り = null; }      // 新たな命令は道順を打ち消す（川の渡り方の覚え（engine.js 手の渡り）も）
   const apply = () => Object.assign(c, patch);
@@ -1358,10 +1369,11 @@ export function setAiIssuing(v) { AI_ISSUING = v; }
 
 // 委任された隊はAIが差配する。委任は隊ごとに入り切りでき、
 // プレイヤーが命令を出した瞬間に解ける。
-export const delegated = (b, c) => c.side !== "P" || c.auto;
+// 軍議の作戦（sakusen.js）で動いている隊（c.作戦中）には、はじめの動きが済むまで采配も手を出さない。
+export const delegated = (b, c) => !c.作戦中 && (c.side !== "P" || c.auto);
 /* 遊ぶ人が手ずから動かしている隊か。委ねた隊・敵の隊・任を負って出ている分遣・上司の隊について歩む手勢・崩れた隊と退く隊は含まない。
    手ずからの隊は、指した所へまっすぐ進む（川の浅瀬や橋へ、勝手には回らない。battle/engine.js 手の渡り） */
-export const 手ずからか = (b, c) => c.side === "P" && !c.auto && !(c.detach && c.task) && !c.上司に付く && !(c.手勢 && c.従い) && !c.routed && !c.withdraw;
+export const 手ずからか = (b, c) => c.side === "P" && !c.auto && !c.作戦中 && !(c.detach && c.task) && !c.上司に付く && !(c.手勢 && c.従い) && !c.routed && !c.withdraw;
 
 /* 盤の内へ引き戻す（GDD 8.1）。
 

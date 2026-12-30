@@ -1579,7 +1579,7 @@ export function buildNav(m) {
     const 掛かる = (x0, y0, x1, y1) => { for (let q = 1; q < 6; q++) { const t = terrainAt(x0 + (x1 - x0) * q / 6, y0 + (y1 - y0) * q / 6); if (t === "moat" || t === "karabori") return true; } return false; };
     堀継[k] = (掛かる(x, y, x + CS, y) ? 1 : 0) | (掛かる(x, y, x, y + CS) ? 2 : 0) | (掛かる(x, y, x + CS, y + CS) ? 4 : 0) | (掛かる(x + CS, y, x, y + CS) ? 8 : 0);
   }
-  m.nav = { CS, w, h, ok, eR, eD, 重, 際, 堀継, x0: X0, y0: Y0 };
+  m.nav = { CS, w, h, ok, eR, eD, 重, 際, 堀継, x0: X0, y0: Y0, 折: !!m.折 };
   return m.nav;
 }
 
@@ -1703,9 +1703,14 @@ export function navPath(m, x0, y0, x1, y1) {
      向こうの升目から道が始まり、隊は塀の外から内の地点へ向かって塀に当たり、
      横へ滑った。委任した隊は道を毎秒引き直すので、そのたびにまた塀の向こうから
      始まり、観音寺城では外郭の塀の外を西へ這い続けた。見える格子が無いときだけ、
-     これまでどおり輪の順で拾う。 */
+     これまでどおり輪の順で拾う。
+
+     己のいる升目が通れる所でも、中ほどが塀の向こうなら使わない（折れ線の縄張りだけ。塀に接する升目だけを見る）。斜めの塀のすぐ外に
+     立つ隊の升目の中ほどが、塀の内に入ることがある。道がそこから始まると、隊は塀へ向かったまま一歩も出られず、八秒ごとに引き直しても
+     同じ道になった。葛尾城では、本丸の門の番に当たった隊がこうなり、あとの十隊が三百秒近く順番を待ったまま、残り六十二人の城を落とせずに終わった */
   const near = (i0, j0, x, y) => {
-    if (ok[j0 * w + i0]) return j0 * w + i0;
+    const k0 = j0 * w + i0;
+    if (ok[k0] && (!nv.折 || nv.際[k0] !== 1 || 見通せる(x, y, X0 + i0 * CS + CS / 2, Y0 + j0 * CS + CS / 2))) return k0;
     let 見え = -1, 見え隔 = Infinity, 輪の先 = -1;
     for (let r = 1; r <= 6; r++) {
       for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
@@ -1719,7 +1724,7 @@ export function navPath(m, x0, y0, x1, y1) {
       }
       if (見え >= 0) return 見え;
     }
-    return 輪の先;
+    return ok[k0] ? k0 : 輪の先;
   };
   const S = near(ix(x0), iy(y0), x0, y0), T = near(ix(x1), iy(y1), x1, y1);
   if (S < 0 || T < 0) return null;
@@ -1840,13 +1845,14 @@ export function navPath(m, x0, y0, x1, y1) {
 
 // 所（x, y）の升目。升目の中ほどが壁や堀に掛かっていれば、塀を挟まずに見える
 // 近くの升目を取る（塀の脇に立つ組を、塀の向こうの升目に数えないため）。
+// 折れ線の縄張りでは、通れる升目でも、塀に接していて中ほどが塀の向こうなら、同じように近くの升目を取る（上の navPath の near と同じわけ）。
 export function 流れの升(nv, x, y) {
   const { CS, w, h, ok } = nv;
   const X0 = nv.x0 || 0, Y0 = nv.y0 || 0;
   /* 格子の外（広い盤の城山の外）は升を持たない */
   if (x < X0 || y < Y0 || x >= X0 + w * CS || y >= Y0 + h * CS) return -1;
-  const i0 = clamp(Math.floor((x - X0) / CS), 0, w - 1), j0 = clamp(Math.floor((y - Y0) / CS), 0, h - 1);
-  if (ok[j0 * w + i0]) return j0 * w + i0;
+  const i0 = clamp(Math.floor((x - X0) / CS), 0, w - 1), j0 = clamp(Math.floor((y - Y0) / CS), 0, h - 1), k0 = j0 * w + i0;
+  if (ok[k0] && !(nv.折 && nv.際[k0] === 1)) return k0;
   /* 見通しを量るので重い（小谷城のような山城では、城攻めの一刻の二割近くがここに
      掛かった）。四歩四方ごとに覚えておく。塀は十歩あるので、四歩の升が塀の両側に
      跨ることはない。門が破れて格子が作り直されれば、覚えも新しくなる。 */
@@ -1854,7 +1860,7 @@ export function 流れの升(nv, x, y) {
   const 鍵 = Math.floor(y / 4) * 8192 + Math.floor(x / 4);
   const 前 = 覚.get(鍵);
   if (前 !== undefined) return 前;
-  let best = -1, bd = Infinity;
+  let best = ok[k0] && 見通せる(x, y, X0 + i0 * CS + CS / 2, Y0 + j0 * CS + CS / 2) ? k0 : -1, bd = Infinity;
   for (let r = 1; r <= 2 && best < 0; r++) {
     for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
       if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
@@ -1864,6 +1870,7 @@ export function 流れの升(nv, x, y) {
       if (d < bd && 見通せる(x, y, cx, cy)) { bd = d; best = j * w + i; }
     }
   }
+  if (best < 0 && ok[k0]) best = k0;
   覚.set(鍵, best);
   return best;
 }

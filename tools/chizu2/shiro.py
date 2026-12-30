@@ -29,7 +29,9 @@ from michi import 地, 間引, 川筋, 枚, 覆いの枚, g_, D, 控, 出
 def 覆いを読む(名, w, s, e, n, 細):
     """ESA WorldCover を、一度を 細 升に割った升で読む（枚をまたいでもよい。枚の無い所は海）。控えを使う"""
     p = f'{控}/{名}.npz'
-    if os.path.exists(p): q = np.load(p); return q['a'], q['b']
+    if os.path.exists(p):                                                     # 城の所を移したあとは、前の所の控えでは足りない。足りなければ取り直す
+        q = np.load(p); b = q['b']; 余 = 300 / 111000
+        if b[0] < w + 余 and b[1] < s + 余 and b[2] > e - 余 and b[3] > n - 余: return q['a'], b
     gw, gh = round((e - w) * 細), round((n - s) * 細); a = np.zeros((gh, gw), np.uint8)
     for la in range(math.floor(s / 3) * 3, math.floor(n / 3) * 3 + 1, 3):
         for lo in range(math.floor(w / 3) * 3, math.floor(e / 3) * 3 + 1, 3):

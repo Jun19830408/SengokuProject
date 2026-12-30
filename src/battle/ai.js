@@ -360,7 +360,7 @@ function 岸から射る(c, tgt, sx, sy) {
 
    道を引き直すのは、行き先が大きく変わったときと、六秒ごと。毎瞬引き直すと
    升目の目地で道が揺れ、隊が左右に振れる。 */
-function 寄せ道を引く(b, c, sx, sy) {
+export function 寄せ道を引く(b, c, sx, sy) {
   const 直 = Math.hypot(sx - c.x, sy - c.y);
   /* 目前なら道は要らない――ただし、その目と鼻の先が淵であれば話は別である。
      十歩先の水を渡るにも、瀬は瀬である。近いからと真っすぐ入れば、
@@ -409,7 +409,7 @@ function 寄せ道を引く(b, c, sx, sy) {
 }
 
 // 二点を結ぶ線が淵を跨ぐか。近間でも、水を挟むなら道を引く。
-function 淵を跨ぐ(x0, y0, x1, y1) {
+export function 淵を跨ぐ(x0, y0, x1, y1) {
   if (!hasRiver() && !RIVERS.length) return false;     // 筋書きの野は折れ線の川を持つ
   if (実の場 && 実の場.渡り && 実の場.渡り.跨ぐ所(x0, y0, x1, y1) >= 0) return true;      // 川の深み（battle/jitsu/watari.js。幅十五〜二十五歩なので、細かく見る）
   const n = 6;
@@ -981,12 +981,14 @@ export function battleAI(b) {
      筋書きの一戦（関ヶ原）では掛けない――そちらは史実の布陣で始まり、
      本陣の進退は分岐のほうで決まる。天下分け目は同じ「筋書きの野」に乗って
      いるが、布陣は史実ではなく盤の成り行きで決まるので、こちらは掛ける
-     ――当主が本陣に座っている以上、旗を守る手当てが要る。 */
+     ――当主が本陣に座っている以上、旗を守る手当てが要る。
+     軍議の作戦で列に残って戦っている総大将（前に立つ）には掛けない。敵はいつも目の前にいるので、掛けると、近い二隊がそろって総大将の前の敵へ
+     引き返し、横に並んだ列がすぐに崩れた。兵が半ばを割るなどして後ろへ下がれば、常のとおり守る */
   if (!MAP && (!b.筋書き || b.分け目)) {
     for (const side of ["P", "E"]) {
       for (const o of alive) if (o.side === side) o.本陣を守る = false;
       const 大将 = alive.find((c) => c.side === side && c.gen.lord && !c.detach && !c.routed && !c.withdraw);
-      if (!大将) continue;
+      if (!大将 || 大将.前に立つ) continue;
       const 間 = 520 * Math.sqrt(fieldScale());
       const 迫 = alive.filter((o) => o.side !== side && !o.routed && !o.withdraw
         && Math.hypot(o.x - 大将.x, o.y - 大将.y) < 間);
@@ -1075,7 +1077,9 @@ export function battleAI(b) {
        敵が崩れて勝ちが見えたら、大将も前へ出る。武勇と統率のある将ほど早く出る。
        片軍が三隊に満たないときは掛けない――二隊しかいない戦で大将が下がれば、
        残る一隊で戦うことになる。 */
-    if (c.gen.lord && !MAP && !b.筋書き && !c.withdraw) {
+    /* 軍議で作戦を決めた軍では、総大将も列に残って戦うことがある（sakusen.js 列に残す）。兵が半ばを割るか、士気が四十を切れば、常のとおり後ろへ下がる */
+    if (c.前に立つ && (corpsMen(c) < corpsMax(c) * 0.5 || c.morale < 40)) c.前に立つ = false;
+    if (c.gen.lord && !c.前に立つ && !MAP && !b.筋書き && !c.withdraw) {
       /* 預かる隊へ帰る組下の組（hitori/kumishita.js 出した組を見る）は戦列に数えない。数えると、大将は組のうしろに構え、組は
          大将の隊へ帰ろうとするので、互いに待って寄せなかった（組をみな別の隊にして大将の隊について歩ませていたころ、千二百の
          大将の隊から組を三つ分けると、九百の敵に寄せずに攻めあぐねた） */

@@ -2957,6 +2957,44 @@ export function drawBattle(ctx, b, sel, terrainCanvas, cam, W, H, dpr, selAll, �
     陰: (c, x, y) => 縮 < 1 && 隠れの際(x, y) < 画の縦(x, y) - 6 });
 }
 
+/* 軍議で選んだ作戦の絵（battle/sakusen.js 作戦の絵）。布陣のあいだだけ、隊の行く先を破線の矢で、伏兵の隠れる所を輪で示す。
+   盤の点を画面へ写してから引くので、どの眺めでも同じ太さに見える。長い線は細かく割って、遠近と起伏に沿わせる。
+   添える字は、隊の旗と名札に掛からない所を選んで書き、書いた所を返す（名札のほうも、そこを避けて置く） */
+function 作戦の絵を描く(ctx, 絵, S, 隊ら = []) {
+  const 縁 = "rgba(255,255,255,0.92)", 藍 = "#1F5FA8", 朱 = "#B5372B", 橙 = "#D98A12";
+  const 点ら = (線) => { const 出 = []; for (let i = 0; i < 線.length; i++) { const a = 線[Math.max(0, i - 1)], z = 線[i], n = i ? Math.max(1, Math.ceil(Math.hypot(z.x - a.x, z.y - a.y) / 90)) : 1; for (let k = 1; k <= n; k++) 出.push(S(a.x + (z.x - a.x) * k / n, a.y + (z.y - a.y) * k / n)); } return 出; };
+  const 引く = (P) => { ctx.beginPath(); let 続 = false; for (const p of P) { if (!p) { 続 = false; continue; } if (続) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); 続 = true; } ctx.stroke(); };
+  ctx.save(); ctx.lineCap = "butt"; ctx.lineJoin = "round";
+  for (const 線 of 絵.線) {
+    const P = 点ら(線), 色 = 線.敵 ? 朱 : 藍, 太 = 線.敵 ? 2.2 : 4;
+    ctx.setLineDash([]); ctx.strokeStyle = 縁; ctx.lineWidth = 太 + 3; 引く(P);
+    ctx.setLineDash(線.敵 ? [6, 6] : [11, 7]); ctx.strokeStyle = 色; ctx.lineWidth = 太; 引く(P); ctx.setLineDash([]);
+    const 先 = P[P.length - 1]; let 元 = null; for (let i = P.length - 2; i >= 0 && 先; i--) if (P[i] && Math.hypot(P[i][0] - 先[0], P[i][1] - 先[1]) > 9) { 元 = P[i]; break; }
+    if (!先 || !元) continue;
+    const a = Math.atan2(先[1] - 元[1], 先[0] - 元[0]), 長 = 線.敵 ? 10 : 15;
+    ctx.beginPath(); ctx.moveTo(先[0] + Math.cos(a) * 長 * 0.6, 先[1] + Math.sin(a) * 長 * 0.6);
+    for (const s of [1, -1]) ctx.lineTo(先[0] - Math.cos(a + s * 0.62) * 長, 先[1] - Math.sin(a + s * 0.62) * 長);
+    ctx.closePath(); ctx.lineWidth = 3; ctx.strokeStyle = 縁; ctx.stroke(); ctx.fillStyle = 色; ctx.fill();
+  }
+  for (const r of 絵.輪) {
+    let P = []; for (let i = 0; i <= 28; i++) { const a = i / 28 * Math.PI * 2; P.push(S(r.x + Math.cos(a) * r.r, r.y + Math.sin(a) * r.r)); }
+    const 芯 = S(r.x, r.y); if (!芯 || P.some((p) => !p)) continue;
+    const 半 = Math.max(...P.map((p) => Math.abs(p[0] - 芯[0]))); if (半 < 15) P = P.map((_, i) => [芯[0] + Math.cos(i / 28 * Math.PI * 2) * 15, 芯[1] + Math.sin(i / 28 * Math.PI * 2) * 11]);   // 引いた眺めでも、指で押せる大きさに
+    ctx.globalAlpha = r.選 ? 1 : 0.8; ctx.strokeStyle = 縁; ctx.lineWidth = r.選 ? 7 : 5; 引く(P); ctx.strokeStyle = 橙; ctx.lineWidth = r.選 ? 4 : 2.2; 引く(P);
+    if (r.選) { ctx.fillStyle = "rgba(217,138,18,0.20)"; ctx.fill(); } ctx.globalAlpha = 1;
+  }
+  ctx.font = "600 13px 'Hiragino Sans',sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = 4; ctx.strokeStyle = 縁;
+  const 跡 = [], 旗 = 絵.名.length ? 隊ら.map((c) => S(c.x, c.y)).filter(Boolean) : [];
+  for (const n of 絵.名) {
+    const p = S(n.x, n.y); if (!p) continue;
+    const 半 = ctx.measureText(n.文).width / 2 + 4, 当 = ([x, y]) => 旗.filter(([u, v]) => Math.abs(u - x) < 半 + 44 && y > v - 50 && y - 14 < v + 14).length;
+    const [x, y] = [[0, 30], [0, -24], [0, 58], [0, -56], [半 + 44, 6], [-半 - 44, 6], [0, 88], [0, -88], [半 + 44, 50], [-半 - 44, 50]].map(([dx, dy]) => [p[0] + dx, p[1] + dy]).reduce((m, q) => (当(q) < 当(m) ? q : m));
+    ctx.strokeText(n.文, x, y); ctx.fillStyle = n.色 || "#A9670A"; ctx.fillText(n.文, x, y); 跡.push([x - 半, y - 13 - 16, 半 * 2, 17]);
+  }
+  ctx.restore();
+  return 跡;
+}
+
 /* 標識（馬印・名札・士気の帯・狙い札）を、画面の点で描く。盤の眺め（上の drawBattle）と、遠近のある眺め（battle/jitsu/enkin.js）の
    両方が使う。眺 … { S（盤の所 → 画面の点。映らない所なら null）, W, H, sel, selAll, shown（奥から手前へ並べた隊）,
      倍(c, 点)（その所の一歩が何点か）, 人で(c, 点)（兵を一人ずつ描いているか）, 所(c)（絵の本陣の所）, 陰(c, x, y)（山の陰か）,
@@ -2975,7 +3013,7 @@ export function 標識を描く(ctx, b, 眺) {
      隊が六十を超える盤（関ヶ原）では、名札が中央で折り重なって一枚も読めない。
      置き場を上へ（足りねば下へ）ずらして、空いている所へ逃がす。
      置き場が見つからなければ、そのまま重ねて描く――名が消えるよりはましである。 */
-  const 札の跡 = [];
+  const 札の跡 = b.作戦の絵 && b.phase === "deploy" ? 作戦の絵を描く(ctx, b.作戦の絵, S, shown) : [];
   const 札の場 = (x0, y, w, h) => {
     for (const dy of [0, -17, 17, -34, 34, -51, 51, -68, 68]) {
       const x = 柵をよける(x0, y + dy, w);           // 縦に立つ柵を避けた横の所（下の 縦柵）

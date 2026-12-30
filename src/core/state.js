@@ -269,6 +269,7 @@ export function initState(player) {
        一兆通りあれば、人ひとりの持つ数枚の記録がぶつかることはない。 */
     卓: `t${Math.floor(Math.random() * 1e12).toString(36)}`,
     player, year: 1546, month: 4,
+    救援の検め: true,      // 援軍に出した先を攻め取った扱いにする誤り（govern/kaesu.js）は、この版で始めた盤には起きない
     factions,
     castles: 馬と鉄砲を配る(assignKokuCap(CASTLES.map((c) => ({
       ...c, x: px(c.lon), y: py(c.lat),

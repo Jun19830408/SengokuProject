@@ -231,7 +231,7 @@ export function reinforceOffers(g, from, target, 大将) {
    捌く）で起きるので、当主が国主のいる国へ帰った月は、月が明けるまで当主と
    国主が同じ国に並んで見えた。実測では大友義鑑が久留米城へ帰った一五四七年
    五月がそれである。当主が動いたその場で検めれば、そういう月は生じない。 */
-function 当主が入れば役を繕う(s, fid) {
+export function 当主が入れば役を繕う(s, fid) {
   if (!fid || !(s.factions || {})[fid]) return;
   /* 役が剥がれたなら、黙って剥がない（GDD 6.4）。
 
@@ -1333,7 +1333,7 @@ export function 攻めを控えるか(s, 家, castle) {
   return !!castle && (s.攻め控え || []).some((q) => q.家 === 家 && q.城 === castle.id && q.主 === castle.faction
     && 通し月(s) - q.月 <= 攻めを控える月);
 }
-function 攻めを控えさせる(s, 家, castle) {
+export function 攻めを控えさせる(s, 家, castle) {
   const 今 = 通し月(s);
   s.攻め控え = [...(s.攻め控え || []).filter((q) => 今 - q.月 <= 攻めを控える月 && !(q.家 === 家 && q.城 === castle.id)),
     { 家, 城: castle.id, 主: castle.faction, 月: 今 }];

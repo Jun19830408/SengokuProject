@@ -11,7 +11,9 @@
      六、城攻め … 采配どうしで攻めると、外の輪の門から順に破れ、四.七倍の寄せ手なら三日のうちに落ちる。組は堀に落ちない
      七、矢倉 … いくつ届いても、いちどきに射るのは二つぶんまで（同じ所に置いた隊の損を、矢倉が一つのときと、みなあるときで比べる）
      八、添えた縄 … 手で書いた三城のほかは、縄張りが土地の元（公開の置き場の ba/s_<id>.json）に添えてある。その城も同じ決まりで立つ。
-         土地の元が無ければ四角の縄張りに戻る。内の門は、城の中でつながっている外の門が破れて初めて寄せられる */
+         土地の元が無ければ四角の縄張りに戻る。内の門は、城の中でつながっている外の門が破れて初めて寄せられる
+     九、塀ぎわ … 塀のすぐ外に立つ隊の升目の中ほどが、塀の内に入っていても、道は隊から見える所から始まる。門の番に当たった隊が
+         途中で動けなくなれば、二十秒ほどで次の隊に番を譲る（もとは番を持ったまま止まり、あとの隊がみな待ち続けた） */
 const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
@@ -24,8 +26,8 @@ fs.writeFileSync(entry,
 + 'export { 隔, 軸から } from "../src/battle/kuruwa.js";\n'
 + 'export { 城の野を組む } from "../src/battle/jitsu/shiroba.js";\n'
 + 'export { FIELD, fieldScale, terrainAt, passable, setFieldKind, setFieldSeed, 橋を落とす } from "../src/battle/field.js";\n'
-+ 'export { buildCastleMap, layoutCastleField, setBattleMap, 寄せ手の陣, 付城を据える, axisOf, toUV, fromUV, gatePos, gateOpenU, gateReachable, 門の輪, routeToCastleGate, castleTerrainAt, 曲輪の隔, 本丸への道 } from "../src/battle/castleMap.js";\n'
-+ 'export { makeCorps, placeSquads, corpsMen } from "../src/battle/corps.js";\n'
++ 'export { buildCastleMap, layoutCastleField, setBattleMap, 寄せ手の陣, 付城を据える, axisOf, toUV, fromUV, gatePos, gateOpenU, gateReachable, 門の輪, routeToCastleGate, castleTerrainAt, 曲輪の隔, 本丸への道, buildNav, navPath, 流れの升, 見通せる } from "../src/battle/castleMap.js";\n'
++ 'export { makeCorps, placeSquads, corpsMen, 門へ向かわせる, issueOrder } from "../src/battle/corps.js";\n'
 + 'export { createBattle, stepBattle, 夜を明かす, 寄せ手の夜の思案, 兵糧攻めに移る, 城攻めの日数 } from "../src/battle/engine.js";\n'
 + 'export { 寄せる道のり } from "../src/battle/castleMap.js";\n'
 + 'export { 城方の隊を立てる } from "../src/battle/defense.js";\n'
@@ -140,6 +142,48 @@ console.log('■ 五、段');
   確('奥の曲輪ほど高い', 逆.length === 0, 逆.join('　'));
   確('本丸は平ら', 凸凹.length === 0, 凸凹.join('　'));
   確('門の前は登って来られる緩さ', 急.length === 0, 急.join('　'));
+}
+
+console.log('■ 九、塀ぎわ');
+{
+  let 所数 = 0, 升違い = 0, 道数 = 0; const 塀へ = [];
+  for (const id of 見本) {
+    const { m } = 盤を立てる(id); for (const g of m.gates) { g.broken = true; g.hp = 0; } m.nav = null;      // 門を開けておく（閉じたままだと、塀の内からは道が無い）
+    const nv = A.buildNav(m), { CS, w, h, ok, 際 } = nv, 陣 = A.寄せ手の陣(m, 0, 3);
+    for (let k = 0; k < w * h; k++) {
+      if (!ok[k] || 際[k] !== 1) continue;
+      const i = k % w, j = (k / w) | 0, cx = nv.x0 + i * CS + CS / 2, cy = nv.y0 + j * CS + CS / 2;
+      for (const [a, c] of [[-8, -8], [8, -8], [-8, 8], [8, 8], [0, -9], [0, 9], [-9, 0], [9, 0]]) {
+        const x = cx + a, y = cy + c;
+        if (!A.passable(x, y) || A.見通せる(x, y, cx, cy) || Math.hypot(x - m.cx, y - m.cy) > m.域.r) continue;      // 升目の中ほどが塀の向こうにある所だけ
+        所数++;
+        const q = A.流れの升(nv, x, y), 見える = [-1, 0, 1].some((dj) => [-1, 0, 1].some((di) => (di || dj) && ok[(j + dj) * w + i + di] && A.見通せる(x, y, cx + di * CS, cy + dj * CS)));
+        if (見える && !A.見通せる(x, y, nv.x0 + (q % w) * CS + CS / 2, nv.y0 + ((q / w) | 0) * CS + CS / 2)) 升違い++;
+        if (見える && 所数 % 3 === 0) { const 道 = A.navPath(m, x, y, 陣.x, 陣.y); if (道 && 道.length) { 道数++; if (!A.見通せる(x, y, 道[0].x, 道[0].y)) 塀へ.push(`${id} ${Math.round(x)},${Math.round(y)}`); } }
+      }
+    }
+    A.setBattleMap(null);
+  }
+  確('升目の中ほどが塀の向こうにある所では、塀のこちらの升目を取る', 所数 >= 40 && 升違い === 0, `所 ${所数}、違い ${升違い}`);
+  確('そこから引いた道は、塀へ向かって始まらない', 道数 >= 12 && 塀へ.length === 0, `道 ${道数}　${塀へ.slice(0, 5).join('　')}${塀へ.length > 5 ? ` ほか${塀へ.length - 5}` : ''}`);
+
+  /* 門の番の譲り。三隊に同じ門を攻めさせ、番に当たった隊を、門前の席に就く前に動けなくする */
+  const id = 添え.includes('odani') ? 'odani' : 添え[0], { s, castle, defGens, m } = 盤を立てる(id), g = m.layers[0].gates[0];
+  const atk = Array.from({ length: 3 }, (_, i) => { const p = A.寄せ手の陣(m, i, 3), c = A.makeCorps('P', 将(i), 400, 600, 72, 70, p.x, p.y, p.f, '#2F5D8C'); c.formation = '方陣'; A.placeSquads(c, true); c.auto = false; return c; });
+  const def = A.城方の隊を立てる(s, castle, m, { defGens, 割り付け: null, side: 'E', color: '#B0483C' }), b = A.createBattle(atk, def, 'P');
+  b.mode = 'castle'; b.map = m; b.phase = 'fight'; b.sortie = false; b.日数 = 3; b.日 = 1; b.日の始め = 0; b.日の長さ = 2400; b.dusk = 3000; b.寄せの刻 = 600;
+  for (const f of m.fac) f.hp = 0;                                    // 矢倉の矢で隊が崩れないように
+  for (const c of atk) A.門へ向かわせる(b, c, g, A.issueOrder);
+  let 止 = null, 止刻 = 0, 譲刻 = 0;
+  for (let k = 0; k < 20 * 900 && !譲刻 && b.phase === 'fight'; k++) {
+    A.stepBattle(b, 0.05);
+    if (!止 && g.slot) { const c = atk.find((x) => x.id === g.slot); if (c && !c.門席) { 止 = { c, x: c.x, y: c.y, 組: c.squads.map((q) => [q.x, q.y]) }; 止刻 = b.t; } }
+    if (止) { 止.c.x = 止.x; 止.c.y = 止.y; 止.c.squads.forEach((q, i) => { q.x = 止.組[i][0]; q.y = 止.組[i][1]; }); if (g.slot && g.slot !== 止.c.id) 譲刻 = b.t; }
+  }
+  確('番に当たった隊が動けなくなれば、二十秒ほどで次の隊に番を譲る', !!止 && 譲刻 > 0 && 譲刻 - 止刻 >= 19 && 譲刻 - 止刻 < 45, `${castle.name}　止まってから ${譲刻 ? (譲刻 - 止刻).toFixed(0) : '―'}秒`);
+  const 前 = g.hp; for (let k = 0; k < 20 * 120 && !g.broken && b.phase === 'fight'; k++) { A.stepBattle(b, 0.05); 止.c.x = 止.x; 止.c.y = 止.y; 止.c.squads.forEach((q, i) => { q.x = 止.組[i][0]; q.y = 止.組[i][1]; }); }
+  確('譲られた隊が門へ取り付き、門が傷む', g.broken || g.hp < 前 * 0.95, `門 ${前.toFixed(0)}→${g.hp.toFixed(0)}`);
+  A.setBattleMap(null);
 }
 
 console.log('■ 六、城攻め・七、矢倉');

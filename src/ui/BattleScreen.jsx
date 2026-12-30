@@ -33,7 +33,10 @@ import { 背中を始める, 背中を描く, 与平の今, 背中の速さ, 与
 import SenakaFuda from "../hitori/SenakaFuda.jsx";
 import { 手勢を組む } from "../hitori/tezei.js";
 import { 組を組む, 組を出す, 組を出せるか, 組の兵, 組をみな納める } from "../hitori/kumishita.js";
-import { 軍議を開けるか, 軍議を決める, 軍議の持ち場, 持ち場の並び, 軍議の策, 策の並び, 策の見込み, 策の所, 策の功 } from "../hitori/gungi.js";
+import { 軍議を開けるか, 軍議を決める, 軍議の持ち場, 持ち場の並び, 軍議の策, 策の見込み, 策の所, 策の功 } from "../hitori/gungi.js";
+/* 軍議の作戦（野戦の、はじめの動き。battle/sakusen.js） */
+import { 軍議の野か, 作戦の表, 選べる作戦, 作戦を決める, 作戦をやめる, 作戦を選ばせる, 任せて始める, 大将の隊, 作戦の隊ら, 伏せる隊ら, 外へ出る隊ら, 伏兵を動かした, 作戦の絵 } from "../battle/sakusen.js";
+import { 作戦の行ら, 選びの釦ら } from "./GungiMado.jsx";
 
 /* 早送り（GDD 8.1・9.3）。
 
@@ -98,6 +101,31 @@ export function BattleScreen({ ctx, land, onEnd }) {
   const 所選びを = (id) => { 所選びRef.current = id; set所選び(id); b.選べる所 = id ? 守れる所(b) : null; };
   // 受け手の軍師の柵は布陣の画面に出す（battle/saku.js 柵を整える。合戦が始まれば stepBattle も呼ぶが、一度きり）
   useEffect(() => { const b0 = bRef.current; if (b0 && b0.phase === "deploy") 柵を整える(b0); }, []);
+  /* 軍議（battle/sakusen.js）。ふつうの野戦で、布陣と同時に作戦を選ぶ。遊ぶ人の申し出：「野戦では布陣すると同時に軍議として、いくつかの作戦が提示され、選択して、
+     最初の動きはその作戦に従って部隊を動かす」。城攻め・筋書きの一戦・山賊退治・威力偵察では開かない。
+     敵の総大将も、布陣のときに同じ四つから選ぶ（画面には出さない）。風雲で総大将が別にいる合戦では、味方の総大将も選ぶ */
+  const 軍議ありRef = useRef(null);
+  if (軍議ありRef.current === null) 軍議ありRef.current = !["castle", "主命", "偵察"].includes(ctx.mode) && 軍議の野か(bRef.current);
+  const [軍議開き, set軍議開き] = useState(true);    // 布陣の欄に、軍議の窓を出しているか
+  const 作戦の表Ref = useRef([]);                    // 選べる作戦の控え（隊を動かすたびに量り直す。下の 作戦を量る）
+  const 作戦を量る = () => {
+    const b0 = bRef.current; if (!軍議ありRef.current || !b0 || b0.phase !== "deploy") return;
+    作戦の表Ref.current = 選べる作戦(b0, "P");
+    const 策 = b0.作戦 && b0.作戦.P;
+    if (策 && !(作戦の表Ref.current.find((r) => r.鍵 === 策.鍵) || {}).可) 作戦をやめる(b0, "P");      // 隊を動かして、選べなくなった
+    b0.作戦の絵 = 作戦の絵(b0, "P");
+    force((n) => (n + 1) % 1000);
+  };
+  useEffect(() => {
+    const b0 = bRef.current; if (!軍議ありRef.current || !b0 || b0.phase !== "deploy") return;
+    const 一人の身 = !!(ctx.一人 && ctx.一人.身分);
+    作戦を選ばせる(b0, "E", Math.random, { 急ぐ: 一人の身 });
+    if (!一人の身) { 作戦を量る(); return; }
+    /* 物頭・侍大将の軍議（下の 軍議の札）は、総大将の考えと、献じられる策を並べる。伏兵は、組下が隠れる */
+    const 下 = 一人Ref.current && 一人Ref.current.軍議 ? b0.corps.find((c) => c.id === 一人Ref.current.隊id) : null;
+    if (下) 作戦の表Ref.current = 選べる作戦(b0, "P").map((r) => (r.鍵 !== "伏兵" ? r : 策の所(b0, "伏兵", 下) ? { 鍵: "伏兵", 可: true, 訳: null } : { 鍵: "伏兵", 可: false, 訳: "敵の来る道のそばに、隠れられる森や村がない" }));
+    作戦を選ばせる(b0, "P", Math.random, { 急ぐ: true });
+  }, []);
   /* 橋・瀬・狭い口の値打ちは、布陣のあいだに一つずつ量っておく（battle/kaname.js。量り終わらずに合戦が始まれば、残りは采配が一手に一つずつ量る） */
   useEffect(() => { let 止 = false, 番 = 0; const 量る = () => { const b0 = bRef.current; if (止 || !b0 || b0.map || b0.phase !== "deploy" || (b0.要所 && b0.要所.済)) return; if (要所を探る(b0) || !b0.要所) return; 番 = setTimeout(量る, 80); }; 番 = setTimeout(量る, 1500); return () => { 止 = true; clearTimeout(番); }; }, []);
   const [foeSel, setFoeSel] = useState(null);        // 押した敵の隊（帳面を見る／名指しで狙う）
@@ -188,7 +216,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     const 出した組か = (id) => !!(bRef.current.組下 && bRef.current.組下.組ら.some((m) => m.隊 === id));
     if (身分 === "物頭" && v !== (一人Ref.current && 一人Ref.current.隊id) && !出した組か(v)) return;
     if (所選びRef.current && 所選びRef.current !== v) 所選びを(null);      // 別の隊を選んだら、守る所を選ぶのをやめる
-    selRef.current = v; setSel(v); if (v) { allRef.current = false; setSelAll(false); 効果を鳴らす("自軍を選ぶ"); }
+    selRef.current = v; setSel(v); if (v) { allRef.current = false; setSelAll(false); 効果を鳴らす("自軍を選ぶ"); set軍議開き(false); }   // 隊を選んだら、軍議の窓を畳んで、その隊の陣形を出す
   };
   const setFace = (v) => { faceRef.current = v; setFaceMode(v); };
 
@@ -437,6 +465,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     if (b2.phase === "over" || 委ねRef.current) return;
     for (const c of b2.corps) if (c.side === "P") { c.auto = true; 持ち場を解く(c); }   // 全軍を委任する
     b2.委ねた = true;                                              // 伏兵の判断まで任せる
+    if (b2.phase === "deploy" && 軍議ありRef.current && !(b2.作戦 && b2.作戦.P)) 作戦を選ばせる(b2, "P");   // 軍議で作戦を決めていなければ、総大将に任せる
     if (b2.phase === "deploy") {
       if (b2.朝の布陣) { if (b2.attacker !== "P") 朝の受け持ちを決める(b2, MAP, "P"); b2.朝の布陣 = false; }
       b2.phase = "fight"; setPhase("fight"); 効果を鳴らす("法螺貝");
@@ -1159,6 +1188,14 @@ export function BattleScreen({ ctx, land, onEnd }) {
     if (!detachOptions(b, c).some((o) => o.ok && o.key === "橋渡河点防衛") || !makeDetachment(b, c, "橋渡河点防衛", { 所: 良.z })) set咎め("この隊からは、いま守りを割けない。");
     所選びを(null); force((n) => (n + 1) % 1000);
   };
+  /* 軍議の伏兵（battle/sakusen.js）。布陣のあいだ、地図の輪を押して、隠れる所を選ぶ。選んでいる輪を押したときは、隊を選ぶ押しのまま */
+  const 伏せ場を選ぶ押し = (f) => {
+    const 策 = b.作戦 && b.作戦.P; if (!軍議ありRef.current || 身分 || !策 || 策.鍵 !== "伏兵" || !策.場) return false;
+    let 良 = null; for (const z of 策.場) { const d = Math.hypot(z.x - f.x, z.y - f.y); if (d < Math.max(110, 34 / Math.max(0.05, camRef.current.s)) && (!良 || d < 良.d)) 良 = { d, z }; }
+    if (!良 || Math.hypot(良.z.x - 策.所.x, 良.z.y - 策.所.y) < 1) return false;
+    作戦を決める(b, "P", "伏兵", { 隊: 策.隊, 所: 良.z }); 作戦を量る();
+    return true;
+  };
   /* 布陣で隊を置く。渡れない水の上には置かず、水際で隊がはみ出すなら陸へ寄せる（battle/corps.js 陸に置く） */
   const 布陣の内か = (x, y) => inOwnZone(b, x, y) && (!b.朝の布陣 || passable(x, y));
   const 陸へ置く = (c, x, y) => {
@@ -1201,7 +1238,11 @@ export function BattleScreen({ ctx, land, onEnd }) {
         return;
       }
       /* 朝の布陣（数日がかりの城攻め）では、城方は城の内にも外にも置ける。塀や門の上には置かない */
-      if (布陣の内か(f.x, f.y)) 陸へ置く(c, f.x, f.y);
+      if (布陣の内か(f.x, f.y)) {
+        陸へ置く(c, f.x, f.y);
+        if (伏兵を動かした(b, "P", c)) set咎め("森や村の外へ出したので、伏兵の作戦はやめた。");
+        作戦を量る();
+      }
       return;
     }
     if (foe) {
@@ -1235,6 +1276,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
     if (g.mode === "unit" && g.moved > 8) { if (!f.空) orderTo(g.corps, f, null); return; }   // 部隊ドラッグ＝移動／布陣（遠近のある眺めで、空へ引いたときは何もしない）
     if (g.moved > 8) return;                                                       // カメラ移動だった
     if (柵結いRef.current && b.phase === "deploy") { 柵を結う押し(f); return; }   // 柵を結う（下の 柵を結う押し）
+    if (b.phase === "deploy" && !f.空 && 伏せ場を選ぶ押し(f)) return;              // 軍議の伏兵：輪を押して、隠れる所を選ぶ
     if (所選びRef.current) { if (!f.空) 所を選ぶ押し(f); return; }                 // 要所の守りの置き場を選ぶ
     /* 狙い札を先に見る（GDD 8.2）。
 
@@ -1562,6 +1604,51 @@ export function BattleScreen({ ctx, land, onEnd }) {
   /* 足軽の欄を出すか。一人働きでは身分で決める（足軽なら盤の視点でも出す）。ふだんの合戦では背中越しのあいだ
      （撮る道具・試しの覗き口 window.__背中 で入ったとき）だけ */
   const 足軽の欄か = 身分 ? 身分 === "足軽" : 地の身;
+  /* 軍議の窓（総大将の布陣の欄）。四つの作戦を並べ、選べば地図に動きを描く。伏兵は隊を釦で、隠れる所を地図の輪で選ぶ。包むは側を選ぶ。
+     選んだ作戦をもう一度押せば、作戦なし（合戦を始めるときに、味方の総大将が選ぶ。sakusen.js 任せて始める） */
+  const 今の策 = 軍議ありRef.current && b.作戦 ? b.作戦.P : null;
+  const 合戦開始を押す = () => {
+    柵結いRef.current = false; set柵結い(false); b.柵結い始点 = null;
+    柵を締める(b);                          // 結った柵の費えが決まる（battle/saku.js）
+    if (b.朝の布陣) { if (b.attacker !== "P") 朝の受け持ちを決める(b, MAP, "P"); b.朝の布陣 = false; }
+    const 任 = !今の策 && 軍議ありRef.current ? 任せて始める(b) : null;      // 決めずに始めたら、どの隊も委任のままなら、味方の総大将が選ぶ
+    /* 作戦の一行は、記の頭に入れる。欄に出るのは記の終いの一行だけなので、終いに足すと、初めの知らせ（「城方には…の後詰が加わっている」
+       「戦場は…」）が隠れる。作戦は、欄の作戦の行に出ている */
+    if (今の策) b.log.unshift({ t: b.t, text: `軍議で「${作戦の表[今の策.鍵].名}」と決めた。` });
+    else if (任) b.log.unshift({ t: b.t, text: `作戦は${大将の隊(作戦の隊ら(b, "P")).gen.name}に任せた。「${作戦の表[任.鍵].名}」と決まった。` });
+    b.phase = "fight"; setPhase("fight"); setSpeed(0.3);
+    効果を鳴らす("法螺貝");                 // 合戦の始まり（城攻めの翌朝に寄せ直すときも一度）
+  };
+  const 軍議の窓 = 軍議ありRef.current && !身分 && b.phase === "deploy" ? (() => {
+    const 決め = (鍵, 選) => { if (鍵) 作戦を決める(b, "P", 鍵, 選); else 作戦をやめる(b, "P"); 作戦を量る(); };
+    const 中 = (鍵) => {
+      if (鍵 === "待ち受け" && 今の策.待) return <div style={{ fontSize: 11.5 }}>待つ所：{今の策.待.種 === "柵" ? "結った柵の後ろ" : `${今の策.待.種}（地図の矢の先）`}</div>;
+      if (鍵 === "包む") return <>
+        <選びの釦ら 題="回る側" 並={[{ 鍵: -1, 名: "左から", 今: 今の策.外 < 0 }, { 鍵: 1, 名: "右から", 今: 今の策.外 > 0 }]} on選ぶ={(外) => 決め("包む", { 外 })} />
+        <div style={{ fontSize: 11.5 }}>外へ出る隊：{外へ出る隊ら(b, "P", 今の策.外).map((c) => c.gen.name).join("・")}</div>
+      </>;
+      if (鍵 === "伏兵") return <>
+        <選びの釦ら 題="隠す隊" 並={伏せる隊ら(b, "P").map((c) => ({ 鍵: c.id, 名: c.gen.name, 今: c.id === 今の策.隊 }))} on選ぶ={(隊) => 決め("伏兵", { 隊, 所: 今の策.所 })} />
+        <div style={{ fontSize: 11.5 }}>隠れる所：地図の輪を押して選ぶ（いまは{今の策.所.種}）</div>
+      </>;
+      return null;
+    };
+    if (!軍議開き) return (
+      <button className="btn" style={{ width: "100%" }} onClick={() => set軍議開き(true)}>軍議　{今の策 ? `作戦：${作戦の表[今の策.鍵].名}` : "作戦は決めていない"}</button>
+    );
+    return (
+      <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+          <span className="mn" style={{ fontSize: land ? 15 : 14, flex: 1, whiteSpace: "nowrap" }}>どの作戦で始めますか</span>
+          <button className="btn sm" onClick={() => set軍議開き(false)}>布陣を直す</button>
+          {/* 縦の画面と、横に持ったスマホでは欄の丈が足りず、下の「合戦開始」が隠れるので、見出しの脇にも出す */}
+          {(!land || (typeof window !== "undefined" && window.innerHeight < 560)) && <button className="btn sm dark" onClick={合戦開始を押す}>合戦開始</button>}
+        </div>
+        <作戦の行ら 表={作戦の表Ref.current} 今={今の策 ? 今の策.鍵 : null} on選ぶ={(鍵) => 決め(鍵)} 中={中} />
+        <div style={{ fontSize: 11, color: U.dim, lineHeight: 1.55 }}>作戦が受け持つのは、はじめの動きだけです。途中で指図した隊は、その場で指図に従います。選ばずに始めると、味方の総大将が一つ選びます。委任を外した隊があるときは選びません。</div>
+      </div>
+    );
+  })() : null;
   const panelBody = (
     <>
       {足軽の欄か && (b.phase === "deploy" || b.phase === "fight") && 一人の欄}
@@ -1569,7 +1656,8 @@ export function BattleScreen({ ctx, land, onEnd }) {
         <div style={{ display: "flex", flexDirection: land ? "column" : "row", gap: 8, alignItems: land ? "stretch" : "center", flexWrap: "wrap", width: "100%" }}>
           {/* 縦の画面の城攻めは、説明を幅いっぱいに据え、釦をその下に並べる。横に並べると、釦の名の長い二日目の朝は説明が一行五字ほどに
               つぶれて縦に伸び、「二日目の強攻を始める」が欄の下へ押し出されて見えなかった */}
-          <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.65, flex: !land && isCastle ? "1 1 100%" : 1 }}>
+          {軍議の窓}
+          <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.65, flex: !land && isCastle ? "1 1 100%" : 1, display: 軍議の窓 && 軍議開き ? "none" : undefined }}>
             {/* 天下分け目は筋書きの印を立てるが、関ヶ原ではない。もとは関ヶ原の文（当時の布陣・
                 条件が揃えば動く黄の隊）が出ていた。天下分け目の黄の隊を動かす決まりは無い */}
             {b.分け目
@@ -1643,7 +1731,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
             </>
           )}
           {/* 柵を結う（battle/saku.js）。受け手だけ。釦を入れて盤を二度押すと線になる。外すは最後に結った一筋を解く */}
-          {結えるか(b, "P") && (() => {
+          {結えるか(b, "P") && !(軍議の窓 && 軍議開き) && (() => {
             const 残 = Math.max(0, Math.floor(結える長さ(b, "P") - 結った長さ(b.柵, "P")));
             const 我が柵 = (b.柵 || []).filter((s) => s.side === "P" && !s.済);      // 済 … 前の日に費えの決まった柵は外せない
             return (
@@ -1669,13 +1757,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
               </div>
             );
           })()}
-          <button className="btn dark" onClick={() => {
-            柵結いRef.current = false; set柵結い(false); b.柵結い始点 = null;
-            柵を締める(b);                          // 結った柵の費えが決まる（battle/saku.js）
-            if (b.朝の布陣) { if (b.attacker !== "P") 朝の受け持ちを決める(b, MAP, "P"); b.朝の布陣 = false; }
-            b.phase = "fight"; setPhase("fight"); setSpeed(0.3);
-            効果を鳴らす("法螺貝");                 // 合戦の始まり（城攻めの翌朝に寄せ直すときも一度）
-          }}>{b.朝の布陣 ? `${日の名(b.日 || 2)}の強攻を始める` : "合戦開始"}</button>
+          <button className="btn dark" onClick={合戦開始を押す}>{b.朝の布陣 ? `${日の名(b.日 || 2)}の強攻を始める` : "合戦開始"}</button>
           {/* 諸将に委ね、決着だけを見る。戦い方はいまの仕組みのまま変わらない。 */}
           <button className="btn" onClick={委ねる}>委ねて結果を見る</button>
         </div>
@@ -1687,6 +1769,10 @@ export function BattleScreen({ ctx, land, onEnd }) {
           <button className="btn" onClick={委ねる} disabled={委ね中}>
             {委ね中 ? "委ねている…" : "委ねて結果を見る"}
           </button>
+          {/* 軍議で決めた作戦（battle/sakusen.js）の、はじめの動きのあいだ */}
+          {今の策 && 今の策.鍵 && !今の策.済 && (
+            <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.5 }}>{身分 ? "総大将の作戦" : "作戦"}：<b style={{ color: U.text }}>{作戦の表[今の策.鍵].名}</b>　はじめの動きの途中。指図した隊は、その指図に従う。</div>
+          )}
           {/* 組下の組（物頭・侍大将。hitori/kumishita.js）：組ははじめ預かる隊の内にいる。組の釦で組を預かる隊から出して選び、右の欄の
              下知はその組へ（出した組は下知を待つ）。出した組を委任に戻せば、預かる隊へ帰って隊の内に戻る */}
           {身分 === "物頭" && 一人Ref.current && b.組下 && b.組下.組ら.length > 0 && (() => {
@@ -1918,6 +2004,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
                 {縦列中(selC) ? "／狭い道を縦の列で進む" : ""}
                 {selC.chargeT > 0 ? `／突撃中 残${Math.ceil(selC.chargeT)}秒（攻め強・守り弱）` : ""}
                 {selC.reformT > 0 ? `／陣形替え中 残${Math.ceil(selC.reformT)}秒` : ""}
+                {selC.作戦中 ? "／作戦で動いている" : ""}
                 {selC.faceTo != null ? "／回頭中" : ""}
                 {selC.pending ? `／伝令中 残${Math.ceil(selC.pending.t)}秒` : ""}
                 {outOfCommand(b, selC) ? "／指揮圏外（命令が届かない）" : ""}
@@ -2253,18 +2340,23 @@ export function BattleScreen({ ctx, land, onEnd }) {
             <button className={`btn sm ${!選.持ち場 ? "on" : ""}`} onClick={() => set軍議選び({ ...選, 持ち場: null })}>上司に任せる</button>
           </div>
           <div style={{ fontSize: 10.5, letterSpacing: ".14em", color: U.dim, marginTop: 9 }}>策を献じる（いまの知略 {知略}・容れられる見込み {割}割）</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
-            {策の並び.map((k) => {
+          {/* 全軍のはじめの動き（battle/sakusen.js の四つの作戦）。総大将の考えに印を付け、別の作戦を押せば、それを献じる */}
+          <div style={{ marginTop: 4 }}>
+            <作戦の行ら 表={作戦の表Ref.current} 今={選.策 === "迂回" ? null : 選.策 || (今の策 && 今の策.鍵)} 印={今の策 ? { [今の策.鍵]: "総大将の考え" } : {}}
+              on選ぶ={(k) => set軍議選び({ ...選, 策: !k || (今の策 && k === 今の策.鍵) ? null : k })}
+              中={(k) => (k === "伏兵" && 選.策 === "伏兵" ? <div style={{ fontSize: 11.5 }}>組下を率いて、道ぞいの森や村に隠れる</div> : null)} />
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+            {["迂回"].map((k) => {
               const 場 = 預 ? 策の所(b, k, 預) : null;
-              return <button key={k} className={`btn sm ${選.策 === k ? "on" : ""}`} disabled={!場} title={場 ? 軍議の策[k].説 : k === "伏兵" ? "自軍に近い半分に、伏せられる森・林・集落がない" : "回り込める地がない"}
+              return <button key={k} className={`btn sm ${選.策 === k ? "on" : ""}`} disabled={!場} title={場 ? 軍議の策[k].説 : "回り込める地がない"}
                 onClick={() => set軍議選び({ ...選, 策: 選.策 === k ? null : k })}>
-                {k}<span className="num" style={小}>{場 ? 軍議の策[k].説 : "できない"}</span></button>;
+                {k}<span className="num" style={小}>{場 ? `組下だけで、${軍議の策[k].説}` : "できない"}</span></button>;
             })}
             <button className={`btn sm ${!選.策 ? "on" : ""}`} onClick={() => set軍議選び({ ...選, 策: null })}>献じない</button>
           </div>
           <div style={{ margin: "10px 0", padding: "9px 11px", background: "rgba(47,93,140,0.08)", borderLeft: "3px solid #2F5D8C", fontSize: 11.5, lineHeight: 1.9 }}>
-            策が容れられれば、持ち場の代わりに策の所に立つ（容れられなければ持ち場を見る）。勲功は組下の隊の働きで量り、持ち場の倍を掛ける。
-            策が当たれば（勝ち戦で、伏兵は伏せが敵に現れ、迂回は槍を合わせれば）勲功を{策の功}足す。
+            伏兵か迂回が容れられれば、持ち場の代わりにその所に立つ（容れられなければ持ち場を見る）。ほかの作戦が容れられれば、全軍のはじめの動きがそれに変わる。勲功は組下の隊の働きで量り、持ち場の倍を掛ける。策が当たれば（勝ち戦で、伏兵は伏せが敵に現れ、ほかは槍を合わせれば）勲功を{策の功}足す。
           </div>
           <button className="btn dark" style={{ width: "100%" }} onClick={軍議を終える}>軍議を終えて合戦へ</button>
         </div>

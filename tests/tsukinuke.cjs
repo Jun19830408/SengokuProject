@@ -17,6 +17,9 @@
      四、横撃 ─ 横・後ろから噛まれた隊は、統率で決まる気づきの秒（横撃の気づき秒：二〜四.五秒）のあいだは気づかず、
          気づいてから乱れが募れば、噛んできた隊のほうへ向き直る。
 
+     五、城の内 ─ 門が破れたあとの曲輪でも、野と同じく敵の隊を通り抜けない。前の列が倒れたら次の列が出て、槍を合わせ続ける
+         （曲輪の内の相手）。塀や閉じた門の向こうの敵には止められない。
+
    敵は毎刻み「守備」を据え直す（敵の理の寄り道を測りから外す）。値は仮。 */
 const path = require('path');
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
@@ -171,6 +174,59 @@ const 度 = (a) => a == null ? '無し' : (a * 180 / Math.PI).toFixed(0) + '度'
 const 六戦 = [1, 2, 3, 4, 5, 6].map((s) => 背を衝く(s)), 回った = 六戦.filter((r) => r.向き直り != null && r.気づき != null && r.向き直り >= r.気づき && r.終の回り > 0.25);
 確('気づいてから、噛んできた隊のほうへ陣ごと向き直る（六戦の半ばより多く）', 回った.length > 3,
   `${回った.length}戦　回り ${六戦.map((r) => 度(r.終の回り)).join('・')}`);
+
+console.log('■ 五、城の内（門が破れたあとの曲輪）でも、立って戦う敵の隊を通り抜けない');
+/* 曲輪の通り道で向き合わせる。もとは、通り抜けを止める決まりが城の内だけ切ってあり、三秒で相手の向こうへ出た。止めるだけだと、前の組が
+   倒れたところで槍が離れ、接戦の下知でも手前で矢玉を撃ち合うだけになる。野と同じく次の列が出て、槍を合わせ続けることも見る */
+function 曲輪(種) {
+  乱数(種);
+  const m = H.layoutCastleField(H.buildCastleMap({ id: 'kuruwa', name: '試の城', def: 62, local: 2600, localTrain: 70, najimi: 70, rost: null }));
+  H.setBattleMap(m);
+  for (const g of m.gates) if (g.layer === 0) { g.hp = 0; g.broken = true; }
+  const a = H.axisOf(m.layers[0], m.layers[0].gates[0]), a1 = H.axisOf(m.layers[1], m.layers[1].gates.find((g) => g.dir === m.layers[0].gates[0].dir) || m.layers[1].gates[0]);
+  return { m, 外半: a.half, 内半: a1.half, 点: (u, v) => H.fromUV(m, a, u, v) };
+}
+function 隊を置く(b側, 名, i, 兵, p, 向, 色) { const c = H.makeCorps(b側, 将(i, 名), 0, 兵, 78, 78, p.x, p.y, 向, 色); return c; }
+function 曲輪で当てる(種, 味兵, 敵兵, 下知) {
+  const { m, 外半, 内半, 点 } = 曲輪(種), 中 = (外半 + 内半) / 2;
+  const p0 = 点(-180, 中), e0 = 点(60, 中), 先 = 点(230, 中), 向 = Math.atan2(e0.y - p0.y, e0.x - p0.x), ux = Math.cos(向), uy = Math.sin(向);
+  const P = 隊を置く('P', '味', 1, 味兵, p0, 向, '#2F5D8C'), E = 隊を置く('E', '敵', 11, 敵兵, e0, 向 + Math.PI, '#B0483C');
+  const b = H.createBattle([P], [E], 'P'); b.mode = 'castle'; b.map = m; b.phase = 'fight'; b.dusk = 99999;
+  for (const c of [P, E]) { H.placeSquads(c, true); c.auto = false; }
+  const E兵0 = H.corpsMen(E), r = { 抜け: null, 噛み秒: 0, 決着: null };
+  for (let k = 0; k * 刻み < 120; k++) {
+    H.issueOrder(b, E, { order: '守備', tx: e0.x, ty: e0.y, faceTo: 向 + Math.PI }, { 即: true });
+    if (k % 100 === 0) H.issueOrder(b, P, 下知 === '移動' ? { order: '移動', tx: 先.x, ty: 先.y } : { order: '接戦', tx: E.x, ty: E.y, target: E.id, 狙い: E.id });
+    H.stepBattle(b, 刻み);
+    if (!H.塊として立つ(P) || !H.塊として立つ(E) || (r.噛み秒 > 25 && Math.hypot(P.x - E.x, P.y - E.y) > 120)) { r.決着 = Math.round(k * 刻み); break; }      // 塊として立てなくなるか、奥へ退くまで
+    if (P.squads.some((q) => q.engaged)) r.噛み秒 += 刻み;
+    if (r.抜け == null && (E.x - P.x) * ux + (E.y - P.y) * uy < -10 && H.corpsMen(E) > E兵0 * 0.5) r.抜け = Math.round(k * 刻み);
+  }
+  H.setBattleMap(null);
+  return r;
+}
+for (const [味, 敵] of [[700, 700], [1200, 700], [500, 900]]) {
+  for (const 下 of ['移動', '接戦']) {
+    const r = 曲輪で当てる(231, 味, 敵, 下);
+    確(`${味}対${敵}・${下}：相手が半分より多く残るうちは向こうへ出ず、槍を合わせ続けて決着する`, r.抜け == null && r.噛み秒 > 25 && r.決着 != null,
+      `抜け ${r.抜け == null ? '無し' : r.抜け + '秒'}　噛み合い ${r.噛み秒.toFixed(0)}秒　決着 ${r.決着 == null ? '未決' : r.決着 + '秒'}`);
+  }
+}
+{
+  /* 塀の向こうの敵には止められない：内の輪の塀のすぐ内に敵を立たせ、塀のすぐ外を歩かせる（門の前の枡形に掛からない所で） */
+  const { m, 内半, 点 } = 曲輪(232), 脇 = 270, 踏める = (v) => { const p = 点(脇, v); return !['wall', 'gate', 'moat', 'karabori'].includes(H.terrainAt(p.x, p.y)); };
+  let 外v = 内半; while (!踏める(外v)) 外v++; let 内v = 内半; while (!踏める(内v)) 内v--;
+  外v += 2; 内v -= 2;
+  const p0 = 点(脇 - 130, 外v), e0 = 点(脇, 内v), 先 = 点(脇 + 130, 外v), 向 = Math.atan2(先.y - p0.y, 先.x - p0.x);
+  const P = 隊を置く('P', '味', 1, 300, p0, 向, '#2F5D8C'), E = 隊を置く('E', '敵', 11, 300, e0, 向 + Math.PI, '#B0483C');
+  const b = H.createBattle([P], [E], 'P'); b.mode = 'castle'; b.map = m; b.phase = 'fight'; b.dusk = 99999;
+  for (const c of [P, E]) { H.placeSquads(c, true); c.auto = false; }
+  H.issueOrder(b, P, { order: '移動', tx: 先.x, ty: 先.y });
+  let 近 = 1e9; for (let k = 0; k * 刻み < 30; k++) { H.issueOrder(b, E, { order: '守備', tx: e0.x, ty: e0.y }, { 即: true }); H.stepBattle(b, 刻み); 近 = Math.min(近, Math.hypot(P.x - E.x, P.y - E.y)); }
+  const 残 = Math.hypot(P.x - 先.x, P.y - 先.y);
+  確('塀の向こうに立つ敵には、足を止められない', 残 < 12, `いちばん寄った隔たり ${Math.round(近)}歩・行き先まで ${Math.round(残)}歩`);
+  H.setBattleMap(null);
+}
 
 console.log('');
 if (咎.length) { console.log('★背いた事:'); for (const x of 咎) console.log('   ' + x); }

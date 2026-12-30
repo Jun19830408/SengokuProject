@@ -10,6 +10,7 @@ import { css } from "./css.js";
 import { FACTIONS } from "../data/factions.js";
 import { exportSave, importSave } from "../save/save.js";
 import { 風雲を始める } from "../hitori/fuun.js";
+import { 取り違えを伺う } from "../govern/kaesu.js";
 import { 通称を起こす } from "../core/roster.js";
 import { 起こし直す, 解錠する, 設定を読む, 止める as 音を止める } from "../audio/oto.js";
 
@@ -77,7 +78,7 @@ export default function App() {
       if (!window.confirm("空いている枠が無いため、「自動」の記録は失われます。よろしいですか。")) return;
     }
     await doSave(st, SAVE_KEY);
-    setG(st); setScreen("map");
+    setG(取り違えを伺う(st)); setScreen("map");
   };
 
   /* 新しく始める前に、いま自動の枠にある盤を空き枠へ逃がす（GDD 15.3）。
@@ -109,7 +110,7 @@ export default function App() {
   const 記録から始める = async (key) => {
     const d = await loadGame(key);
     if (!d || !d.state) { window.alert("この枠は読めなかった。"); return; }
-    setG(d.state); setScreen("map");
+    setG(取り違えを伺う(d.state)); setScreen("map");        // 直せる誤りの残る記録なら、一度だけ伺う（govern/kaesu.js）
   };
 
   if (screen === "title") return (<><style>{css}</style>

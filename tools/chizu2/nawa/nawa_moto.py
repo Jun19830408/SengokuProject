@@ -106,10 +106,20 @@ def 点を整える(P, 短=30.0, 尖=52.0, 守る=()):
 def 向き(P):      # 右回り（盤の y は下）にそろえる必要はない。ここでは反時計（数学の向き）で扱う
     return P if P.exterior.is_ccw else Polygon(list(P.exterior.coords)[::-1])
 
+本の帳 = (lambda p: json.load(open(p, encoding='utf8')) if os.path.exists(p) else {})(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hon.json'))      # 本丸の所（経度・緯度）
+
 class 作り手:
     帯の底 = 1.0e4
+    def 本の芯(s):
+        """本丸の所の表にある城なら、その所を、盤の芯からの歩（盤の向き）で返す"""
+        q = 本の帳.get(s.id)
+        if not q: return None
+        e, v = (q['経'] - s.J['芯'][0]) * s.J['KX'] * 2, (s.J['芯'][1] - q['緯']) * s.J['KY'] * 2; return [(e, v), (v, -e), (-e, -v), (-v, e)][s.J['回']]
     def __init__(s, 置き場, id, 印=None):
         s.J, s.H, s.水, s.川, s.X, s.Y, s.小川 = 読む(置き場, id); s.id = id; s.def_ = s.J['def']; s.k = 0.88 + s.def_ / 420; s.札 = []
+        # kime.json の 急（門の先の急さを避ける重み）と 大手向（いちばん外の大手門を向ける方。盤の右・下の矢）。記録のある城にも効く
+        s.急の重み = float(決め.get(id, {}).get('急', 急の重み)); 向 = 決め.get(id, {}).get('大手向')
+        if 向: s.J['層'][0]['門'][0]['面'] = tuple(float(v) for v in 向)
         s.H15, s.H3, s.H5 = nd.gaussian_filter(s.H, 1.5), nd.gaussian_filter(s.H, 2.6), nd.gaussian_filter(s.H, 5); gy, gx = np.gradient(s.H3, S); s.斜 = np.hypot(gx, gy); s.隔 = np.hypot(s.X, s.Y)
         陸 = ~s.水; 輪 = (s.隔 > 500) & (s.隔 < 1050) & 陸; s.比高 = float(s.H5[s.番(0, 0)] - (np.percentile(s.H[輪], 30) if 輪.sum() > 200 else s.H.min()))
     番 = lambda s, x, y: (int(np.clip(round((y - s.Y[0, 0]) / S), 0, s.H.shape[0] - 1)), int(np.clip(round((x - s.X[0, 0]) / S), 0, s.H.shape[1] - 1)))
@@ -216,7 +226,7 @@ class 作り手:
             if 外か:
                 jj = [s.番(*p) for p in 先]; 水 = sum(bool(s.水[a]) or s.川[a] < 6 for a in jj)
                 if 水: 費 += 0.9 * 水
-                坂 = np.abs(高[:, 1] - 元) / np.array([50, 95, 140, 190, 250]); 費 += (max(坂) / 0.30) ** 2 * 0.9 + 急の重み * max(0.0, max(坂) - 0.55) + (float(np.abs(高[:, 2] - 高[:, 0]).max()) / 80 / 0.4) ** 2 * 0.4
+                坂 = np.abs(高[:, 1] - 元) / np.array([50, 95, 140, 190, 250]); 費 += (max(坂) / 0.30) ** 2 * 0.9 + s.急の重み * max(0.0, max(坂) - 0.55) + (float(np.abs(高[:, 2] - 高[:, 0]).max()) / 80 / 0.4) ** 2 * 0.4
                 if 口 is not None: 費 += min(3.0, 口[s.番(*(c + nn * 200))] / 900)
             else:
                 # 前の帯の深さ
@@ -263,7 +273,7 @@ class 作り手:
         return 無
 
     def 作る(s):
-        決 = 決め.get(s.id, {}); s.手当 = {'外隙': 20, '内隙': 42, '細': 9, **{k: v for k, v in 決.items() if k in ('外隙', '内隙', '細')}}; s.芯を決める(決.get('芯')); 広, 山 = s.目当て(); 広 = [a * b for a, b in zip(広, 決.get('広', [1] * len(広)))]; L = s.J['層']; s.山 = 山
+        決 = 決め.get(s.id, {}); s.手当 = {'外隙': 20, '内隙': 42, '細': 9, **{k: v for k, v in 決.items() if k in ('外隙', '内隙', '細')}}; s.芯を決める(s.本の芯() or 決.get('芯')); 広, 山 = s.目当て(); 広 = [a * b for a, b in zip(広, 決.get('広', [1] * len(広)))]; L = s.J['層']; s.山 = 山
         幅k = 1 - 0.34 * 山; s.門幅 = lambda g: max(40.0, g['幅'] * 幅k)
         # 始めの形。平らな土地ほど、もとの本丸の四角に近く
         a, b = L[-1]['hw'], L[-1]['hh']; f = math.sqrt(広[-1] * 1e4 * (0.30 if not s.平ら else 0.42) / (4 * a * b)); 始 = (np.abs(s.X - s.芯[0]) <= max(16, a * f)) & (np.abs(s.Y - s.芯[1]) <= max(16, b * f)); s.D = s.道のり(始)

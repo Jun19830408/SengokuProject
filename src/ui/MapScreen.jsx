@@ -25,6 +25,7 @@ import { 取り立てる, COMING_OF_AGE, actingHead, bearChild, canRecruit, emer
 import { resolveSeaBattle, seaInterception } from "../core/naval.js";
 import { findPath, marchMonths, marchMonthsOf, nodeById, roadBetween } from "../core/paths.js";
 import { 遠征の兵糧, 運び賃を払う } from "../govern/war.js";
+import { 取り違えに答えた, 城を返す, 近い自家の城 } from "../govern/kaesu.js";
 import { courtRank, 号令できるか, holdsProvince, kenchiCost, kenchiDone, provinceGrip, provincesHeld, rankBonus, runKenchi } from "../core/province.js";
 import { fiefOf, fiefRoom, fiefWanted, loyaltyDrift, minGarrison, stipendOf, troopCap, 寄騎に取る, 寄騎を解く, 城を守る将, 旗頭の受け持ち, 出征の割 } from "../core/rank.js";
 import { newRoster, rosterSum, rosterSync, rosterTake, 組の鍵, 長の名, 長の階, 取り立てるべき組, 組頭の働きを記す, 戦の跡, 戦の跡を記す } from "../core/roster.js";
@@ -4790,7 +4791,50 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
             </div>
           );
         })()}
-        {g.aidCall && !battle && (() => {
+        {g.救援の問い && !battle && (() => {
+          /* 援軍に出した先の城が、自家の城になってしまった記録（前の版の誤り）。元の家へ返すかを、一度だけ伺う
+             （govern/kaesu.js） */
+          const 件 = g.救援の問い;
+          const 城 = g.castles.find((x) => x.id === 件.城);
+          const 名 = (fid) => (g.factions[fid] || {}).name || "";
+          if (!城) return null;
+          const 移る先 = 近い自家の城(g, 城);
+          const 答える = (返す) => setG((prev) => {
+            const s2 = structuredClone(prev);
+            const r = 返す ? 城を返す(s2, s2.救援の問い) : null;
+            if (返す && !r.ok) s2.msg = "城を返せなかった。";
+            return 取り違えに答えた(s2);
+          });
+          return (
+            <div className="modal">
+              <div className="card" style={{ maxWidth: 480 }}>
+                <div className="mn" style={{ fontSize: 20 }}>{城.name}を{名(件.家)}へ返しますか</div>
+                <div style={{ fontSize: 12.5, lineHeight: 1.95, marginTop: 8 }}>
+                  この記録では、{件.y}年{件.m}月に{件.間柄.state}の{名(件.家)}を救うために出した援軍が、先に
+                  {城.name}を落としていた{名(件.敵)}から城を取った形になっています
+                  {件.滅 ? `。${名(件.家)}は滅んだままです` : ""}。前の版の誤りです。
+                </div>
+                <div style={{ margin: "12px 0", padding: "9px 11px", background: "rgba(74,110,138,0.10)",
+                  borderLeft: "3px solid #4A6E8A", fontSize: 12, lineHeight: 1.9 }}>
+                  返すと、次のようになります。<br />
+                  ・{城.name}は{名(件.家)}の城に戻り、{件.間柄.state}の間柄に戻ります<br />
+                  {件.者.length ? <>・{件.者.join("・")}が{名(件.家)}へ戻ります<br /></> : null}
+                  ・城にいる当家の将は{移る先 ? 移る先.name : "近い城"}へ移ります<br />
+                  ・城の兵は、始めの人数に戻ります。多いぶんは{移る先 ? 移る先.name : "近い城"}へ移ります<br />
+                  ・この城へ向かっている{名(件.敵)}の軍は引き返します
+                </div>
+                <div style={{ fontSize: 11.5, color: U.dim, margin: "0 0 10px", lineHeight: 1.8 }}>
+                  お尋ねするのは一度だけです。このままにすれば、{城.name}は当家の城のままです。
+                </div>
+                <div style={{ display: "flex", gap: 9 }}>
+                  <button className="btn" style={{ flex: 1 }} onClick={() => 答える(false)}>このままにする</button>
+                  <button className="btn dark" style={{ flex: 1 }} onClick={() => 答える(true)}>{名(件.家)}へ返す</button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+        {g.aidCall && !g.救援の問い && !battle && (() => {
           const ac = g.aidCall;
           const 的 = g.castles.find((x) => x.id === ac.castleId);
           const f = g.factions[ac.faction];

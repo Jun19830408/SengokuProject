@@ -371,6 +371,19 @@ console.log('\n── 十一　柵の後ろで待つ');
   H.柵の守りを見る(二.b, 'P', 二.b.corps, 委); for (const c of 二.E) for (const q of c.squads) q.men *= 0.3;
   確('敵の勢いが尽きれば解いて追う', H.柵の守りを見る(二.b, 'P', 二.b.corps, 委) === null && 二.b.log.some((l) => /敵の勢いが尽きた/.test(l.text)));
 }
+{ /* 総大将の席。敵が軍議の作戦で寄せて来る戦では、受け手の小さな軍（三隊まで）の委ねた総大将も、柵の後ろに就いて支える。四隊あれば、これまでどおり後ろに控える */
+  const 席あり = (nP, attacker, 委ねる = true, 敵の作戦 = true) => {
+    const { b, P } = 布陣する(3, { nP, nE: 2, x: 0.74, attacker }); P.forEach((c, i) => { c.gen = { ...c.gen, lord: i === 0 }; });
+    H.柵の銭を持たせる(b, 5000); H.隊の前に結う(b); b.phase = 'fight'; P[0].auto = 委ねる; if (敵の作戦) b.作戦 = { E: { 鍵: '正面' } };
+    const 守 = H.柵の守りを見る(b, 'P', b.corps, (c) => c.side !== 'P' || c.auto); return 守 ? P.map((c) => !!守.席[c.id]) : [];
+  };
+  const 三 = 席あり(3, 'E'), 四 = 席あり(4, 'E'), 寄 = 席あり(3, 'P'), 手 = 席あり(3, 'E', false), 無 = 席あり(3, 'E', true, false);
+  確('敵が作戦で寄せて来る戦では、受け手の三隊までの軍の委ねた総大将も、柵の後ろの席に就く', 三.length === 3 && 三.every(Boolean), String(三));
+  確('四隊あれば、総大将は席に就かず後ろに控える', 四.length === 4 && !四[0] && 四.slice(1).every(Boolean), String(四));
+  確('寄せ手が結った柵では、三隊の軍でも総大将は後ろに控える', 寄.length === 3 && !寄[0] && 寄[1] && 寄[2], String(寄));
+  確('手ずから率いる総大将には、席を割らない', 手.length === 3 && !手[0] && 手[1] && 手[2], String(手));
+  確('敵に作戦が無い戦（諸将に委ねて一息に決着させるとき）では、これまでどおり総大将は後ろに控える', 無.length === 3 && !無[0] && 無[1] && 無[2], String(無));
+}
 { /* 敵が受け手で柵を結ったとき（軍師の柵）も、敵の隊は柵の後ろで待つ。柵の置き所は、並びの真ん前のまま */
   const 前後 = (守, c) => (c.x - 守.cx) * 守.ux + (c.y - 守.cy) * 守.uy, 席迄 = (守, c) => { const p = 守.席[c.id]; return p ? Math.hypot(p.x - c.x, p.y - c.y) : null; };
   const 盤 = () => 布陣する(3, { nP: 2, nE: 2, 鉄P: 5, 鉄E: 30, attacker: 'P', x: 0.74 }), 座 = (b) => b.柵.map((s) => [s.x0, s.y0, s.x1, s.y1].map(Math.round).join()).join('/');

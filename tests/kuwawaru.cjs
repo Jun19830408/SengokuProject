@@ -86,8 +86,9 @@ const 盤を立てる = (型) => {
   const 味方将 = s.generals.filter((g) => g.at === F.id && g.faction === s.player && !g.lord).slice(0, 2);
   for (const t of 味方将) t.at = null;
   const P = 軍の道(s, s.player, F.id, X.id);
-  const 援 = { id: '援', faction: s.player, from: F.id, gens: 味方将.map((x) => x.id), local: 3500, localTrain: 70, rost: null,
-    men: 3500 + 味方将.reduce((t, x) => t + x.retinue, 0), at: P[0], path: P, prog: 0, food: 20000, target: X.id };
+  /* 援軍は、寄せ手の倍近くにする。見たいのは勝ったあとの囲みの扱いで、一.三倍では、町の野で負けることがあった */
+  const 援 = { id: '援', faction: s.player, from: F.id, gens: 味方将.map((x) => x.id), local: 5500, localTrain: 70, rost: null,
+    men: 5500 + 味方将.reduce((t, x) => t + x.retinue, 0), at: P[0], path: P, prog: 0, food: 20000, target: X.id };
   if (型 === '在陣') { 援.at = X.id; 援.path = [X.id]; 援.target = null; 援.在陣 = X.id; }
   s.armies.push(援);
   return { s, 的: X, 敵: E };

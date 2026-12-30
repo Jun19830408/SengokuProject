@@ -286,9 +286,12 @@ def 直す(元, 層, 決, 記):
         for v in 決.get('除く地', []):
             m = 所.多角(v['点'], v.get('揺', 0)); 除 |= m; 有除 |= bool(m.any())
             if v.get('丘も'): 丘 |= m
+        島地 = np.zeros((b.h, b.w), bool)                                              # 名指しで海に戻す所の中に残す島（盤 … 守る）
+        for q in p.get('守る', []): m = 所.多角(q, 0); 島地 |= m; 除 &= ~m; 丘 &= ~m
         for q in p.get('埋める', []) + [v['点'] for v in 決.get('埋める地', [])]: m = 所.多角(q); 埋 |= m; 有埋 |= bool(m.any())
         守 = 城円.copy() if 城 else None
         if 城 and 有除: 箱w, 箱h = 決['域箱'][城['id']]; 守 = (城円 & ~除) | ((np.abs(X - 城['x']) < 箱w + 130) & (np.abs(Y - 城['y']) < 箱h + 130))      # 名指しで海に戻す所は、城の構えの囲みのすぐ外まで
+        if 城 and p.get('城のきわまで'): 守 = (城円 & ~除) | 島地                                    # 島の城は、名指しの所を、城の崖のきわまで海に戻す（丘は島として残る）
         島 = [所.升へ(v['経'], v['緯']) for v in 決.get('消す島', [])]; o = 岸を直す(b, p.get('陸幅', 決['陸幅']), p.get('湾幅', 決['湾幅']), 守=守, 残す=残 if 有残 else None, 除く=除 if 有除 else None, 埋める=埋 if 有埋 else None, 島=[q for q in 島 if -30 < q[0] < b.w + 30 and -30 < q[1] < b.h + 30], 丘も=丘 if 丘.any() else None)
         if o is not None:
             後, 帯, 海 = o; 新海, 新陸 = ~後 & ~b.W, 後 & b.W; 記.append(f'海へ {int(新海.sum() * b.r ** 2 / 1e4)}町歩・陸へ {int(新陸.sum() * b.r ** 2 / 1e4)}町歩'); b.Z = 高さを直す(b, 後, 帯, 海, 城円 if 城 else None); b.W = ~後; b.F &= 後; 済 = True

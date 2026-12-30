@@ -6,16 +6,15 @@ const 組 = {
     + " agata fukumaru hanakuma hasuike hiketa himenono hinoe hirado iida ishiyama_bz izumi kaibukiyama kameyama_t kanbe kannabe karasawa kishitake"
     + " kokubunyama konosumi koriyama_a kosokabe kounkoji kouyama kurokawa kururi kuwana makabe matsumae mihara miki motosakura motoyama naegi nagashino"
     + " nakagusuku nakamura oka oshamanbe sannohe sanuki sendai shibushi shimoda shirakawa shozui sumoto sunomata tachibanayama takao takato takatori takiyama"
-    + " tamanawa tamonyama teraike tetori uchijo ushiki usuki uyui yokote",      // 下が西
+    + " tamanawa tamonyama teraike tetori uchijo ushiki usuki uyui yoita yokote",      // 下が西
   2: ""
     + " akizuki gassan goshaku gujo hamanoyakata ichijodani itajima iwamura iwaya_m jizogatake kagomori kaizu katsuyama_k kunohe kushiro masuyama matsukura"
     + " matsukura_h miyake nagashima nihonmatsu nirayama odawara oki okochi omura saika sakamoto sakurao shikano shurijo sizunai sogo tochio torigoe tsuwano"
     + " umagatake wakasa yagami yatsushiro yonago",      // 下が北
   3: ""
-    + " amagiri edo esashi hachigata hakodate hirai hitoyoshi ichinomiya iimoriyama iwadono kakegawa kameyama_ki kanagawa kariya kasugayama katsuyama_n"
-    + " kawarada kisofukushima kitanosho koga komoro kozan kuniyoshi matsuyama_bc matsuyama_m miharu minato minowa misaki negoshi nochiseyama numata obi okou"
-    + " otaki oura rumoi sarukake shigisan takata_m takatenjin takeda tateyama tenjinyama tochijo tsutagatake uozu watari yagi yamabuki yamamotoyama yokota"
-    + " yokoyama",      // 下が東
+    + " amagiri edo hachigata hakodate hirai hitoyoshi ichinomiya iimoriyama iwadono kakegawa kameyama_ki kanagawa kariya kasugayama katsuyama_n kawarada"
+    + " kisofukushima kitanosho koga komoro kozan kuniyoshi matsuyama_bc matsuyama_m miharu minato minowa misaki negoshi nochiseyama numata obi okou otaki"
+    + " oura rumoi sarukake shigisan takata_m takatenjin takeda tateyama tenjinyama tochijo tsutagatake uozu watari yagi yamabuki yamamotoyama yokota yokoyama",      // 下が東
 };
 const 表 = new Map(Object.entries(組).flatMap(([回, s]) => s.trim().split(" ").filter(Boolean).map((id) => [id, +回])));
 export const 城の回 = (id) => 表.get(id) || 0;

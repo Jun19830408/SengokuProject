@@ -16,6 +16,7 @@ for(const id of 城ら){ const 始=帳.始める[id]; if(始){ const 元=JSON.pa
   if(!帳.曲げる.includes(id)) continue;
   const s=A.initState('oda'),castle=s.castles.find((x)=>x.id===id); A.setFieldSeed('nagoya',id); A.setFieldKind('街道');
   const 元=JSON.parse(fs.readFileSync(path.join(置,`s_${id}.json`),'utf8')),m=A.layoutCastleField(A.buildCastleMap(castle,A.縄張りを引く(id,元)),{広く:true,城id:id,実:(m,r,開)=>A.城の野を組む(m,元,r,開)}), 実=m.実の地.場.実, 野=実.野, 外=m.layers[0].形;
+  if(!外){ console.log(id,castle.name,'縄の無い（四角のままの）城なので、川は曲げない'); A.setBattleMap(null); continue; }
   const 堀=Math.max(0,...((m.堀輪||[]).filter((R)=>R&&R.幅).map((R)=>R.幅))), cx=m.cx+野.x0, cy=m.cy+野.y0;
   /* 城の外の際からの隔たり。外の輪の塀と、門の前の枡形（出っ張り）を含める */
   const 門=m.layers[0].gates.map((g)=>({g,名:g.key,大:g.大手,u:A.gateOpenU(g)}));
