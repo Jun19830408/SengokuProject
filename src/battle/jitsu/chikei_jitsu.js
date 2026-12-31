@@ -22,6 +22,14 @@ function 外線を描く({ 角: [x0, y0, w, h], 道, 川, 端 = 160 }, FW, FH) {
   return c; }
 
 /* 量りは一秒あまりかかるので、段に割って少しずつ進められるようにする（一段ごとに、その段の名を返す） */
+/* 描く網の高さ。海と湖の底だけ、深くする（遠くの粗い網が、水面の上へ角になって出ないように）。人や木の立つ高さ（丈）は、実の高さのまま。
+   城の盤では、堀の外に盛る土手や城山の裾（nawagata.js）が、海や湖の升まで持ち上げていることがある。底のはずの地が水面の上へ出て、水面に暗い四角が
+   見えていた（久留米城・宇須岸館）ので、そういう升は、まず水面のすぐ下まで下げる（岸の線では下げず、沖へ少しずつ。岸がのこぎりの歯のように見えないように） */
+export function 描く網の高さ(実) {
+  const { 内, 水, 水位外, 城, s, gw, g, ow, oh, 外余 } = 実; if (!水) return 内;
+  const 湖の位 = 城 && 水位外 ? (o) => 水位外[clamp(Math.round((((o / gw) | 0) * s + 外余) / g), 0, oh - 1) * ow + clamp(Math.round(((o % gw) * s + 外余) / g), 0, ow - 1)] : () => NaN;
+  return Float32Array.from(内, (v, o) => { if (水[o] <= 127) return v; const f = 水[o] / 255, w = 湖の位(o) - 0.3; return (v > w ? mix(v, w, sm(0.5, 0.8, f)) : v) - 7 * sm(0.5, 0.9, f); });
+}
 export function 実の盤を量る(実, 設) { const 手 = 実の盤を量る段(実, 設); for (;;) { const r = 手.next(); if (r.done) return r.value; } }
 export function* 実の盤を量る段(実, 設 = {}) {
   const { FW, FH } = 実, 木倍 = 設.木倍 || 2.3, 刻ら = {}; let t0 = performance.now(); const 刻む = (名) => { const t = performance.now(); 刻ら[名] = Math.round(t - t0); t0 = t; };
@@ -64,8 +72,7 @@ export function* 実の盤を量る段(実, 設 = {}) {
   const 立丈 = (x, y) => { if (城 && 城の隔たり(城.形, x - 城.形.x, y - 城.形.y) < 0) return 城.台丈(x, y) + 城.段(x, y, false, true); const h = 内丈(x, y); if (落 && 落.仮) { const b = 落.橋, dx = x - b.cx, dy = y - b.cy; if (Math.abs(dx * b.ux + dy * b.uy) <= b.長 && Math.abs(dx * b.nx + dy * b.ny) <= b.半 + 4) return Math.max(h, b.床 + 0.4); } if (橋ら.length && 水隔(x, y) < 12) { const b = 橋の上(x, y); if (b) return Math.max(h, b.床 + 0.4); } return h; };   // 人の立つ高さ（橋の上は橋の床）
   /* 川の水面の高さ（川でなければ、うんと低い値）。水面は、水の位より四半歩だけ下（buhin.js 水の帯） */
   const 川位 = 実.川位, 水位 = 川位 && 川位.length === gw * gh ? (x, y) => { const w = 川位[clamp(Math.round(y / 刻み), 0, gh - 1) * gw + clamp(Math.round(x / 刻み), 0, gw - 1)]; return w === w ? w - 0.25 : -1e9; } : null;
-  /* 描く網の高さ。海と湖の底だけ、深くする（遠くの粗い網が、水面の上へ角になって出ないように）。人や木の立つ高さ（丈）は、実の高さのまま */
-  const 網の高 = 実.水 ? Float32Array.from(高, (v, o) => (実.水[o] > 127 ? v - 7 * sm(0.5, 0.9, 実.水[o] / 255) : v)) : 高;
+  const 網の高 = 描く網の高さ(実);
   let 低 = 1e9, 峯 = -1e9; for (const v of 高) { if (v < 低) 低 = v; if (v > 峯) 峯 = v; }
   const 平高 = 城 ? 城の段を除く(実) : 高, 法画 = 面の向きを量る(平高, gw, gh, 刻み, [60, 260], 34, 実.野 ? 実.野.平 : null), 尾根か = (x, y) => 法画[(Math.min(gh - 1, Math.max(0, Math.round(y / 刻み))) * gw + Math.min(gw - 1, Math.max(0, Math.round(x / 刻み)))) * 4 + 3];
   刻む("面の向き"); yield "面の向き";

@@ -12,6 +12,7 @@
      六、曲輪は内ほど高く、坂の足は城山の内で一である。水堀の水は岸より低い
      七、日暮れの刻と後詰の来る刻は、真っすぐの道のりより短くならず、遠回りの分だけ延びる
      八、立つもの（石垣・塀・門・矢倉・御殿）の絵の頂に、数でないものが無い。門が破れれば積み直す
+         海と湖の升では、描く地は水面より下にある（堀の外の土手が湖の中まで盛られ、久留米城の後ろの水面に暗い四角が見えていた）
      九、背中越し：御殿と立っている矢倉は通り抜けられず、崩れた矢倉は通れる。写しは門の梁より上へ出ない。塀の向こうの者は隠れる。
          写しと自分のあいだに塀が入れば、写しを寄せる
      十、合戦を回すと、寄せ手が門に取り付き、堀や淵に入らない
@@ -32,6 +33,7 @@ fs.writeFileSync(entry,
 + 'export { 城の隔たり, 矩の隔たり } from "../src/battle/jitsu/shirogata.js";\n'
 + 'export { 城の静かなものを組む, 城の動くものを組む } from "../src/battle/jitsu/shiroe.js";\n'
 + 'export { 足もとを作る } from "../src/battle/jitsu/ashimoto.js";\n'
++ 'export { 描く網の高さ } from "../src/battle/jitsu/chikei_jitsu.js";\n'
 + 'export { 城の手, 天井, 壁を量る, 壁の仰, 腕の割 } from "../src/hitori/chi_shiro.js";\n'
 + 'export { 背中を始める, 与平を進める, 背中を描く, 障りの内 } from "../src/hitori/senaka.js";\n'
 + 'export { 高さ図を据える, 高さ図を外す } from "../src/battle/naname.js";\n'
@@ -143,6 +145,9 @@ for (const id of 見本) {
     const 前の版 = r0.版, 良 = 数か(静) && 数か(r0.頂), n0 = r0.頂.length; const g = m.layers[0].gates[0]; g.broken = true; g.hp = 0; const r1 = 動.見る();
     確('絵の頂に、数でないものが無い', 良 && 数か(r1.頂), `動かないもの ${静.length / 30 | 0}枚・動くもの ${n0 / 30 | 0}枚`);
     確('門が破れれば、門を積み直す', r1.版 !== 前の版); g.broken = false; g.hp = g.max; 動.見る(); }
+  if (実.水 && 実.水.some((v) => v > 215)) { const 位 = (o) => 実.水位外[Math.max(0, Math.min(実.oh - 1, Math.round((Math.floor(o / 実.gw) * 実.s + 実.外余) / 実.g))) * 実.ow + Math.max(0, Math.min(実.ow - 1, Math.round(((o % 実.gw) * 実.s + 実.外余) / 実.g)))], 沖 = [...実.水.keys()].filter((o) => 実.水[o] > 215 && 位(o) === 位(o));
+    const 出る = (内) => { const 網 = A.描く網の高さ({ ...実, 内 }); return [沖.filter((o) => 網[o] > 位(o) - 0.05).length, [...実.水.keys()].filter((o) => 実.水[o] <= 127 && 網[o] !== 内[o]).length]; }, [今, 陸] = 出る(実.内), 盛 = Float32Array.from(実.内, (v, o) => (実.水[o] > 127 ? v + 20 : v)), [盛った, 陸2] = 出る(盛);
+    確('海と湖では、土手が湖の中まで盛られていても、描く地は水面より下にある。陸の高さは変えない', 沖.length > 0 && 今 === 0 && 盛った === 0 && 陸 === 0 && 陸2 === 0, `沖の升 ${沖.length}・水面より上に出る升 ${今}（二十歩盛っても ${盛った}）`); }
 }
 
 console.log('■ 九、背中越し（清洲城）');
