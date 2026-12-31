@@ -26,7 +26,7 @@ import { ARM_STATS, passable, terrainAt } from "./field.js";
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /* ---- 決めごと（値は仮） ---- */
-export const 門の陰 = 0.3;                 // 門ごしの矢の当たり。野で射るときの割
+export const 門の陰 = 0.2;                 // 門ごしの矢の当たり。野で射るときの割
 export const 門ごしの届き = 1.35;          // 門ごしの矢は高く射上げるので、野の射程より遠くへ落ちる（弓だけ。鉄砲は門を越して撃てない）
 export const 門ごしの間 = 1.6;             // 射上げる矢の間（野で射る間の倍）
 export const 槌の疲れの限り = 60;          // 槌の隊は隊の内で担ぎ手を替えながら打ち続けるので、疲れはここで止まる

@@ -7,6 +7,7 @@ import { 塞がれた所を回る, 守る要所, 渡り場で待つ, 要所を�
 import { 采配の計略 } from "./keiryaku.js";
 import { 采配の鼓舞 } from "./kobu.js";
 import { clamp } from "../core/util.js";
+import { まだ戻れるか } from "./oshihiki.js";
 
 /* ------------------------------------- 先客のいる敵と、前をふさぐ味方（GDD 8.4）
 
@@ -1129,11 +1130,16 @@ export function battleAI(b) {
 
        ただし、まだ戦える敵が残っているなら、そちらが先である。
        追い討ちに出るのは、手近に立っている敵がいないときに限る。 */
-    if (!foes.length) {
-      const 崩 = alive.filter((o) => o.side === foeSide && o.routed && !o.潰 && !o.withdraw
-        && (o.seen || !o.ambush));
+    const 崩 = foes.length ? [] : alive.filter((o) => o.side === foeSide && o.routed && !o.潰 && !o.withdraw
+      && (o.seen || !o.ambush)).sort((x, y2) => Math.hypot(x.x - c.x, x.y - c.y) - Math.hypot(y2.x - c.x, y2.y - c.y));
+    /* 城方は、寄せ手がひとときみな崩れても、息をついて戻って来られる隊がいるうちは追わない（oshihiki.js まだ戻れるか）。もとはここで門を捨てて
+       追いかけ、城の外で、立て直した隊と当たっていた。守備隊は、いつでも門を離れない（GDD 9.3）。持ち場の門の内で待つ（下の 城方の戦い方）。
+       的には、手近な崩れた隊を仮に置く。外から来た後詰と、城の外に置いた隊は、これまでどおり追う */
+    const 門で待つ = 崩.length > 0 && !!MAP && c.side !== b.attacker && !c.後詰 && !c.城外
+      && (!!c.守備隊 || 崩.some((o) => まだ戻れるか(b, o)));
+    if (!foes.length && !門で待つ) {
       if (崩.length && !c.routed && corpsMen(c) > corpsMax(c) * 0.2) {
-        const 獲 = 崩.sort((x, y2) => Math.hypot(x.x - c.x, x.y - c.y) - Math.hypot(y2.x - c.x, y2.y - c.y))[0];
+        const 獲 = 崩[0];
         const d = Math.hypot(獲.x - c.x, 獲.y - c.y);
         c.追い討ち = true;
         /* 追い討ちにも川の掟をかける。ここだけが掟を素通りしていて、
@@ -1209,7 +1215,7 @@ export function battleAI(b) {
     }
     /* 当たる相手は、近さだけでなく先客の数で選ぶ（GDD 8.4）。
        空いた敵がいるなら、多少遠くてもそちらへ回る。 */
-    const tgt = 狙う敵を選ぶ(alive, c, foes);
+    const tgt = 門で待つ ? 崩[0] : 狙う敵を選ぶ(alive, c, foes);
     // 槍を合わせている隊は目標を変えない。向き直って側面を晒すのを避ける。
     if (c.order === "接戦" && c.squads.some((q) => q.engaged)) continue;
     /* 持ち場のある隊（高み・押さえ）は、縄の内で戦う（GDD 12.6）。
@@ -1296,10 +1302,10 @@ export function battleAI(b) {
            六割が敗走すれば大将を除く諸隊が、八割で大将も出る。
            いずれも一分を経るか士気が五十を切れば城へ戻る。 */
         const atkAll = b.corps.filter((x) => x.side === b.attacker && !x.dead && !x.destroyed);
-        const broken = atkAll.filter((x) => x.routed || x.withdraw).length;
+        const broken = atkAll.filter((x) => (x.routed && !まだ戻れるか(b, x)) || x.withdraw).length;      // 息をついて戻って来る隊は、崩れに数えない（oshihiki.js）。数えると、戻る隊と控えの隊のただなかへ、城方が門を出て行く
         const rate = atkAll.length ? broken / atkAll.length : 0;
         const isLord = !!(c.gen && c.gen.lord);
-        const chaseNow = rate >= (isLord ? 0.8 : 0.6);
+        const chaseNow = !c.守備隊 && rate >= (isLord ? 0.8 : 0.6);      // 守備隊は、崩れた寄せ手も追わない（GDD 9.3）
         if (c.chasing) {
           if (b.t - (c.chaseAt || 0) > 60 || c.morale < 50 || rate < 0.4) {
             c.chasing = false;
@@ -1379,7 +1385,8 @@ export function battleAI(b) {
           const foeMor = 迫る.length
             ? 迫る.reduce((t, x) => t + x.morale, 0) / 迫る.length : 100;
           /* 打って出る頃合い（GDD 9.4）
-             一、寄せ手の士気が四割を切ったとき
+             一、寄せ手の士気が四割を切り、数でも大きくは劣らない（一.二倍まで）とき。寄せ手は崩れても立て直して
+                 戻る（oshihiki.js）ので、気の落ちた隊ひとつを見て倍の寄せ手の前へ出ると、出た隊のほうが削られる
              二、寄せ手の兵が自隊の三分の一を割ったとき
              三、将の器量で相手を一割四分上回るとき
              いずれも自隊が弱っていては出ない。出れば四十秒で戻る。 */
@@ -1404,7 +1411,7 @@ export function battleAI(b) {
                行きつ戻りつしないように */
             const 出直せる = !(c.戻った刻 != null && b.t - c.戻った刻 < 20);
             const chance = (foes.length && fit && 出直せる && (
-              foeMor < 40                        // 寄せ手の士気が尽きかけている
+              (foeMor < 40 && foeMen < myMen * 1.2)   // 寄せ手の士気が尽きかけていて、数でも大きくは劣らない
               || foeMen < myMen / 3              // 寄せ手が三分の一を割った
               || (myWorth > foeWorth * 1.4 && foeMen < myMen * 1.2)   // 将の器量で大きく上回り、数でも劣らない
             )) || !!呼応の的;                    // 後詰に呼応する

@@ -290,6 +290,27 @@ function 攻める(i, 賽, 出城あり) {
   確('隊が塀や門の中に埋まらない', 塀 < 0.01, `いちばん多い戦で ${(塀 * 100).toFixed(2)}％`);
 }
 
+/* 守り手が崩れた寄せ手を追って門の外へ出ているだけなら、だれも入っていない出城は落ちない。寄せ手が塀の内へ入れば落ちる */
+{
+  const 試す = (入る) => {
+    種 = 0x99; const m = 組む(...城々[0], 種ら[0]), 出 = m.出城, 門 = 出.gates[0], 内 = A.持ち場を並べる(m).find((p) => p.gate === 門);
+    const 隊 = (側, k, x, y) => { const c = A.makeCorps(側, 将(k), 500, 700, 75, 75, x, y, 0, 側 === 'P' ? '#2F5D8C' : '#B0483C'); return c; };
+    const 寄 = [隊('P', 1, 内.x, 内.y + 900), 隊('P', 2, 内.x + 300, 内.y + 900)], 守 = 隊('E', 101, 内.x, 内.y);
+    守.holdGate = 門; const b = A.createBattle(寄, [守], 'P'); b.mode = 'castle'; b.map = m; b.phase = 'fight'; b.dusk = 9999;
+    for (let k = 0; k < 40; k++) A.stepBattle(b, 0.05);                     // 守り手が塀の内にいると覚えさせる
+    const はじめ = !!出.落ちた; 門.hp = 0; 門.broken = true;
+    const 動かす = (c, x, y) => { const dx = x - c.x, dy = y - c.y; c.x = c.tx = x; c.y = c.ty = y; if (c.mx != null) { c.mx += dx; c.my += dy; } for (const q of c.squads) { q.x += dx; q.y += dy; } };
+    for (const c of 寄) { c.routed = true; c.morale = 5; c.立ち直り数 = 9; }
+    動かす(守, 内.x, 内.y + 420);
+    if (入る) { const c = 寄[0]; c.routed = false; c.morale = 80; 動かす(c, 内.x, 内.y); }
+    A.stepBattle(b, 0.05);
+    return { はじめ, 落ちた: !!出.落ちた };
+  };
+  const 留守 = 試す(false), 占め = 試す(true);
+  確('守り手が追い討ちに出ただけで、だれも入っていない出城は落ちない', !留守.はじめ && !留守.落ちた);
+  確('その留守に寄せ手が塀の内へ入れば、出城は落ちる', !占め.はじめ && 占め.落ちた);
+}
+
 console.log('');
 if (咎.length) { console.log('★背いた事:'); for (const x of 咎) console.log('   ' + x); }
 console.log('エラー:', 咎.length ? `${咎.length}件` : 'なし');

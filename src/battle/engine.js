@@ -14,6 +14,7 @@ import { px, py } from "../data/geo.js";
 import { 盤の方 } from "../data/shiro_muki.js";
 import { delegated, 手ずからか, issueOrder, makeDetachment, 任の名, 内の門へ退く, 退き場, 退き先, 退かせる, 引き取りを進める, 後詰を据える } from "./corps.js";
 import { 殿を残すか } from "./kaname.js";
+import { 押し引きを測る, 矢玉を浴びる, 気が休まらぬか, 守りの疲れ, 息が切れたか, 代われるか, 寄せ手の崩れか, まだ戻れるか, 寄せ直せるか, 来た道を退く, 寄せ直す, 間口の手, 射る気, 門前を射る, 門前の射の間, 矢倉の矢, 列に戻す, 門の構え, 一日の寄せ直し, 責められの鐘, 息の早さ, 城の斬り合い, 夜の門の繕い } from "./oshihiki.js";
 
 /* 水馴れ（GDD 8.1）。
 
@@ -77,15 +78,19 @@ function 深みの角を切るか(c, w0, w1) {
 }
 
 /* 道順に沿って川沿いを行く隊が、押されて岸の浅い水（小川の足）へ入ったときに、次に向かう所。三十歩の内の乾いた所の、少し先を指す。川を渡ろうと
-   している（次に向かう所が深みの向こうにある）なら null。そのまま道順の次の所へ向かうと、川筋に沿って浅い水の中を歩き続け、足が三割のまま長く遅れた */
+   している（次に向かう所が深みの向こうにある）なら null。そのまま道順の次の所へ向かうと、川筋に沿って浅い水の中を歩き続け、足が三割のまま長く遅れた。
+   選んだ岸から次の所までの深みが、いまの所からより長くなるなら null（川の、行き先と反対の岸である）。深みの角をかすめる所で、筋がかすめるか
+   どうかが一歩ごとに入れ替わり、反対の岸へ戻るのと、行き先へまっすぐ向かうのとを繰り返して、隊が小川の中で止まったままになった（小田城） */
 function 縁を出る(c) {
   const 場 = 渡りの場(c.x, c.y); if (!場 || !場.近い(c.x, c.y) || 場.跨ぐ所(c.x, c.y, c.tx, c.ty) >= 0) return null;
   const L = Math.hypot(c.tx - c.x, c.ty - c.y); if (L < 40) return null;
   const ux = (c.tx - c.x) / L, uy = (c.ty - c.y) / L, 先 = Math.min(L, 160), gx = c.x + ux * 先, gy = c.y + uy * 先; let 良 = null, 費 = Infinity;
   for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, vx = Math.cos(a), vy = Math.sin(a);
     for (let d = 5; d <= 30; d += 5) { const x = c.x + vx * d, y = c.y + vy * d, 地 = terrainAt(x, y); if (地 === "fukami" || 地 === "deep" || !passable(x, y)) break; if (川の地[地]) continue; const v = d * 3 + Math.hypot(gx - x, gy - y); if (v < 費) { 費 = v; const px = x + vx * 6, py = y + vy * 6, qx = px + ux * 24, qy = py + uy * 24; 良 = 場.跨ぐ所(c.x, c.y, qx, qy) < 0 ? { x: qx, y: qy } : { x: px, y: py }; } break; } }
-  return 良 && 場.跨ぐ所(c.x, c.y, 良.x, 良.y) < 0 ? 良 : null;
+  return 良 && 場.跨ぐ所(c.x, c.y, 良.x, 良.y) < 0 && 場.深みの長さ(良.x, 良.y, c.tx, c.ty) <= 場.深みの長さ(c.x, c.y, c.tx, c.ty) + 4 ? 良 : null;
 }
+/* 岸に沿うのをやめて渉るまでの刻（秒）と、近づいたとみなす隔たり（歩）。下の 岸を行く。値は仮 */
+const 岸の限り = 4, 岸の進み = 3;
 
 export function createBattle(playerCorps, enemyCorps, attackerSide) {
   const r = Math.random();
@@ -136,13 +141,13 @@ export function applyDamage(b, fCorps, e, dmg, flank, valor, byCorps, byQ, 正�
      ように上げた）。守りは、槍・刀・矢玉・槍衾の返しのどれで受ける損も 突撃の受け 倍（城の矢倉・塀からの矢玉も同じ。
      下の二か所）。一人働きで与平が一人を討つ損（正味）には掛けない。値は仮 */
   const 駆け受 = 正味 ? 1 : fCorps.chargeT > 0 ? 突撃の受け : 1;
-  const before = e.men;
+  const before = e.men, 緩 = 正味 || !MAP ? 1 : 城の斬り合い;      // 城攻めの斬り合いは、討たれる兵を減らす。気の挫け（下の share・損・功）は、減らす前の量で数える（battle/oshihiki.js）
   /* 筋書きのある一戦は、損害の出方を緩める（GDD 8.9）。
 
      街道の合戦は百秒ほどで片が付く。一回で遊びきる関ヶ原を同じ速さで
      走らせると、布陣を見終わらぬうちに三十四秒で決着した。それでは
      小早川も南宮山も出番が無い。史実の関ヶ原は六時間戦っている。 */
-  e.men = Math.max(0, e.men - dmg * pinch * 駆け受 * (正味 ? 1 : (b.損の手加減 || 1)));
+  e.men = Math.max(0, e.men - dmg * pinch * 駆け受 * 緩 * (正味 ? 1 : (b.損の手加減 || 1)));
   const lost = before - e.men;
   fCorps.loss[e.origin] += lost;
   /* 最後に損害を与えた敵の隊（風雲モードの勲功：敵の隊を潰した隊。下の 隊を潰した） */
@@ -199,7 +204,7 @@ export function applyDamage(b, fCorps, e, dmg, flank, valor, byCorps, byQ, 正�
      二倍半にも出るので、士気の落ち方がまるで違ってくる。城攻めで城方だけが
      次々に崩れていたのは、主にこれである。
      千二百人を下限に置き、小さい隊が割を食いすぎぬようにする。 */
-  const share = lost / Math.max(1200, corpsMax(fCorps));
+  const share = lost / 緩 / Math.max(1200, corpsMax(fCorps));
   /* 堪えは、将の統率と兵の練れの両方で決まる（GDD 8.7 / 6.2）。
 
      もとは統率だけであった。鍛えた兵が損害に動じないのは、将の統率とは
@@ -220,8 +225,8 @@ export function applyDamage(b, fCorps, e, dmg, flank, valor, byCorps, byQ, 正�
      歯止めを掛けるためである（engine の 士気の目減り）。 */
   fCorps.士気の溜 = (fCorps.士気の溜 || 0) + share * 100 * 0.6 * (1 + (flank - 1) * 0.8) * 堪え;
   // 押しているか押されているかを数える（士気の上げ下げに使う。刻ごとに褪せる）
-  fCorps.損 = (fCorps.損 || 0) + lost;
-  if (byCorps) byCorps.功 = (byCorps.功 || 0) + lost;
+  fCorps.損 = (fCorps.損 || 0) + lost / 緩;
+  if (byCorps) byCorps.功 = (byCorps.功 || 0) + lost / 緩;
 }
 
 /* 城の内か（GDD 9.3）。城攻めの広い盤では、城山の内だけが城の盤の理で動き、
@@ -767,7 +772,7 @@ export function 放った跡(b, 型, x, y, x2, y2, 射手 = null, 的 = null) {
        崩れて逃げた隊も夜のうちに立て直す（盤を去った隊は戻らない）
      ・寄せ手は、はじめの陣（一日目に寄せ始めた所）へ戻り、翌朝そこから寄せ直す。
        寄せる道のりのぶん、翌日も一日目と同じ長さがある
-     ・城方は持ち場の門へ戻り、破れていない門を一割ほど、櫓を一分ほど繕う。破れた門は
+     ・城方は持ち場の門へ戻り、破れていない門の傷みの六割（少なくとも門の固さの一割）と、櫓を少し繕う。破れた門は
        破れたまま、兵の数も前の日のまま。遊ぶ側の城方は、朝の布陣で構えを直せる
        （一つの門に兵を集める、城の外に出て野で戦う。BattleScreen 朝の布陣）
      ・兵糧を一日ぶん食う（地図の月の扶持の三十分の一。b.兵糧）
@@ -776,11 +781,11 @@ export function 放った跡(b, 型, x, y, x2, y2, 射手 = null, 的 = null) {
 export const 城攻めの日数 = 3;
 /* 門を破る速さの倍（城攻めの四つの直し。上の 城の射の倍 を見よ）。門の硬さは「三倍で六割」の折に
    二倍にしてあった（castleMap.js）。矢玉を抑えたので、押す速さもそれに見合うだけ上げる */
-export const 門を破る倍 = 5.2;
+export const 門を破る倍 = 3.2;
 /* 門を打つ者を、門の前に着いた槍の組と、その後ろの交代の者だけにした（下の「城門を破る」・battle/monzeme.js）。隊の総勢の五割五分ほどに
    当たるので、門を破る倍を二から上げ、内から支える城方の重さと、門ごしに城方の失う兵も、それに合わせて直した（もとは総勢に対して
    一.一と〇.〇〇一六）。塀をすり抜けていた矢玉を止めた（下の 隔てる）ぶん、押し合いと門ごしの矢を重くした。値は、落城の割合と掛かる刻がこれまでと同じほどになるところに置く。どれも仮 */
-const 支えの重さ = 0.6, 門ごしの押し損 = 0.0036, 門の順の届き = 420;
+const 支えの重さ = 0.6, 門ごしの押し損 = 0.0008, 門の順の届き = 420;
 /* 取り付いた隊が浴びる矢倉の矢玉の割。順を待つ隊を弓の列の後ろへ八十歩下げた（castleMap.js 門の控え口）ので、これまで待つ隊
    （下の 控えの陰 で三割五分）に散っていた矢が、取り付いた隊に集まる。そのぶんを戻し、寄せ手の損をこれまでと同じほどに保つ。値は仮 */
 const 門前の受け = 0.85;
@@ -801,7 +806,7 @@ const 門前を退く = (c) => {
 /* 門前を譲った隊の代表点を、決めた道に沿って滑らせる。滑っているあいだは、自分の足では歩まない。着いたか（滑っていなければ false） */
 const 芯を寄せる = (c, dt) => {
   if (!c.芯寄せ) return false;
-  if (c.routed || c.withdraw || c.門席) { c.芯寄せ = null; c.芯寄せ経 = 0; return false; }
+  if ((c.routed && !c.崩れ退き) || c.withdraw || c.門席) { c.芯寄せ = null; c.芯寄せ経 = 0; return false; }
   /* 滑る道の終いは、組の並びの中どころへまっすぐ引くので、塀の角を掠めることがある。そこで下の「壁の帯に入り込んだ隊」の押し出しが
      毎刻はたらくと、寄せる力と打ち消し合い、隊は塀の際で止まり続けた（稲葉山城の二の丸二ノ門で、門の番を持ったまま日が暮れるまで）。
      滑っているあいだは押し出さない。それでも四秒で着かなければ、終いの所へ据える */
@@ -848,7 +853,7 @@ export function 盤の比(b, 崩れを半ば = true) {
   let 寄 = 0, 受 = 0;
   for (const c of b.corps) {
     if (c.dead || c.destroyed || c.潰 || c.withdraw || c.日和見) continue;
-    const n = corpsMen(c) * (崩れを半ば && c.routed ? 0.5 : 1);
+    const n = corpsMen(c) * (崩れを半ば && c.routed && !まだ戻れるか(b, c) ? 0.5 : 1);
     if (c.side === b.attacker) 寄 += n; else 受 += n;
   }
   return 寄 / Math.max(1, 受);
@@ -863,7 +868,7 @@ export function 通しの損(b) {
 /* 寄せ手の夜の思案。盤の上の兵の比（上の 盤の比）で決める。
      三倍あれば … 翌日も攻める（城方はもう支えきれない）
      二倍に届かねば … 兵糧攻めに移る
-     その間 … この日に門を一つでも破っていれば翌日も攻め、破れていなければ兵糧攻めに移る
+     その間 … この日に門を一つでも破ったか、どれかの門を半ばより深く削っていれば翌日も攻め、どちらも無ければ兵糧攻めに移る
    士気が三十を切るか、兵糧が一日に満たなければ、比にかかわらず兵糧攻めに移る。城攻めを通して兵の
    半ばを失ったときも、四倍に届かなければ兵糧攻めに移る（出城のある城で、比では勝ちながら三日攻め
    続け、寄せ手が七割を失って落とせなかった）。
@@ -881,7 +886,9 @@ export function 寄せ手の夜の思案(b) {
   if (比 >= 3) return "続ける";
   if (比 < 2) return "退く";
   const 今日破った = MAP ? MAP.gates.filter((g) => g.broken).length - ((b.日の構え && b.日の構え.破) || 0) : 0;
-  return 今日破った > 0 ? "続ける" : "退く";
+  /* 破れなくても、どれかの門を半ばより深く削っていれば、明日は破れると見る */
+  const 削った = MAP ? MAP.gates.some((g) => !g.broken && !g.出城 && g.max > 0 && g.hp < g.max * 0.5) : false;
+  return 今日破った > 0 || 削った ? "続ける" : "退く";
 }
 /* ------------------------------------------------ 日の引き際（GDD 9.3 数日がかり）
 
@@ -907,7 +914,7 @@ export function 寄せ手の夜の思案(b) {
          この日にまだどの門にも取り付いていなければ、寄せている最中とみて引かない
      二、この日に寄せた兵の三割を失い、盤の比が朝より下がっている（城方より速く減っている）、
          あるいは三倍に満たない
-     三、寄せ手の兵の半ばが崩れている（総崩れになる前に引く）。三倍あれば引かない
+     三、寄せ手の兵の半ばを占める隊が、この日はもう寄せられない（battle/oshihiki.js。崩れても、息をついて寄せ直せる隊は数えない）
      四、城攻めを通して、初めの兵の半ばを失った。四倍あれば押し続ける
      五、この日に寄せた兵の四割を失った（比にかかわらず）
    本丸の門が破れていれば引かない（あと一押しで城が落ちる）。
@@ -1009,8 +1016,8 @@ export function 日の引き際(b) {
   if (損 >= 小損 && !進み && 比 < 押せる) return `攻めあぐねて兵の${Math.round(損 * 10)}割を失い`;
   const 寄 = b.corps.filter((c) => c.side === b.attacker && !c.dead && !c.destroyed && !c.潰 && !c.withdraw && !c.日和見);
   const 兵 = 寄.reduce((a, c) => a + corpsMen(c), 0);
-  const 崩 = 寄.filter((c) => c.routed).reduce((a, c) => a + corpsMen(c), 0);
-  if (兵 > 0 && 崩 >= 兵 * 0.5 && 比 < 押せる) return "隊の半ばが崩れ";
+  const 崩 = 寄.filter((c) => c.routed && !まだ戻れるか(b, c)).reduce((a, c) => a + corpsMen(c), 0);
+  if (兵 > 0 && 崩 >= 兵 * 0.5) return "隊の半ばがもう寄せられず";
   if (通しの損(b) >= 通しの引き際 && 比 < 大いに押せる) return "城攻めを通して兵の半ばを失い";
   return null;
 }
@@ -1028,7 +1035,7 @@ export function 引き鉦を打つ(b, 訳 = "") {
     b.phase = "night"; b.夜 = { 日: b.日 || 1, 引き鉦: true };
     return true;
   }
-  b.phase = "over"; b.orderly = true;
+  b.phase = "over"; b.orderly = true; 列に戻す(b);
   b.result = b.attacker === "P" ? "E" : "P";
   if (b.日数) {
     b.兵糧攻めへ = true;
@@ -1040,7 +1047,7 @@ export function 引き鉦を打つ(b, 訳 = "") {
    （MapScreen 城攻めの後始末）が b.兵糧攻めへ を見て、その月の兵糧攻めを当てる */
 export function 兵糧攻めに移る(b) {
   if (b.phase !== "night") return;
-  b.phase = "over"; b.orderly = true;
+  b.phase = "over"; b.orderly = true; 列に戻す(b);
   b.result = b.attacker === "P" ? "E" : "P";
   b.夜 = null; b.兵糧攻めへ = true;
   b.log.push({ t: b.t, text: "寄せ手は夜のうちに強攻の陣を払い、兵糧攻めに移った。城は落ちなかった。" });
@@ -1161,7 +1168,7 @@ function 後詰に呼応する(b, r) {
   notify(b, `${r.家}の後詰が城に迫った。城方は呼応して打って出る構えを取る。`, r.側 === "P" ? "good" : "bad");
 }
 
-export function 夜を明かす(b) {
+export function 夜を明かす(b, { 写し = false } = {}) {
   if (b.phase !== "night" || !MAP) return;
   const m = MAP, o = m.layers[0];
   if (b.兵糧) for (const 側 of ["寄せ手", "城方"]) if (b.兵糧[側]) b.兵糧[側].食った += b.兵糧[側].日に;
@@ -1179,6 +1186,8 @@ export function 夜を明かす(b) {
     if (c.morale < 80) c.morale += (80 - c.morale) * 0.5;
     c.fatigue = (c.fatigue || 0) * 0.3;
     c.routed = false; c.chargeT = 0; c.chasing = false; c.sallied = false; c.pinned = false;
+    c.芯寄せ = null; c.芯寄せ経 = 0; c.trail = []; c.番の門 = null; c.番待ち = 0; c.番外 = 0;      // 前の日に門前から滑って退く途中だった隊が、朝の陣から門前まで引き戻されないように。来た道も、朝から覚え直す
+    if (c.side === b.attacker) { c.立ち直り数 = 0; c.戻る門 = null; c.崩れ退き = false; c.立て直し = null; c.矢玉刻 = null; }      // 一晩息をつけば、また寄せられる（battle/oshihiki.js）
     c.order = "待機"; c.wp = null; c.狙い = null; c.接敵 = null;
     c.噛む敵 = null; c.噛み止め = false; c.割れ = null; c.崩し勢 = 0; c.横撃刻 = null; c.横撃元 = null; c.突き抜け先 = null;
     for (const q of c.squads || []) { q.engaged = false; q.target = null; q.foe = null; q.cohesion = Math.max(q.cohesion || 0, 72); }
@@ -1242,24 +1251,36 @@ export function 夜を明かす(b) {
   }
   for (const g of [...m.gates, ...(出 ? 出.gates : [])]) {
     g.slot = null; g.hold = null;
-    if (!g.broken) g.hp = Math.min(g.max, g.hp + g.max * 0.1);
+    if (!g.broken) g.hp = Math.min(g.max, g.hp + Math.max(g.max * 0.1, (g.max - g.hp) * 夜の門の繕い));      // 傷みの六割を繕う（battle/oshihiki.js）
   }
   for (const f of m.fac) if (f.hp > 0) f.hp = Math.min(f.max, f.hp + f.max * 0.01 * 5);
   /* 落とされた橋は、寄せ手が夜のうちに仮橋を架け直す（field.js 仮橋を架ける）。
      野の絵は画面が焼き直す（BattleScreen の 夜を明かして焼く） */
-  if (仮橋を架ける()) {
+  if (!写し && 仮橋を架ける()) {
     b.野を焼き直す = true;
     b.log.push({ t: b.t, text: "寄せ手は夜のうちに、落ちた橋に仮橋を架けた。" });
   }
   m.nav = null; m.後詰の道 = null; b.mapDirty = true;
   b.日 = (b.日 || 1) + 1;
   b.日の始め = b.t;
+  b.膠着 = null;                             // 攻めあぐねの刻は、朝から測り直す。前の日の値と比べると、門まで三分より遠い城では、着く前に「刻を費やした」と裁かれていた
   /* 寄せ手ははじめの陣から寄せ直すので、一日目と同じく寄せる道のりの刻を足す */
   b.dusk = b.t + (b.日の長さ || b.dusk) + (b.初陣を控えた ? (b.寄せの刻 || 0) : 0);
   b.phase = "fight"; b.夜 = null; b.朝 = b.日;
   日の構えを控える(b);
   b.log.push({ t: b.t, text: `${日の名(b.日)}の朝。城方は夜のうちに門を繕った。寄せ手ははじめの陣から寄せ直す。` });
 }
+
+/* 委ねた戦を一刻み進める（ui/Shutsujin.jsx の「諸将に委ねる」と、委ねたときの見込み）。数日がかりの城攻めの夜は、合戦画面の
+   「委ねて結果を見る」と同じ采配の思案で越す（退くなら兵糧攻めに移り、続けるなら翌朝また寄せる）。もとは段が「合戦」のあいだだけ
+   進めていたので、出陣前に委ねた城攻めは一日目の夜で打ち切られ、見込みでは引き分けに数えられていた。
+     写し … 見込みのために写した盤。野は本番の盤と同じものを使っているので、夜のうちの仮橋は架けない（架けると本番の橋まで直る） */
+export function 委ねて進める(b, 歩, { 写し = false } = {}) {
+  stepBattle(b, 歩);
+  if (b.phase === "night") { if (寄せ手の夜の思案(b) === "退く") 兵糧攻めに移る(b); else 夜を明かす(b, { 写し }); }
+}
+/* まだ決着していないか。日暮れを六十秒過ぎても終わらない戦は、そこで止める（果てしなく回らないための留め） */
+export const 委ねて続くか = (b) => b.phase === "fight" && b.t < (b.dusk || 1200) + 60;
 
 /* 報せに出す隊の呼び名。分遣隊（battle/corps.js makeDetachment）は本隊の将を持つので、将の名だけでは
    本隊が崩れたように読める。野戦で三十秒ほどで「〇〇隊が崩れ、退いた」と出たのは、本隊から出た
@@ -2012,6 +2033,8 @@ export function stepBattle(b, dt) {
          地点の四十五歩の内に二秒半いれば、着いたとみなして次へ向かう（塀に隔てられているときは除く） */
       c.輪内 = d0 < 45 && c.輪の地点 === w0 ? (c.輪内 || 0) + dt : 0; c.輪の地点 = w0;
       const 回っている = c.輪内 > 2.5 && (MAP ? 見通せる(c.x, c.y, w0.x, w0.y) : !!実の場);
+      /* この地点へ、いちばん近づいたときの隔たり。三歩縮むごとに 岸の刻 を〇へ戻す（下の 岸を行く）。道順が引き直されても、次の地点がほぼ同じ所なら続けて数える */
+      if (!c.岸の地点 || Math.hypot(c.岸の地点.x - w0.x, c.岸の地点.y - w0.y) > 12 || d0 < c.岸の隔 - 岸の進み) { c.岸の地点 = w0; c.岸の隔 = d0; c.岸の刻 = 0; }
       if (着いた || 回っている) {
         c.wp.shift(); c.stuck = 0; c.lastD = null; c.輪内 = 0;
         /* 次の一脚が、道として川の深みを渡るか（地点から地点への筋で見る。下の 岸を行く） */
@@ -2409,8 +2432,11 @@ export function stepBattle(b, dt) {
       /* 槍を合わせている隊は、川の深みへ踏み込まない（岸で戦う）。水の中に中どころを置いたまま押し合って、後ろの組が水の中で待つのを避ける。
          渡る途中で当たられた隊は、もう水の中なので、そのまま岸へ上がる */
       const 岸で戦う = engaged && 足元 !== "fukami" && !!渡りの場(c.x, c.y);
-      /* 道順に沿って川のほとりを行く隊は、次に向かう所が同じ岸にあるあいだ、深みへ踏み込まない（道の曲がりで勢いのまま水へ入り、数秒を水の中で過ごしていた） */
-      const 沿う川 = !率刻 && 足元 !== "fukami" && c.wp && c.wp.length ? 渡りの場(c.x, c.y) : null, 岸を行く = !!沿う川 && (c.stuck || 0) < 1.5 && 沿う川.近い(c.x, c.y) && (c.wp[0].渡る != null ? !c.wp[0].渡る : 沿う川.跨ぐ所(c.x, c.y, c.tx, c.ty) < 0);
+      /* 道順に沿って川のほとりを行く隊は、次に向かう所が同じ岸にあるあいだ、深みへ踏み込まない（道の曲がりで勢いのまま水へ入り、数秒を水の中で過ごしていた）。
+         足が止まって一秒半たつか、歩いていても四秒のあいだ三歩と近づけなければ、渉る。c.stuck は一刻でも近づけば〇に戻るので、進んでは戻る隊は
+         それだけでは数えられず、いつまでも渉れなかった */
+      if (c.岸の地点) c.岸の刻 = (c.岸の刻 || 0) + dt;
+      const 沿う川 = !率刻 && 足元 !== "fukami" && c.wp && c.wp.length ? 渡りの場(c.x, c.y) : null, 岸を行く = !!沿う川 && (c.stuck || 0) < 1.5 && (c.岸の刻 || 0) < 岸の限り && 沿う川.近い(c.x, c.y) && (c.wp[0].渡る != null ? !c.wp[0].渡る : 沿う川.跨ぐ所(c.x, c.y, c.tx, c.ty) < 0);
       const 踏める = (nx, ny) => passableFor(c, b, nx, ny) && 淵を踏めるか(c, b, nx, ny, 足元) && 柵を踏めるか(c, nx, ny) && !((岸で戦う || 岸を行く) && terrainAt(nx, ny) === "fukami");
       if (踏める(c.x + mvx, c.y + mvy)) { c.x += mvx; c.y += mvy; }
       else if (踏める(c.x + mvx, c.y)) c.x += mvx;
@@ -3189,7 +3215,7 @@ export function stepBattle(b, dt) {
       const 槌の力 = (c) => (SIEGE_KIT[c.kit] ? SIEGE_KIT[c.kit].gate : 1), 目指す = (c) => (c.gate === g ? 1 : 0);
       /* 打ち手が百人を割った隊は、槌を担いでいても先手に数えない。数えると、力尽きて譲った槌の隊が、槌を持つというだけで
          すぐ呼び戻され、一刻みごとに入れ替わり続けた（小谷城で二百六十秒に百度あまり） */
-      const 槌の番 = (c) => (打ち手の数(c) < 100 ? 1 : 槌の力(c));
+      const 槌の番 = (c) => (打ち手の数(c) < 100 || (c.id === g.slot ? 息が切れたか(b, c) : !代われるか(c)) ? 1 : 槌の力(c));      // 気の落ちて下がった槌の隊は、気が満ちるまで番に数えない（すぐ呼び戻すと、数秒ごとに出入りした）
       /* 破城槌の隊が門の近くまで来たら、槌を持たずに取り付いている隊は門前を譲る。この門を目指していない隊が塞いでいるときも、
          目指して来た隊へ譲る（遊ぶ人の申し出：「破城槌や槍隊が門前で門を壊す様子があり」） */
       {
@@ -3204,7 +3230,7 @@ export function stepBattle(b, dt) {
       }
       if (!g.slot || !near.some((c) => c.id === g.slot)) {
         // この門を目指す隊、なかでも破城槌を担ぐ隊が先手。次に疲れの少ない、打ち手（槍）の多い隊。番を譲ったばかりの隊は後へ回す
-        const pick = [...near].sort((x, y2) => (目指す(y2) - 目指す(x)) || ((x.番外 > b.t ? 1 : 0) - (y2.番外 > b.t ? 1 : 0)) || (槌の番(y2) - 槌の番(x))
+        const pick = [...near].sort((x, y2) => (目指す(y2) - 目指す(x)) || ((x.番外 > b.t ? 1 : 0) - (y2.番外 > b.t ? 1 : 0)) || ((息が切れたか(b, x) ? 1 : 0) - (息が切れたか(b, y2) ? 1 : 0)) || (槌の番(y2) - 槌の番(x))
           || ((x.gateFat || 0) - (y2.gateFat || 0)) || (打ち手の数(y2) - 打ち手の数(x)))[0];
         if (g.slot) b.log.push({ t: b.t, text: `${pick.gen.name}隊が${g.key}に取り付いた。` });
         g.slot = pick.id;
@@ -3311,12 +3337,18 @@ export function stepBattle(b, dt) {
       /* 出城の門の前は狭い土橋である。門を押せるのは七百人の隊の打ち手（四百人）まで、残りは空堀に溢れて
          狭間と矢倉に射られる（大坂冬の陣の真田丸の前で、寄せ手はこうして討たれた） */
       const 手 = 打.前 > 0 ? 打.手 : 打ち手の数(holder) * 0.5;
-      const men = g.出城 ? Math.min(手, 400) : 手;
+      const men = 間口の手(g.出城 ? Math.min(手, 400) : 手);
       const eff = 1 - (holder.gateFat / 100) * 0.66;
       // 内から支える兵が門を保たせる。ただし支える側も無傷では済まない。
       const push = men / (men + g.def * 支えの重さ);
       const kit = SIEGE_KIT[holder.kit] || SIEGE_KIT["なし"];
-      g.hp -= men * 0.016 * 門を破る倍 * kit.gate * eff * push * (b.gateParty ? 1.25 : 1) * dt;
+      if (!g.出城 && g.def > 0 && b.t - (g.射刻 || -9) >= 門前の射の間) {
+        g.射刻 = b.t;
+        const 守 = defC.filter((c2) => Math.hypot((c2.mx == null ? c2.x : c2.mx) - ins.x, (c2.my == null ? c2.y : c2.my) - ins.y) < 120 * fieldScale()), 的 = 門前を射る(b, holder, 守, kit.guard);
+        const 射手 = 的 && 守.length ? 守[0].squads.filter((q) => q.men > 0).sort((p, r) => Math.hypot(p.x - 的.x, p.y - 的.y) - Math.hypot(r.x - 的.x, r.y - 的.y))[0] : null;
+        if (射手) 放った跡(b, "yumi", 射手.x, 射手.y, 的.x, 的.y, 射手, 的);
+      }
+      g.hp -= men * 0.016 * 門を破る倍 * 門の構え(b) * kit.gate * eff * push * (b.gateParty ? 1.25 : 1) * dt;
       // 門を隔てた押し合いは、支える城方にも損害を与える。
       // これがないと、城方は門に張りつくだけで日暮れまで凌げてしまう。
       if (g.def > 0) {
@@ -3326,8 +3358,9 @@ export function stepBattle(b, dt) {
           (c2.my == null ? c2.y : c2.my) - ins2.y) < 120 * fieldScale());
         let hurt = men * 門ごしの押し損 * eff * dt;
         b.門押し損 = (b.門押し損 || 0) + (guards.length ? hurt : 0);      // 門の押し合いで城方の失った兵（試験と記録のため）
+        const 支える兵 = Math.max(1, guards.reduce((a, c2) => a + corpsMen(c2), 0));
         for (const c2 of guards) {
-          const share = hurt / guards.length;
+          const share = hurt * corpsMen(c2) / 支える兵;                    // 隊の大きさに応じて分ける
           let left2 = share;
           for (const q2 of c2.squads) {
             if (left2 <= 0) break;
@@ -3335,7 +3368,7 @@ export function stepBattle(b, dt) {
             const take = Math.min(q2.men, left2);
             q2.men -= take; left2 -= take;
           }
-          c2.morale -= share / Math.max(1, corpsMax(c2)) * 90;
+          c2.morale = Math.max(0, c2.morale - share / Math.max(1, corpsMax(c2)) * 90 - (c2.責められ刻 === b.t ? 0 : 守りの疲れ(b) * dt)); c2.責められ刻 = b.t;
         }
       }
       /* 門を叩く。火花だけでは「木の扉を破ろうとしている」ことが伝わらない。
@@ -3349,13 +3382,16 @@ export function stepBattle(b, dt) {
         }
       }
       /* 槌の隊も、打ち手が百人を割れば力尽きたと見て、次の隊に譲る */
-      if ((holder.gateFat > 70 && 槌の力(holder) < 2) || (槌の力(holder) >= 2 && 打ち手の数(holder) < 100)) {
-        const next = near.filter((c) => c.id !== holder.id && (c.gateFat || 0) < 32 && (目指す(c) || !目指す(holder)))
+      const 息切れ = 息が切れたか(b, holder);
+      if ((holder.gateFat > 70 && 槌の力(holder) < 2) || (槌の力(holder) >= 2 && 打ち手の数(holder) < 100) || 息切れ) {
+        const next = near.filter((c) => c.id !== holder.id && (c.gateFat || 0) < 32 && (目指す(c) || !目指す(holder)) && (息切れ ? 代われるか(c) && !c.squads.some((q) => q.engaged) : !息が切れたか(b, c)))
           .sort((x, y2) => ((打ち手の数(y2) >= 100 ? 1 : 0) - (打ち手の数(x) >= 100 ? 1 : 0)) || (槌の番(y2) - 槌の番(x))
             || ((x.gateFat || 0) - (y2.gateFat || 0)))[0];
         if (next) {
           門前を退く(holder); g.slot = next.id;
-          b.log.push({ t: b.t, text: `${holder.gen.name}隊が疲れ、${next.gen.name}隊と入れ替わった。` });
+          if (息切れ) holder.列の門 = null;           // 気の落ちた隊は列の終いへ下がり、矢玉の届かぬ所で息をつく
+          b.替わり数 = (b.替わり数 || 0) + 1;
+          b.log.push({ t: b.t, text: `${holder.gen.name}隊が${息切れ ? "矢玉に気を落とし" : "疲れ"}、${next.gen.name}隊と入れ替わった。` });
         }
       }
       if (g.hp <= 0) {
@@ -3472,14 +3508,17 @@ export function stepBattle(b, dt) {
     }
     /* 出城の落ち（GDD 9.3）。塀の内に城方が一隊も残らず、寄せ手が入ったか門が破れて
        いれば、出城は落ちた。矢倉は焼け落ち、城方は気を落とし、寄せ手は勢いづく。
-       はじめから守り手を置かなかった出城は、捨てたものとみる（響きは無い） */
+       はじめから守り手を置かなかった出城は、捨てたものとみる（響きは無い）。
+       守り手が、崩れた寄せ手を追って門の外へ出ているだけなら、寄せ手が塀の内へ入るまでは落ちない。もとは、寄せ手がみな
+       崩れたところで守り手が追い討ちに出ると、だれも攻めていない出城が落ちた扱いになった */
     if (出城が保つ(MAP)) {
       const 出 = MAP.出城;
       const 内 = (c) => 出城の内か(MAP, c.mx == null ? c.x : c.mx, c.my == null ? c.y : c.my, 8);
       const 守る = defC.some(内), 入った = atkC.some(内);
+      const 出払い = !守る && !入った && defC.some((c) => c.holdGate && c.holdGate.出城 && !c.引き取り);
       const 捨てた = !守る && !出.守られた;
       if (守る) 出.守られた = true;
-      if (捨てた || (!守る && (入った || 出.gates.some((g) => g.broken)))) {
+      if (捨てた || (!守る && !出払い && (入った || 出.gates.some((g) => g.broken)))) {
         出.落ちた = true; 出.落ちた刻 = b.t; 出.捨てた = 捨てた;
         for (const f of MAP.fac) if (f.出城 && f.hp > 0) f.hp = 0;
         b.mapDirty = true; MAP.nav = null;
@@ -3525,11 +3564,13 @@ export function stepBattle(b, dt) {
 
        曲輪を折れ線の形にした城（MAP.折）だけは0.93にする。寄せ手が堀や塀の角で詰まるのを直し、控えの組が空いた
        門前へ詰めるようにしたので、0.58のままだと、三倍で十二城とも一日目に落ちた。遊ぶ側の求めは「3倍くらいあって
-       初めて落とせる確率が60%くらい」である。采配の寄せ手に一度ずつ攻めさせると（道具なし）、二.二倍（城方二千三百・
+       初めて落とせる確率が60%くらい」である（ここまでの割合は、城攻めの押し引き battle/oshihiki.js を入れる前に測ったもの。いまは、
+       この倍に矢倉の矢・守り手の数・守り手の気を掛け、その大半は兵を討たずに気を挫く）。采配の寄せ手に一度ずつ攻めさせると（道具なし）、二.二倍（城方二千三百・
        寄せ手五千）で十城のうち〇、三倍（二千三百・七千）で二十城のうち十三、四.七倍（千五百・七千）で十城とも落ちる。
        三倍で落ちなかった七城は、月山富田・上平寺・観音寺・春日山・七尾・高取・竹田の山城。一城に一度の測りなので、
        割合は大まかである。値は仮 */
     const 城の射の倍 = MAP.折 ? 0.93 : 0.58;
+    const 押引 = 押し引きを測る(b, defC);              // 矢玉の強さと効き目は、立っている城方の数と気・彼我の比・城の構えで決まる（battle/oshihiki.js）
     for (const f of MAP.fac) {
       if (f.hp <= 0) continue;
       if (f.kind === "矢倉") {
@@ -3556,7 +3597,8 @@ export function stepBattle(b, dt) {
                持ち場を出ては呼び戻される往き来を止めると、本城の守りが固くなり、出城に将と兵を
                割いた城のほうが寄せ手の損が軽くなった（出城の有無で〇.九八倍。tests/demaru）。
                出城の値打ちは寄せ手を引きつけて射ることにあるので、出城の矢倉を一.五倍から上げた */
-            let hit = 11 * kit.guard * Math.min(1, 2 / 射る数) * (f.出城 ? 3 : 1) * 城の射の倍 * (tgt.gate待ち > 0 ? 控えの陰 : tgt.門席 ? 門前の受け : 1) * (tgt.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える（applyDamage と同じ）
+            let hit = 11 * 矢倉の矢 * 押引.守倍 * kit.guard * Math.min(1, 2 / 射る数) * (f.出城 ? 3 : 1) * 城の射の倍 * (tgt.gate待ち > 0 ? 控えの陰 : tgt.門席 ? 門前の受け : 1) * (tgt.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える（applyDamage と同じ）
+            hit = 矢玉を浴びる(b, tgt, hit);           // 気を挫く。討たれる兵は、そのうちの一部
             const qs = tgt.squads.filter((q) => q.men > 0)
               .sort((a, b) => Math.hypot(a.x - f.x, a.y - f.y) - Math.hypot(b.x - f.x, b.y - f.y));
             /* 門に取り付いた隊（battle/monzeme.js の並び）には、近い組から順にではなく、並び全体へ散らして射る。並びは動かないので、
@@ -3573,14 +3615,12 @@ export function stepBattle(b, dt) {
               tgt.loss[q.origin] = (tgt.loss[q.origin] || 0) + take;
               q.cohesion = Math.max(0, q.cohesion - 3);
             }
-            tgt.morale -= 0.45;
-            b.射気 = (b.射気 || 0) + 0.45;
             放った跡(b, "teppo", f.x, f.y, qs[0] ? qs[0].x : tgt.x, qs[0] ? qs[0].y : tgt.y, null, qs[0] || null);
           }
         }
       } else if (!MAP.layers[f.layer].gates.some((g) => g.broken)) {
         // 陣鐘は城方を励まし、寄せ手をじわじわ削る。曲輪を抜かれれば鳴りやむ。
-        for (const c of defC) c.morale = Math.min(100, c.morale + 0.22 * dt);
+        for (const c of defC) c.morale = Math.min(100, c.morale + 0.22 * dt * (気が休まらぬか(b, c) ? 責められの鐘 : 1));
         for (const c of atkC) c.morale -= 0.045 * dt;
       }
       // 寄せ手は施設を崩せる。取り付けば早く、射かければ遅い。
@@ -3664,7 +3704,8 @@ export function stepBattle(b, dt) {
          門に取り付いた隊がこの射を免れてしまうので、就いた組のどれかが堀の帯に立っていれば、底にいるものとする */
       const 空堀の底 = 出城の守り && (底に立つ(的.mx == null ? 的.x : 的.mx, 的.my == null ? 的.y : 的.my)
         || !!(的.門席 && 的.門席.門.出城 && 的.squads.some((q) => q.men > 0 && 底に立つ(q.x, q.y))));
-      let hit = 射手 * 0.0095 * kit.guard * (出城の守り ? (空堀の底 ? 4.5 : 3) : 1) * 城の射の倍 * (的.gate待ち > 0 ? 控えの陰 : 1) * (的.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える
+      let hit = 射手 * 射る気(c.morale) * 0.0095 * kit.guard * (出城の守り ? (空堀の底 ? 4.5 : 3) : 1) * 城の射の倍 * (的.gate待ち > 0 ? 控えの陰 : 1) * (的.chargeT > 0 ? 突撃の受け : 1);   // 突撃している隊は受ける損が増える
+      hit = 矢玉を浴びる(b, 的, hit);
       const qs = 的.squads.filter((q) => q.men > 0)
         .sort((x, y2) => Math.hypot(x.x - c.x, x.y - c.y) - Math.hypot(y2.x - c.x, y2.y - c.y));
       for (const q of qs) {
@@ -3675,8 +3716,6 @@ export function stepBattle(b, dt) {
         的.loss[q.origin] = (的.loss[q.origin] || 0) + take;   // 狭間の射も損害帳に付ける
         q.cohesion = Math.max(0, q.cohesion - 2);
       }
-      的.morale -= 0.3;
-      b.射気 = (b.射気 || 0) + 0.3;
       /* 放つのは、的にいちばん近い守り手の組である。隊の芯（c.x, c.y）から描いていた
          ころは、曲輪の真ん中の誰もいない所から弾が飛んで見えた */
       if (qs[0]) {
@@ -4201,7 +4240,8 @@ export function stepBattle(b, dt) {
     const 器量 = ((c.gen.lead || 60) * 0.5 + (c.gen.valor || 60) * 0.3 + (c.gen.wit || 60) * 0.2);
     const 立ち直り = 0.30 + clamp((器量 - 45) / 55, 0, 1.1) * 0.45;
     const 敵近 = alive.some((o) => o.side !== c.side && !o.routed
-      && Math.hypot(o.x - c.x, o.y - c.y) < 240);
+      && Math.hypot(o.x - c.x, o.y - c.y) < 240
+      && !(MAP && c.side === b.attacker && 塀の向こうか(MAP, c.x, c.y, o.x, o.y)));      // 城攻めの寄せ手は、塀と閉じた門の向こうの城方を数えない（矢玉は battle/oshihiki.js で見る）
     /* 溜めた削れを、少しずつ効かせる（GDD 8.7）。
 
        一撃ごとにその場で引くと、大きな損害を受けた刻に士気が階段状に落ちる。
@@ -4232,7 +4272,10 @@ export function stepBattle(b, dt) {
     if (c.routed && 敵近) 動 -= 0.4;                    // 追われている崩れ隊は削られる
     // 総大将が前線に出れば全軍の士気が上がる（GDD 8.7）
     const near = alive.some((o) => o.side === c.side && o.gen.lord && Math.hypot(o.x - c.x, o.y - c.y) < 260);
-    c.morale = clamp(c.morale + (動 + (ratio - 0.45) * 0.35 + (near ? 0.3 : 0)) * dt, 0, 100);
+    /* 城攻めで、矢玉を浴びている寄せ手と、門を攻め立てられている城方は、そのあいだ気が戻らない（battle/oshihiki.js）。大将が
+       そばにいれば、半ばだけ励まされる */
+    const 休まらぬ = 気が休まらぬか(b, c), 残りの気 = (ratio - 0.45) * 0.35;
+    c.morale = clamp(c.morale + (休まらぬ ? Math.min(0, 動) + Math.min(0, 残りの気) + (near ? 0.15 : 0) : (動 + 残りの気) * (MAP && c.side === b.attacker && !fighting && 動 + 残りの気 > 0 ? 息の早さ : 1) + (near ? 0.3 : 0)) * dt, 0, 100);
     /* 密集防御から戻る（GDD 8.3）。
 
        三方から取り付かれた隊は方陣を組む。ところが一度組んだら二度と解けず、
@@ -4285,10 +4328,13 @@ export function stepBattle(b, dt) {
       c.routed = true; c.order = "敗走";
       c.立て直し = null; c.退き門 = null; c.崩れた刻 = b.t;
       for (const q of c.squads) { q.engaged = false; q.link = null; }   // 崩れた者は掴み合いを解いて走る
-      notify(b, `${隊の呼び名(c)}が崩れ、退いた。`, c.side === "P" ? "bad" : "good");   // notify が記録にも書く（二行にしない）
+      const 寄せの崩れ = 寄せ手の崩れか(b, c), 戻れる = 寄せの崩れ && まだ戻れるか(b, c);
+      notify(b, `${隊の呼び名(c)}が崩れ、退いた。${寄せの崩れ && !戻れる ? (b.日数 ? "この日はもう寄せられない。" : "もう寄せられない。") : ""}`, c.side === "P" ? "bad" : "good");   // notify が記録にも書く（二行にしない）
+      /* 城の寄せ手は、来た道を矢玉の届かぬ所まで退き、息をついて、もとの門へ寄せ直す（battle/oshihiki.js） */
+      if (寄せの崩れ) { b.崩れ数 = (b.崩れ数 || 0) + 1; c.戻る門 = c.gate; c.崩れ退き = true; c.pinned = false; c.gate待ち = 0; c.列の門 = null; 門前を退く(c); c.gate = null; c.wp = null; }
       /* そばの味方が揺らぐ。分遣隊（百人ほどの組）の崩れは、本隊の崩れの三割しか響かない（城攻めの四つの
          直し。遊ぶ側の申し出は「双方共に簡単に敗走してしまう」であった） */
-      const 響き = c.detach || c.組下の組 != null ? 0.3 : 1;      // 預かる隊から出した組下の組（百五十人ほど。hitori/kumishita.js）も分遣隊と同じ
+      const 響き = c.detach || c.組下の組 != null ? 0.3 : 寄せの崩れ ? 0.4 * 押し引きを測る(b, []).数 : 1;      // 預かる隊から出した組下の組（百五十人ほど。hitori/kumishita.js）も分遣隊と同じ
       for (const o of alive) if (o.side === c.side && Math.hypot(o.x - c.x, o.y - c.y) < 200) o.morale -= 6 * 響き;
     }
     /* 隊の引き際（GDD 8.7）。
@@ -4312,7 +4358,7 @@ export function stepBattle(b, dt) {
     const 敵の兵 = alive.filter((o) => o.side !== c.side).reduce((a2, o) => a2 + corpsMen(o), 0);
     const 大勢 = 我が兵 / Math.max(1, 我が兵 + 敵の兵);
     if (!c.withdraw && !c.潰 && !c.dead && delegated(b, c)
-      && (ratio <= 0.10 || c.morale <= (c.task === "殿" ? 12 : 0)
+      && (ratio <= 0.10 || (c.morale <= (c.task === "殿" ? 12 : 0) && !寄せ手の崩れか(b, c))      // 城の寄せ手は、気が尽きただけでは去らず、来た道の先で息をつく（battle/oshihiki.js）
         /* 早めの引き際は、野の戦だけの話である。城に籠る側に退く先は無い――
            城が持ち場なのだから、崩れても内の曲輪へ下がるのが筋である（下の 内の門へ退く）。
            これを分けずに入れたところ、城方が二隊、城を捨てて盤の外へ歩いて出た。 */
@@ -4337,12 +4383,13 @@ export function stepBattle(b, dt) {
        戻れば戦列に復する。ただし逃げ場がなく、追われて士気も兵も尽きたときは、
        盤の外へ落ちるほかない（潰走）。落ちた隊の将は捕らわれやすい。 */
     if (c.routed && !c.潰) {
-      if (c.morale <= 0 || corpsMen(c) <= 0) {
+      if ((c.morale <= 0 && !寄せ手の崩れか(b, c)) || corpsMen(c) <= 0) {      // 城の寄せ手は、兵が残っているかぎり落ちていかない（battle/oshihiki.js）
         c.潰 = true;
         b.log.push({ t: b.t, text: `${c.name}隊は支えを失い、戦場を落ちていった。` });
-      } else if (c.morale >= 40 && ratio >= 0.26 && !c.withdraw   // 戦場を退くと決めた隊は、戦列には戻らない
-        && b.t - (c.崩れた刻 || 0) > 30 && !(c.立ち直り数 >= 1)
-        && b.t - (c.追われ || -99) > 8) {                 // 騎馬に追われているうちは息をつけない
+      } else if (寄せ手の崩れか(b, c) ? 寄せ直せるか(b, c) && (!c.立て直し || !(c.wp && c.wp.length))
+        : (c.morale >= 40 && ratio >= 0.26 && !c.withdraw   // 戦場を退くと決めた隊は、戦列には戻らない
+        && b.t - (c.崩れた刻 || 0) > 30 && !(c.立ち直り数 >= (MAP && c.side === b.attacker ? 一日の寄せ直し : 1))      // 城の寄せ手の手勢・組下・分遣も、隊と同じ度数だけ立ち直る
+        && b.t - (c.追われ || -99) > 8)) {                 // 騎馬に追われているうちは息をつけない
         /* 兵が戻らぬ隊は立ち直らない。
 
            崩れる目は二つある――士気が十五を切ること、兵が十五分の一を割ること。
@@ -4350,7 +4397,7 @@ export function stepBattle(b, dt) {
            返した刻にもう一度「兵が足りぬ」で崩れ、また退き、また返る。
            立ち直ってから再び崩れるまでの間を測ったら、平均〇秒であった。
            これが「敗走と復帰をすぐに繰り返す」の正体である。 */
-        /* 立ち直れるのは一度きり。
+        /* 立ち直れるのは一度きり（城攻めの寄せ手は、一日に一度。夜が明ければまた立ち直れる。battle/oshihiki.js）。
 
            二度三度と戻れるようにしたところ、崩れては戻り、戻っては崩れる隊が
            出た。盤の上では旗が上がったり下がったりし続け、戦の綾が読めない。
@@ -4359,8 +4406,12 @@ export function stepBattle(b, dt) {
         c.routed = false; c.潰 = false; c.立て直し = null;
         c.order = "待機"; c.tx = c.x; c.ty = c.y;
         for (const q of c.squads) q.cohesion = Math.max(q.cohesion, 40);
-        notify(b, `${隊の呼び名(c)}が立ち直り、戦列に戻った。`, c.side === "P" ? "good" : "bad");
-        b.log.push({ t: b.t, text: `${c.name}隊が立ち直った。` });
+        const 門へ = 寄せ手の崩れか(b, c) ? 寄せ直す(b, c) : null; c.崩れ退き = false;
+        if (門へ) { b.寄せ直し数 = (b.寄せ直し数 || 0) + 1; notify(b, `${隊の呼び名(c)}が立て直し、${門へ.key}へ寄せ直す。`, c.side === "P" ? "good" : "bad"); }
+        else {
+          notify(b, `${隊の呼び名(c)}が立ち直り、戦列に戻った。`, c.side === "P" ? "good" : "bad");
+          b.log.push({ t: b.t, text: `${c.name}隊が立ち直った。` });
+        }
       } else {
         /* 退き場へ走る。着いて、敵が寄って来なければ、そこで息をつく。
 
@@ -4419,6 +4470,11 @@ export function stepBattle(b, dt) {
             }
           }
           if (c.立て直し && !c.引き取り) { c.tx = c.立て直し.x; c.ty = c.立て直し.y; }
+        } else if (寄せ手の崩れか(b, c)) {
+          /* 退き場に着いても、討って出た城方が二百歩の内に迫れば、さらに来た道を戻る */
+          if (c.立て直し && !(c.wp && c.wp.length) && b.t > (c.退き直し || 0) && alive.some((o) => o.side !== c.side && !o.routed && !o.destroyed && Math.hypot(o.x - c.x, o.y - c.y) < 200)) { c.立て直し = null; c.退き直し = b.t + 3; }
+          if (!c.立て直し && !c.芯寄せ && !来た道を退く(b, c)) c.立て直し = 退き場(b, c);
+          if (c.立て直し && !(c.wp && c.wp.length)) { c.tx = c.立て直し.x; c.ty = c.立て直し.y; }
         } else {
           const 迫る = (p) => alive.some((o) => o.side !== c.side && !o.routed && !o.destroyed
             && Math.hypot(o.x - p.x, o.y - p.y) < 260);
@@ -4463,7 +4519,7 @@ export function stepBattle(b, dt) {
     if (atk && !def) {
       b.hold = (b.hold || 0) + dt;
       if (b.hold > 12) {
-        b.phase = "over"; b.result = b.attacker; b.captured = true;
+        b.phase = "over"; b.result = b.attacker; b.captured = true; 列に戻す(b);
         notify(b, "本丸を押さえた。城は落ちた。", b.attacker === "P" ? "good" : "bad");   // notify が記にも書く
         return;
       }
@@ -4574,6 +4630,7 @@ export function stepBattle(b, dt) {
     }
     b.phase = "over"; b.orderly = true;
     if (MAP) {
+      列に戻す(b);
       // 城攻めは日暮れで打ち切り。城は落ちず、寄せ手は囲みへ戻る。
       b.result = b.attacker === "P" ? "E" : "P";
       if (b.日数) {
@@ -4610,14 +4667,15 @@ export function stepBattle(b, dt) {
     const 兵 = 生.reduce((a, c) => a + corpsMen(c), 0);
     if (兵 <= 0) return "兵が尽きた";                        // 二
     const 気 = 生.reduce((a, c) => a + c.morale * corpsMen(c), 0) / Math.max(1, 兵);
-    if (気 <= 0.5) return "士気が尽きた";                    // 三
+    const 戻れる = 生.some((c) => c.routed && まだ戻れるか(b, c));      // 城の寄せ手は、息をついて戻れる隊があるうちは、尽きたとしない（battle/oshihiki.js）
+    if (気 <= 0.5 && !戻れる) return "士気が尽きた";         // 三
     /* 残る隊がひとつ残らず崩れているとき（総崩れ）。
 
        崩れた隊は盤の上で息をついているので、右の三つには当たらない。
        ところが采配は崩れた隊を狙わないので、勝った側は立ち尽くし、負けた側は
        休んだまま、日が暮れるまで何も起こらない。それは戦ではない。
        三十秒それが続いたら、戦列は無いものとみなす。 */
-    if (生.every((c) => c.routed)) {
+    if (!戻れる && 生.every((c) => c.routed)) {
       if (!b.総崩れ[side]) b.総崩れ[side] = b.t;
       if (b.t - b.総崩れ[side] > 30) return "総崩れ";
     } else b.総崩れ[side] = 0;
@@ -4650,7 +4708,7 @@ export function stepBattle(b, dt) {
     const 兵 = 生.reduce((a, c) => a + corpsMen(c), 0);
     if (初 > 0 && 兵 <= 初 * 0.20) return "兵が五分の一を切り、軍を退いた";
     const 気 = 生.reduce((a, c) => a + c.morale * corpsMen(c), 0) / Math.max(1, 兵);
-    if (気 <= 15) return "士気が尽き、軍を退いた";
+    if (気 <= 15 && !生.some((c) => c.routed && まだ戻れるか(b, c))) return "士気が尽き、軍を退いた";
     return null;
   };
   /* 軍としての引き際も、委ねた側にだけ効かせる。遊ぶ側が手ずから率いて
@@ -4662,6 +4720,7 @@ export function stepBattle(b, dt) {
     b.phase = "over";
     b.orderly = true;                                  // 統制撤退。将の目減りが軽い
     b.result = P退 && E退 ? (pm > em ? "P" : "E") : (P退 ? "E" : "P");
+    if (MAP) 列に戻す(b);
     const 負 = P退 ? "P" : "E";
     const 名 = 負 === b.attacker ? "寄せ手" : MAP ? "城方" : "受け手";
     b.log.push({ t: b.t, text: `${名}は${P退 || E退}。` });
@@ -4669,12 +4728,16 @@ export function stepBattle(b, dt) {
   }
 
   const P尽 = 尽きた("P"), E尽 = 尽きた("E");
+  /* 数日がかりの城攻めで、寄せ手のどの隊も息を切らしたとき（士気が尽きた・総崩れ）は、負けとはせず、引き鉦を打ってその日を終える。
+     夜が明ければまた寄せられる（battle/oshihiki.js）。手ずから率いる城攻めも同じ */
+  const 攻尽 = b.attacker === "P" ? P尽 : E尽, 守尽 = b.attacker === "P" ? E尽 : P尽;
+  if (MAP && b.日数 && !守尽 && (攻尽 === "士気が尽きた" || 攻尽 === "総崩れ")) { 引き鉦を打つ(b, "どの隊も息を切らし"); return; }
   if (P尽 || E尽) {
     b.phase = "over";
     b.result = P尽 && E尽 ? (pm > em ? "P" : "E") : (P尽 ? "E" : "P");
     const 負 = P尽 ? "P" : "E";
     const 名 = 負 === b.attacker ? "寄せ手" : MAP ? "城方" : "受け手";
-    if (MAP && b.result === b.attacker) b.opened = true;
+    if (MAP && b.result === b.attacker) { b.opened = true; 列に戻す(b); }
     b.log.push({ t: b.t, text: `${名}は${P尽 || E尽}。` });
     notify(b, `${名}は${P尽 || E尽}。`, (b.result === "P") ? "good" : "bad");
   }

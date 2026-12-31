@@ -3599,7 +3599,7 @@ export function MapScreen({ g, setG, terrain, land, onSave, saves, onTitle }) {
      なく、実際に委ねたときに動くその仕組みで、そのまま確かめる。 */
   if (battle && battle.出陣前) {
     return (
-      <出陣前の問い ctx={battle} 出典={battle.実の戦場 ? (battle.mode === "castle" ? 城の場の出典 : 街道の場の出典) : null}
+      <出陣前の問い ctx={battle} g={g} 出典={battle.実の戦場 ? (battle.mode === "castle" ? 城の場の出典 : 街道の場の出典) : null}
         onSelf={() => setBattle((x) => ({ ...x, 出陣前: false }))}
         onDelegate={(bb) => finishBattle(bb, battle)} />
     );

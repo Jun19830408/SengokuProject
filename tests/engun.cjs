@@ -201,6 +201,8 @@ function 仕込む(敵兵 = 9000) {
   確('諸将に委ねられる', !!委);
   const 記の長さ = (盤.chronicle || []).length;
   if (委) await 押す(委);
+  /* 委ねた戦は、画面が固まらないよう少しずつ進む（ui/Shutsujin.jsx）。決着するまで待つ */
+  for (let i = 0; i < 9000 && /委ねている…/.test(場.textContent); i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   for (let i = 0; i < 30; i++) {
     await 描く();
     if (釦('籠もったまま')) { await 押す(釦('籠もったまま')); continue; }

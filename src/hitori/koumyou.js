@@ -29,7 +29,7 @@ function 我が隊のids(b, 隊id) {
 function 我が隊の様(b, 元) {
   const 議 = b.軍議, 働 = 議 && 議.隊id ? 軍議の働き(b) : null;
   const c = (b.corps || []).find((x) => x.id === 元);
-  const 崩れた = 議 && 議.隊id && 議.崩れた != null ? 議.崩れた : !!(c && (c.routed || c.destroyed || c.dead));
+  const 崩れた = 議 && 議.隊id && 議.崩れた != null ? 議.崩れた : !!(c && (c.routed || c.幕に崩れ || c.destroyed || c.dead));
   const 損 = 働 ? 働.損 + 働.討ち : c ? Object.values(c.loss || {}).reduce((a, v) => a + (Number(v) || 0), 0) : 0;
   return { 崩れた, 戦った: 損 > 0.5 };
 }

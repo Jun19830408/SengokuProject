@@ -15,8 +15,11 @@
      九、背中越し：御殿と立っている矢倉は通り抜けられず、崩れた矢倉は通れる。写しは門の梁より上へ出ない。塀の向こうの者は隠れる。
          写しと自分のあいだに塀が入れば、写しを寄せる
      十、合戦を回すと、寄せ手が門に取り付き、堀や淵に入らない
+     十一、道を行く隊は、小川の縁で行きつ戻りつして止まらない（遊ぶ人の申し出：「川でやはり先に進めなくなります」）。小田城の南の小川で、
+         隊の目印だけがほかの隊に押されて向こうの縁の浅い所へ出たとき、行き先が細い淵の先にちらちらと見えるたびに岸へ戻る向きと進む向きが
+         入れ替わり、「詰まった」の数えも戻るので、いつまでも渡れなかった（直す前は、三十六所から歩かせて二十四所で止まった）
 
-   見本の元は tests/ba/s_*.json（平城の清洲、山城の小谷、川と海に挟まれた長島、川が城を巻く岡、街道が城の両側で切れる若桜）。tools/chizu2/shiro.cjs が作ったもの */
+   見本の元は tests/ba/s_*.json（平城の清洲、山城の小谷、川と海に挟まれた長島、川が城を巻く岡、街道が城の両側で切れる若桜。十一だけは小田）。tools/chizu2/shiro.cjs が作ったもの */
 const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
@@ -37,7 +40,8 @@ fs.writeFileSync(entry,
 + 'export { makeCorps, placeSquads, corpsMen } from "../src/battle/corps.js";\n'
 + 'export { createBattle, stepBattle, 後詰の道の刻 } from "../src/battle/engine.js";\n'
 + 'export { 城方の隊を立てる } from "../src/battle/defense.js";\n'
-+ 'export { initState } from "../src/core/state.js";\n');
++ 'export { initState } from "../src/core/state.js";\n'
++ 'export { 縄張りを引く } from "../src/data/nawabari.js";\n');
 const out = path.join(ROOT, 'build', 'shiro_chi.cjs');
 esbuild.buildSync({ entryPoints: [entry], bundle: true, format: 'cjs', outfile: out, loader: { '.jsx': 'jsx' }, logLevel: 'error' });
 const A = require(out);
@@ -184,6 +188,24 @@ for (const id of ['kiyosu', 'odani']) {
   if (写す) 確(`${castle.name}：写した盤で戦わせても、元の盤の門・矢倉・隊は動かない（土地は同じものを指す）`, b !== 元盤 && b.map !== m && b.map.実の地 === m.実の地 && 盤の印() === 前の印);
 }
 { const 文 = fs.readFileSync(path.join(ROOT, 'src/ui/Shutsujin.jsx'), 'utf8'); 確('出陣前の見込みは、盤を写し、写しの縄張りで進める', /const b2 = 盤を写す\(b\);/.test(文) && /縄張りを替えて\(b2\.map, /.test(文) && !/structuredClone\(/.test(文)); }
+console.log('■ 十一、小川の縁');
+{
+  種 = 1; const 元 = 元を読む('oda'), castle = 城を('oda'); castle.rost = null; A.setFieldKind('街道');
+  const m = A.layoutCastleField(A.buildCastleMap(castle, A.縄張りを引く('oda', 元)), { 広く: true, 城id: 'oda', 実: (m2, r, 開) => A.城の野を組む(m2, 元, r, 開) }); A.setBattleMap(m); for (const f of m.fac) f.hp = 0;
+  const 将 = (i) => ({ id: `g${i}`, name: `将${i}`, lead: 64, valor: 62, wit: 58, gov: 55, retinue: 400, retTrain: 70, unity: 60 });
+  const d = A.makeCorps('E', 将(2), 50, 50, 70, 70, m.cx, m.cy, 0, '#B0483C'), 捨 = A.makeCorps('P', 将(1), 300, 300, 72, 70, 5900, 5510, 0, '#2F5D8C'); A.placeSquads(d, true); A.placeSquads(捨, true);
+  const b = A.createBattle([捨], [d], 'P'); b.mode = 'castle'; b.map = m; b.phase = 'fight'; b.sortie = false; b.日の長さ = b.dusk = 1e9; b.日数 = 1; b.日 = 1; b.日の始め = 0; b.委ねた = false;
+  const 止 = []; let 数 = 0, 縁 = 0;
+  for (const y of [5490.02, 5492.6]) for (const x of [5881, 5884, 5886]) {
+    数++; if (A.terrainAt(x, y) === 'ogawa') 縁++;
+    /* 兵はまだ手前の岸にいて、隊の目印だけが向こうの縁の浅い所にある */
+    const c = A.makeCorps('P', 将(1), 400, 226, 72, 70, 5930, 5520, 0, '#2F5D8C'); c.auto = false; c.formation = '方陣'; c.fatigue = 90; b.corps[0] = c; A.placeSquads(c, true); c.x = x; c.y = y;
+    c.wp = [{ x: 5928, y: 5448, r: 40, 渡る: false }, { x: 5928, y: 5400, r: 40 }, { x: 5880, y: 5352, r: 40 }, { x: 5880, y: 5304, r: 40 }]; c.gate = null; c.tx = 5928; c.ty = 5448; c.order = '前進';
+    const 始 = b.t; let 抜 = false; while (b.t - 始 < 30 && !抜) { A.stepBattle(b, 0.1); b.result = null; b.phase = 'fight'; c.morale = d.morale = 100; 抜 = !c.wp || c.wp.length < 4; }
+    if (!抜) 止.push(`${x},${Math.round(y)}`);
+  }
+  確('小田城の小川の縁に出た隊は、三十秒のうちに次の所へ着く（行きつ戻りつして止まらない）', 縁 === 数 && 止.length === 0, `${数}所のうち止まった所 ${止.length}${止.length ? '（' + 止.join('・') + '）' : ''}・浅い縁 ${縁}`);
+}
 A.setBattleMap(null); A.layoutField(3000, 3); 確('野戦に戻れば、城の土地は残らない', !A.実の場);
 
 console.log(`\nエラー: ${咎.length ? 咎.length + '件' : 'なし'}`);

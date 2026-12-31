@@ -171,8 +171,10 @@ function 城を攻める(i, opt = {}) {
       { id: `u${i}`, name: `城${i}`, def: 66, local: 2600, localTrain: 70, najimi: 70, rost: null }));
     A.setBattleMap(map);
     const 外 = map.layers[0], og = 外.gates;
-    const atk = [0, 1, 2].map((k) => {
-      const sp = A.寄せ口(map, og[k % og.length], 0);
+    /* 寄せ手は六隊（城方の四倍）。もとは三隊（二倍）で、寄せ手がみな崩れると城方が門を開けて追い、城の外で崩れていた。いまは、戻って来られる
+       寄せ手がいるうちは門を出ない（ai.js 門で待つ）ので、門を破られて崩れるところまで攻め立てる */
+    const atk = [0, 1, 2, 3, 4, 5].map((k) => {
+      const sp = A.寄せ口(map, og[k % og.length], Math.floor(k / og.length));
       const c = A.makeCorps('P', 将(k), 400, 2200, 75, 75, sp.x, sp.y, sp.f, '#2F5D8C');
       c.formation = '方陣'; A.placeSquads(c, true); c.auto = true; return c;
     });
@@ -263,7 +265,8 @@ function 城を攻める(i, opt = {}) {
       }
       刻.push(破 == null ? b.dusk : 破);
     }
-    return 刻.reduce((a, x) => a + x, 0) / 刻.length;
+    /* 六戦のまん中の値で比べる。寄せ手が総崩れになった戦は日暮れの刻として数えるので、平均では一戦に引きずられる */
+    刻.sort((a, x) => a - x); return (刻[2] + 刻[3]) / 2;
   };
   const 脆 = 破るまで(25), 堅 = 破るまで(85);
   確('防備の低い城は、門が早く破れる', 脆 < 堅 * 0.75,

@@ -424,8 +424,10 @@ console.log('■ 八、出る');
     確('堀の中に置かれた組は、岸へ上がる', 初 > 0 && 後 === 0, `初め ${初}組・四十秒の後 ${後}組`);
   }
   {
-    /* 崩れた隊。堀を越えて逃げられる */
-    const { b, c } = 一隊の戦(m, 西の内.x, 西の内.y, Math.PI, 小);
+    /* 崩れた隊。矢倉の矢が届く所で崩れれば、堀を越えて逃げられる。寄せ手は矢玉の届かぬ所まで退く（battle/oshihiki.js）ので、
+       西の塀の下のうち、起こした矢倉の真西に立たせて見る。何も届かなければ、その場で息をつく */
+    const 矢倉 = m.fac.filter((f) => f.kind === '矢倉').sort((p, q) => Math.hypot(p.x - 西の内.x, p.y - 西の内.y) - Math.hypot(q.x - 西の内.x, q.y - 西の内.y))[0];
+    const { b, c } = 一隊の戦(m, 西の内.x, 矢倉.y, Math.PI, 小); 矢倉.hp = 矢倉.max;
     for (let k = 0; k < 100; k++) A.stepBattle(b, 0.03);
     const 初の内 = 生きた組(c).filter((q) => 側(R, q.x, q.y) === 0).length;
     c.routed = true; c.order = '敗走'; c.崩れた刻 = b.t; c.morale = 20;
@@ -436,6 +438,12 @@ console.log('■ 八、出る');
       if (峰 === 1) break;
     }
     確('崩れた隊は堀の内に取り残されない（堀を越えて逃げる）', 初の内 >= 4 && 峰 === 1, `初め堀の内 ${初の内}組・堀の外へ出た組 ${Math.round(峰 * 100)}％・堀の中を見た延べ ${渡った}組`);
+    const 静 = 一隊の戦(m, 西の内.x, 西の内.y, Math.PI, 小);
+    for (let k = 0; k < 100; k++) A.stepBattle(静.b, 0.03);
+    const 所 = { x: 静.c.x, y: 静.c.y }; 静.c.routed = true; 静.c.order = '敗走'; 静.c.崩れた刻 = 静.b.t; 静.c.morale = 20;
+    for (let k = 0; k < 400; k++) A.stepBattle(静.b, 0.03);
+    const 動 = Math.hypot(静.c.x - 所.x, 静.c.y - 所.y);
+    確('矢玉の届かぬ所で崩れた寄せ手は、その場で息をつく', 動 < 60 && !生きた組(静.c).some((q) => 堀か(q.x, q.y)), `十二秒で動いた隔たり ${動.toFixed(0)}歩`);
   }
 }
 

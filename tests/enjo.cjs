@@ -114,7 +114,10 @@ const 捌く = async (画, { 討って出る = false } = {}) => {
     if (画.釦('諸将に委ねる')) {
       const m = 画.文().match(/(?:城下|城)?([一-龥ぁ-んァ-ヶ]{2,6}?家)（自軍）\s*([\d,]+)人・(\d+)隊\s*(.+?家)\s*([\d,]+)人・(\d+)隊/);
       if (m && !問い) 問い = { 我家: m[1], 我兵: +m[2].replace(/,/g, ''), 我隊: +m[3], 敵家: m[4], 敵兵: +m[5].replace(/,/g, ''), 敵隊: +m[6] };
-      await 画.押す(画.釦('諸将に委ねる')); continue;
+      await 画.押す(画.釦('諸将に委ねる'));
+      /* 委ねた戦は、画面が固まらないよう少しずつ進む（ui/Shutsujin.jsx）。決着するまで待つ */
+      for (let k = 0; k < 9000 && /委ねている…/.test(画.文()); k++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      continue;
     }
     if (!(画.持.盤.pendingArrivals || []).length) break;
   }

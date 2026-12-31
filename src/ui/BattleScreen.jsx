@@ -457,7 +457,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
      委ねたのに頁が固まったように見える（実測：六十四隊で十三分）。
      隊数に応じて歩幅を伸ばす。委ねた戦の結果は、もとより細かく見せない。 */
   const 委ねる歩幅 = bRef.current.corps.length > 40 ? 0.25
-    : bRef.current.corps.length > 24 ? 0.12 : 0.05;
+    : bRef.current.corps.length > 24 ? 0.12 : ctx.mode === "castle" ? 0.1 : 0.05;    // 城攻めは〇.一秒（ui/Shutsujin.jsx 委ねる歩幅）
   const [委ね中, set委ね中] = useState(false);
   const 委ねRef = useRef(false);
   const 委ねる = () => {
@@ -2229,7 +2229,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
                 ? `${日の名(b.日 || 1)}、${寄せ手 ? "味方" : "寄せ手"}は引き鉦を打って陣へ退いた`
                 : `${日の名(b.日 || 1)}の日が暮れた`}</b>
               <span style={{ color: U.dim, marginLeft: 8 }}>（城攻めは{日の名(b.日数 || 3)}まで）</span><br />
-              破れた門 {破れ}／{門.length}。夜のうちに両軍とも士気が戻り、疲れが抜けます。城方は破れていない門を一割ほど繕います
+              破れた門 {破れ}／{門.length}。夜のうちに両軍とも士気が戻り、疲れが抜け、崩れた隊も列に戻ります。城方は破れていない門の傷みを六割ほど繕います
               （破れた門は破れたまま、兵も減ったまま）。翌日の強攻なら、朝に両軍とも布陣を整え直し、寄せ手ははじめの陣から攻め直します。
               兵糧攻めに移れば合戦を終え、この月は囲みを続けます（ひと月の兵糧攻めの結果は政務の画面で報せます）。
               {RIVER.落ちた橋 ? "城の前の落ちた橋には、寄せ手が夜のうちに仮橋を架けます。" : ""}
@@ -2379,7 +2379,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
           <div style={{ margin: "10px 0", padding: "9px 11px", background: "rgba(47,93,140,0.08)",
             borderLeft: "3px solid #2F5D8C", fontSize: 11.5, lineHeight: 1.9 }}>
             備えを崩さずに退くので、追い討ちは受けません。破った門は破れたまま、城方の兵も減ったままです
-            （城方は夜のうちに、破れていない門を一割ほど繕います）。
+            （城方は夜のうちに、破れていない門の傷みを六割ほど繕います）。
           </div>
           <div style={{ display: "flex", gap: 9 }}>
             <button className="btn" style={{ flex: 1 }} onClick={() => set退き確認(null)}>取りやめる</button>

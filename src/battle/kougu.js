@@ -114,8 +114,10 @@ const 先の所 = (m, R, o, q, tx, ty, 刻, 寄り道 = null) => { const 遠い 
   const K = o.来; for (let i = K.length - 2; i >= 0; i -= 2) { if (!遠い(K[i], K[i + 1])) { K.length = i; continue; } if (直に行ける(o.x, o.y, K[i], K[i + 1])) { K.length = i + 2; o.戻 = true; return o.先 = [K[i], K[i + 1]]; } }
   return 越えぬ地[terrainAt(o.x, o.y)] ? (p && 遠い(p.x, p.y) ? o.先 = [p.x, p.y] : null) : o.先 = [o.x, o.y]; };
 
-/* 車の付いた物を、目当てへ寄せる。向きを合わせながら進み、着いたら 向 を向く。先 … 先に向かう所（上の 先の所） */
-const 寄せる = (o, tx, ty, 向, dt, 最速, 回 = 1.5, 先 = null) => { const 全 = Math.hypot(tx - o.x, ty - o.y), dx = (先 ? 先[0] : tx) - o.x, dy = (先 ? 先[1] : ty) - o.y, d = Math.hypot(dx, dy), 進 = d > 1e-3 ? Math.atan2(dy, dx) : o.向, 目 = 全 > 5 ? 進 : 向, 差 = 角差(目, o.向), 望 = Math.min(最速, 全 * 1.7) * (全 > 5 ? clamp(Math.cos(差), 0.12, 1) : 1), 加 = 最速 * dt * 1.8; o.速 += clamp(望 - o.速, -加 * 2, 加); const 歩 = Math.min(d, Math.max(0, o.速) * dt); if (d > 1e-3) { o.x += dx / d * 歩; o.y += dy / d * 歩; } o.向 += clamp(差, -回 * dt, 回 * dt); o.距 += 歩; return 先 ? 全 : d - 歩; };
+/* 車の付いた物を、目当てへ寄せる。向きを合わせながら進み、着いたら 向 を向く。先 … 先に向かう所（上の 先の所）。
+   目当ての組は歩いているので、見通しを確かめてから次に見直すまでのあいだに、線が堀や塀の角に掛かることがある。踏み込む手前で止まり、すぐに見直す */
+const 寄せる = (o, tx, ty, 向, dt, 最速, 回 = 1.5, 先 = null) => { const 全 = Math.hypot(tx - o.x, ty - o.y), dx = (先 ? 先[0] : tx) - o.x, dy = (先 ? 先[1] : ty) - o.y, d = Math.hypot(dx, dy), 進 = d > 1e-3 ? Math.atan2(dy, dx) : o.向, 目 = 全 > 5 ? 進 : 向, 差 = 角差(目, o.向), 望 = Math.min(最速, 全 * 1.7) * (全 > 5 ? clamp(Math.cos(差), 0.12, 1) : 1), 加 = 最速 * dt * 1.8; o.速 += clamp(望 - o.速, -加 * 2, 加); let 歩 = Math.min(d, Math.max(0, o.速) * dt);
+  if (d > 1e-3) { const x = o.x + dx / d * 歩, y = o.y + dy / d * 歩; if (全 > 7 && 越えぬ地[terrainAt(x, y)] && !越えぬ地[terrainAt(o.x, o.y)]) { 歩 = 0; o.速 = 0; o.見刻 = 0; } else { o.x = x; o.y = y; } } o.向 += clamp(差, -回 * dt, 回 * dt); o.距 += 歩; return 先 ? 全 : d - 歩; };
 const 置く = (o, tx, ty, 向) => { o.x = tx; o.y = ty; o.向 = 向; o.速 = 0; o.来 = null; o.戻 = false; };
 const 生き組 = (c) => c.squads.filter((q) => q.men > 0);
 const 兵数 = (c) => { let n = 0; for (const q of c.squads) n += Math.max(0, q.men); return n; };

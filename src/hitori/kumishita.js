@@ -300,7 +300,7 @@ export function 組をみな納める(b) {
   const 組下の隊 = b.corps.find((x) => x.id === 下.親), 元 = b.corps.find((x) => x.id === 下.預かる隊);
   if (!組下の隊 || !元) return;
   if (b.軍議 && (組下の隊.feats || []).includes("伏兵成功")) b.軍議.伏せ成功 = true;   // 勲功の策の功（hitori/gungi.js 軍議の働き）
-  if (b.軍議) b.軍議.崩れた = !!(組下の隊.routed || 組下の隊.destroyed || 組下の隊.dead);   // 殿の功名（hitori/koumyou.js）
+  if (b.軍議) b.軍議.崩れた = !!(組下の隊.routed || 組下の隊.幕に崩れ || 組下の隊.destroyed || 組下の隊.dead);   // 殿の功名（hitori/koumyou.js）
   for (const q of 組下の隊.squads) { q.engaged = false; q.foe = null; q.link = null; 元.squads.push(q); }
   for (const [鍵, v] of Object.entries(組下の隊.loss || {})) 元.loss[鍵] = (元.loss[鍵] || 0) + (Number(v) || 0);
   b.corps = b.corps.filter((x) => x !== 組下の隊);
@@ -360,8 +360,11 @@ function 組の刻み(b) {
       出した組を見る(b, c, 親);
       continue;
     }
-    if (!見る || m.崩れ || !親) continue;
-    if (親.routed) { m.崩れ = true; continue; }                   // 預かる隊ごと崩れた
+    if (!見る || !親) continue;
+    /* 城攻めでは、崩れた寄せ手の隊は立て直して門へ戻る（battle/oshihiki.js）。預かる隊が戻れば、隊の内の組も戻っている */
+    if (m.親ごと && !親.routed && b.map && 親.side === b.attacker) { m.親ごと = false; m.崩れ = false; }
+    if (m.崩れ) continue;
+    if (親.routed) { m.崩れ = true; m.親ごと = true; continue; }   // 預かる隊ごと崩れた
     const 頭 = 下.頭[m.組頭id] || {};
     if ((頭.忠誠 == null ? 60 : 頭.忠誠) >= 崩れの忠誠) continue;
     if (!(親.morale < 崩れの士気) || !生きた組(親).some((q) => q.engaged)) continue;

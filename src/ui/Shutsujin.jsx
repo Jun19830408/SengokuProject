@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from "react";
 import { corpsMen } from "../battle/corps.js";
-import { stepBattle } from "../battle/engine.js";
+import { 委ねて進める, 委ねて続くか, 日の名 } from "../battle/engine.js";
 import { U } from "../core/util.js";
 import { inOwnZone } from "../battle/draw.js";
 import { 盤を写す, 縄張りを替えて } from "../battle/castleMap.js";
 import { 結えるか, 結える長さ, 結った長さ, 柵の費え, 一歩の費え, 隊の前に結う } from "../battle/saku.js";
+import { 献じ手を選ぶ, 献言 } from "../battle/kengen.js";
 
 /* 持ち場を解く（GDD 12.6）。合戦画面のそれと同じ。
    手ずから動かした隊を委任に戻すとき、元の持ち場へ戻らせる筋はない。 */
@@ -23,7 +24,10 @@ const 持ち場を解く = (c) => { if (c && c.手離れ) { c.持ち場 = null; 
    勝敗を占う式を別に拵えれば、それは必ず盤とずれる。実際に委ねたとき動く、
    その仕組みで確かめるのが筋である。
 
-   ただし一戦ぶん走らせるのは安くない。見込みは押したときだけ立てる。 */
+   ただし一戦ぶん走らせるのは安くない。見込みは押したときだけ立てる。
+
+   数えた見込みは、はじめ「何％の見込みで敗れる」と出していた。いまは、参陣した将のうち知略のいちばん高い者（大名を
+   除く）の献言として出す（battle/kengen.js）。ためした数と残る兵は、その下に小さく添える。 */
 
 /* 歩幅は、実際に委ねたときと同じものを使う（BattleScreen の 委ねる歩幅）。
 
@@ -34,15 +38,21 @@ const 持ち場を解く = (c) => { if (c && c.手離れ) { c.持ち場 = null; 
      刻み〇.二五 … 五割五分（一戦 〇.八秒）
      刻み〇.五　 … 五割七分（一戦 〇.四五秒）
    と、粗いほど受け手に甘く出た。見込みが本番とずれては、見込みの用をなさない。
-   占うものと同じ歩幅で占う。 */
-const 委ねる歩幅 = (b) => (b.corps.length > 40 ? 0.25 : b.corps.length > 24 ? 0.12 : 0.05);
+   占うものと同じ歩幅で占う。
+
+   城攻めは三日まで続き、一戦が千秒を超える。〇.一秒で刻んでも、落ちる割合・損・かかる刻は〇.〇五秒のときと変わらなかった
+   （三倍で寄せた二十戦を同じ種で比べた）ので、〇.一秒で進めて待つ間を半ばにする */
+const 委ねる歩幅 = (b) => (b.corps.length > 40 ? 0.25 : b.corps.length > 24 ? 0.12 : b.map ? 0.1 : 0.05);
 const 見込みの回数 = 5;
 
-export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null }) {
+/* g … 武将の帳（献言する将を選ぶ） */
+export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null, g = null }) {
   const b = ctx.b;
-  const [見, set見] = useState(null);          // { 済, 負, 損, 敵損 }
+  const [見, set見] = useState(null);          // { 済, 負, 分, 囲, 我残, 敵残, 我, 敵, 回 }　我・敵 … たずねたときの兵　回 … たずねた回
+  const 回Ref = useRef(0), [手] = useState(() => 献じ手を選ぶ(b, g));
   const [立て中, set立て中] = useState(false);
-  const 止めRef = useRef(false);
+  const [委ね中, set委ね中] = useState(null);  // 委ねた戦を進めているあいだの、いまの日の名（野戦は空の文字）
+  const 止めRef = useRef(false), 委ねRef = useRef(false);
   useEffect(() => () => { 止めRef.current = true; }, []);
 
   const 兵 = (side) => b.corps.filter((c) => c.side === side && !c.dead && !c.destroyed)
@@ -66,22 +76,22 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null }) {
   const 見込みを立てる = () => {
     if (立て中) return;
     set立て中(true);
-    const 集 = { 済: 0, 負: 0, 分: 0, 我残: 0, 敵残: 0 };
+    const 集 = { 済: 0, 負: 0, 分: 0, 囲: 0, 我残: 0, 敵残: 0, 我: 我兵, 敵: 敵兵, 回: ++回Ref.current };
     set見({ ...集 });
-    let b2 = 写しを立てる(), 歩 = 委ねる歩幅(b2), 刻 = 0;
-    const 限 = Math.ceil(((b2.dusk || 1200) + 60) / 歩);
+    let b2 = 写しを立てる(), 歩 = 委ねる歩幅(b2);
     const 一区切り = () => {
-      if (止めRef.current) return;
+      if (止めRef.current || 委ねRef.current) return;
       const t0 = Date.now();
-      縄張りを替えて(b2.map, () => { while (b2.phase === "fight" && 刻 < 限 && Date.now() - t0 < 24) { stepBattle(b2, 歩); 刻++; } });
-      if (b2.phase === "fight" && 刻 < 限) { setTimeout(一区切り, 0); return; }
+      縄張りを替えて(b2.map, () => { while (委ねて続くか(b2) && Date.now() - t0 < 24) 委ねて進める(b2, 歩, { 写し: true }); });
+      if (委ねて続くか(b2)) { setTimeout(一区切り, 0); return; }
       集.済++;
+      if (b2.兵糧攻めへ) 集.囲++;
       if (b2.result === "E") 集.負++;
       else if (b2.result !== "P") 集.分++;
       集.我残 += 残り(b2, "P"); 集.敵残 += 残り(b2, "E");
       set見({ ...集 });
       if (集.済 < 見込みの回数) {
-        b2 = 写しを立てる(); 歩 = 委ねる歩幅(b2); 刻 = 0;
+        b2 = 写しを立てる(); 歩 = 委ねる歩幅(b2);
         setTimeout(一区切り, 0);
       } else set立て中(false);
     };
@@ -94,20 +104,32 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null }) {
   const 柵を出す = !!b.柵の銭 && 結えるか(b, "P");
   const [柵の割, set柵の割] = useState(0);
   const 柵を用意する = (割) => {
-    if (立て中) return;
+    if (立て中 || 委ね中 != null) return;
     隊の前に結う(b, { 割, 結い直す: true, 許す: (x, y) => inOwnZone(b, x, y) });
     set柵の割(割); set見(null);                    // 見込みは立て直し
   };
+  /* 諸将に委ねる。城攻めは三日まで続くので、見込みと同じく二十四ミリ秒ずつ進めては手を離す（もとは一息に回しており、
+     長い城攻めでは頁が固まった）。立てかけの見込みは、ここでやめる */
   const 委ねる = () => {
-    const b2 = b;
+    if (委ねRef.current) return;
+    委ねRef.current = true;
+    const b2 = b, 日 = () => (ctx.mode === "castle" && b2.日数 ? 日の名(b2.日 || 1) : "");
     for (const c of b2.corps) if (c.side === "P") { c.auto = true; 持ち場を解く(c); }
     b2.委ねた = true;
     if (b2.phase === "deploy") b2.phase = "fight";
     const 歩 = 委ねる歩幅(b2);
-    const 限 = Math.ceil(((b2.dusk || 1200) + 60) / 歩);
-    for (let k = 0; k < 限 && b2.phase === "fight"; k++) stepBattle(b2, 歩);
-    onDelegate(b2);
+    set委ね中(日());
+    if (立て中) { set立て中(false); set見((v) => (v && v.済 > 0 ? v : null)); }
+    const 一区切り = () => {
+      if (止めRef.current) return;
+      const t0 = Date.now();
+      while (委ねて続くか(b2) && Date.now() - t0 < 24) 委ねて進める(b2, 歩);
+      if (委ねて続くか(b2)) { set委ね中(日()); setTimeout(一区切り, 0); return; }
+      onDelegate(b2);
+    };
+    setTimeout(一区切り, 0);
   };
+  const 塞ぐ = 立て中 || 委ね中 != null, 城攻め = ctx.mode === "castle", 攻める側 = b.attacker === "P";
 
   const 行 = (名, 値, 色) => (
     <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 0" }}>
@@ -142,7 +164,7 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null }) {
                 ? <div style={{ fontSize: 11.5, color: U.dim }}>兵か金が足りず、柵は結えない。</div>
                 : <div className="柵の割" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 5, marginBottom: 5 }}>
                   {[[0, "結わない"], [0.5, "半分"], [1, "いっぱい"]].map(([割, 名]) => (
-                    <button key={名} className={`btn sm ${柵の割 === 割 ? "on" : ""}`} disabled={立て中} onClick={() => 柵を用意する(割)}>
+                    <button key={名} className={`btn sm ${柵の割 === 割 ? "on" : ""}`} disabled={塞ぐ} onClick={() => 柵を用意する(割)}>
                       {名}{割 > 0 && <span className="num" style={{ display: "block", fontSize: 10.5, opacity: 0.75 }}>{Math.ceil(Math.floor(限 * 割) * 一歩の費え)}貫まで</span>}
                     </button>
                   ))}
@@ -156,40 +178,42 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null }) {
             </div>
           );
         })()}
-        {見 && (
-          <div style={{ border: `1px solid ${U.line}`, borderRadius: 4, padding: "8px 10px", marginBottom: 10 }}>
-            <div style={{ fontSize: 12.5, marginBottom: 4 }}>
-              委ねたときの見込み　
-              {見.済 === 0 ? <span style={{ fontSize: 12, color: U.dim }}>数えている…</span> : <>
-                <span className="num" style={{ fontSize: 17,
-                  color: 見.負 / 見.済 >= 0.5 ? "#B0483C" : 見.負 === 0 ? "#3E7A3A" : U.ink }}>
-                  {Math.round(見.負 / 見.済 * 100)}%
-                </span>
-                <span style={{ fontSize: 11.5, color: U.dim }}> の見込みで敗れる</span>
-              </>}
+        {見 && (() => {
+          const 勝 = 見.済 - 見.負 - (城攻め && !攻める側 ? 0 : 見.分), 出た = 見.済 >= 見込みの回数, 人 = (v) => Math.round(v / 見.済).toLocaleString();
+          const 申 = 出た ? 献言({ 手, 場: 城攻め ? (攻める側 ? "攻" : "守") : "野", 勝, 済: 見.済, 囲: 見.囲,
+            残: 見.我残 / 見.済 / Math.max(1, 見.我), 比: 見.我 / Math.max(1, 見.敵), 種: [ctx.armyId, ctx.castleId, ctx.place, 見.我, 見.敵, 見.回].join("・") }) : null;
+          return (
+            <div className="献言" style={{ border: `1px solid ${U.line}`, borderLeft: `3px solid ${!申 ? U.line : 申.段 >= 4 ? "#3E7A3A" : 申.段 <= 1 ? "#B0483C" : "#C89A3A"}`,
+              borderRadius: 4, padding: "8px 10px 8px 12px", marginBottom: 10 }}>
+              <div style={{ fontSize: 12, color: U.dim }}><b style={{ color: U.text }}>{手.名}</b>{手.知略 != null && <span className="num">（知略{手.知略}）</span>}の献言</div>
+              <div className="mn" style={{ fontSize: 15, lineHeight: 1.75, margin: "3px 0 5px", color: 申 ? U.ink : U.dim }}>
+                {申 ? `「${申.言}」` : 立て中 ? "「双方の備えを見比べておりまする。いましばらく。」" : "「まだ、見極めがついておりませぬ。」"}
+              </div>
+              {見.済 > 0 && (
+                <div style={{ fontSize: 11, color: U.dim, lineHeight: 1.7 }}>
+                  諸将に委ねる合戦を{見.済}回ためして、{城攻め
+                    ? 攻める側 ? `落とせたのは${勝}回${見.囲 ? `（${見.囲}回は兵糧攻めに移る）` : ""}。` : `守りきったのは${勝}回。`
+                    : `${勝}勝${見.負}敗${見.分 ? `${見.分}分け` : ""}。`}
+                  残る兵は、味方およそ{人(見.我残)}人／敵およそ{人(見.敵残)}人。
+                </div>
+              )}
             </div>
-            <div style={{ fontSize: 11, color: U.dim, lineHeight: 1.7 }}>
-              {見.済}回ためして {見.負}回の負け{見.分 ? `・${見.分}回の引き分け` : ""}。
-              {見.済 > 0 && <>残る兵は、味方およそ {Math.round(見.我残 / 見.済).toLocaleString()}人／
-              敵およそ {Math.round(見.敵残 / 見.済).toLocaleString()}人。</>}
-              {立て中 ? "　（なお数えている）" : ""}
-            </div>
-          </div>
-        )}
+          );
+        })()}
         <button className="btn" style={{ width: "100%", marginBottom: 6, padding: "10px 12px" }}
-          onClick={見込みを立てる} disabled={立て中}>
+          onClick={見込みを立てる} disabled={塞ぐ}>
           <span style={{ fontSize: 13 }}>
-            {立て中 ? `見込みを立てている…（${見 ? 見.済 : 0}／${見込みの回数}）`
-              : 見 ? "もう一度ためす" : "委ねたときの見込みを立てる"}
+            {立て中 ? `${手.名}が思案している…（${見 ? 見.済 : 0}／${見込みの回数}）`
+              : 見 ? "もう一度たずねる" : `${手.名}の献言を聞く`}
           </span>
         </button>
         <button className="btn" style={{ width: "100%", marginBottom: 6, padding: "11px 12px" }}
-          onClick={onSelf}>
+          onClick={onSelf} disabled={委ね中 != null}>
           <span className="mn" style={{ fontSize: 15 }}>自ら采を執る</span>
         </button>
-        <button className="btn" style={{ width: "100%", padding: "11px 12px" }} onClick={委ねる}>
-          <span className="mn" style={{ fontSize: 15 }}>諸将に委ねる</span>
-          <span style={{ fontSize: 11, color: U.dim, marginLeft: 8 }}>（決着まで一息に進む）</span>
+        <button className="btn" style={{ width: "100%", padding: "11px 12px" }} onClick={委ねる} disabled={委ね中 != null}>
+          <span className="mn" style={{ fontSize: 15 }}>{委ね中 != null ? "委ねている…" : "諸将に委ねる"}</span>
+          <span style={{ fontSize: 11, color: U.dim, marginLeft: 8 }}>{委ね中 ? `（${委ね中}）` : 委ね中 == null ? "（決着まで進む）" : ""}</span>
         </button>
         {/* 実際の標高から起こした戦場の、元のデータの出典（使う条件として示す） */}
         {出典 && <div className="戦場の出典" style={{ fontSize: 10, color: U.dim, lineHeight: 1.6, marginTop: 10, paddingTop: 8, borderTop: `1px solid ${U.line2}` }}>戦場の地形　{出典}</div>}
