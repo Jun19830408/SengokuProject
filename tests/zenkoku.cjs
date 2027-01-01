@@ -4,7 +4,7 @@
    あと、マップが荒いので、もう少ししっかりとリアルよりのマップに移行できませんかね？」
 
      一　地図の元：境の線は、郡ごとに閉じた輪になる。どの郡にも輪がある
-     二　城：二百七十一の城が、どれも陸の上にある（海にも、湖の上にも無い）
+     二　城：二百七十一の城が、どれも陸の上にある（海にも、湖の上にも無い）。決まりの所でも、印を描く所（data/shirushi.js）でも
      三　道：街道の帳（data/roads.js）の道がすべてあり、両端が城に届く。軍の居所は、進みの割のとおりに道の線の上を動く
      四　届かないとき：もとの下絵に替わり、取り直して届けば新しい地図に替わる。絵を読む仕組みの無い所では、何も取り寄せない
      五　描く：縮尺を変えても落ちない。縮尺が動いているあいだは焼き直さず、裏で焼き上げて差し替える。広い画面でも、札を取り直し続けない
@@ -21,7 +21,7 @@ const 数 = { 写す: 0, 引く: 0 }, 筆 = () => new Proxy({}, { set: () => tru
 dom.window.HTMLCanvasElement.prototype.getContext = function () { return this.__筆 || (this.__筆 = 筆()); };
 global.Path2D = dom.window.Path2D = class { moveTo() {} lineTo() {} closePath() {} addPath() {} rect() {} arc() {} };
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
-const { 地図を取り寄せる, 地図の報せ, 地図は整ったか, 地図は読めぬか, 地図を描く, 名を置く, 町の所ら, 城の丸, 道の上, 行く手, 地図の焼き: 焼き, CASTLES, TOWNS, ROADS, GUN, px, py, nodeById, initState } = H;
+const { 地図を取り寄せる, 地図の報せ, 地図は整ったか, 地図は読めぬか, 地図を描く, 名を置く, 町の所ら, 印は, 城の丸, 道の上, 行く手, 地図の焼き: 焼き, CASTLES, TOWNS, ROADS, GUN, px, py, nodeById, initState } = H;
 
 const 咎 = [];
 const 確 = (名, 可, 添 = '') => { console.log(`  ${可 ? '○' : '★'} ${名}${添 ? '　' + 添 : ''}`); if (!可) 咎.push(名); };
@@ -45,11 +45,13 @@ const 輪の内 = (r, x, y) => { let 内 = false; for (let i = 0, j = r.length -
   console.log('── 二　城の所');
   const 海の城 = 城.filter((c) => 所の郡(c.x, c.y) < 0), 湖の城 = 城.filter((c) => 元.湖.some((r) => 輪の内(r, c.x, c.y)));
   確(`${城.length}の城が、どれも陸の上にある`, 海の城.length === 0, 海の城.map((c) => c.名).join('・')); 確('湖の上に立つ城は無い', 湖の城.length === 0, 湖の城.map((c) => c.名).join('・'));
+  const 印所 = 城.map((c) => ({ 名: c.名, ...印は(c) })), 海の印 = 印所.filter((c) => 所の郡(c.x, c.y) < 0), 湖の印 = 印所.filter((c) => 元.湖.some((r) => 輪の内(r, c.x, c.y)));
+  確('印を描く所（二十八の城は、決まりの所から移してある）でも、どれも陸の上で、湖の上に無い', 海の印.length === 0 && 湖の印.length === 0, [...海の印, ...湖の印].map((c) => c.名).join('・'));
   確('海の所は陸と出ない（調べ方の確かめ：日本海・太平洋・琵琶湖のまん中）', [[135, 37.5], [141, 32.5], [136.09, 35.29]].every(([a, b]) => 所の郡(px(a), py(b)) < 0));
 
   console.log('── 三　道');
   const 有 = new Map(元.道.flatMap((r) => [[r[1] + '>' + r[2], r], [r[2] + '>' + r[1], r]])); const 欠 = ROADS.filter((r) => !有.has((r.a ?? r[0]) + '>' + (r.b ?? r[1]))); 確(`街道の帳の道（${ROADS.length}本）がすべて地図にある`, 欠.length === 0, 欠.slice(0, 5).map((r) => JSON.stringify(r)).join(' '));
-  let 遠 = 0, 飛 = 0, 遠名 = ''; for (const r of 元.道) { const n = r.length, a = nodeById(r[1]), b = nodeById(r[2]); const d = Math.max(Math.hypot(r[3] - a.x, r[4] - a.y), Math.hypot(r[n - 2] - b.x, r[n - 1] - b.y)); if (d > 遠) { 遠 = d; 遠名 = r[1] + '>' + r[2]; } for (let i = 3; i + 3 < n; i += 2) 飛 = Math.max(飛, r[0] === 3 ? 0 : Math.hypot(r[i + 2] - r[i], r[i + 3] - r[i + 1])); }
+  let 遠 = 0, 飛 = 0, 遠名 = ''; for (const r of 元.道) { const n = r.length, a = 印は(nodeById(r[1])), b = 印は(nodeById(r[2])); const d = Math.max(Math.hypot(r[3] - a.x, r[4] - a.y), Math.hypot(r[n - 2] - b.x, r[n - 1] - b.y)); if (d > 遠) { 遠 = d; 遠名 = r[1] + '>' + r[2]; } for (let i = 3; i + 3 < n; i += 2) 飛 = Math.max(飛, r[0] === 3 ? 0 : Math.hypot(r[i + 2] - r[i], r[i + 3] - r[i + 1])); }
   確('道の両端は、城の印に届く（ずれ二歩の内）', 遠 <= 2, `いちばん遠い端 ${遠.toFixed(2)}（${遠名}）`);
 
   console.log('── 四　届かないとき・届いたとき');
@@ -66,7 +68,7 @@ const 輪の内 = (r, x, y) => { let 内 = false; for (let i = 0, j = r.length -
   let 誤 = ''; try { for (const 寄 of [0.28, 0.5, 0.8, 1.2, 2, 3.2, 4.5, 7, 12]) { 描(居.x, 居.y, 寄); await 待つ(120); } } catch (e) { 誤 = e.message; } await 待つ(500); 確('全国の眺めから十二倍まで、落ちずに描ける', !誤 && 焼き.い.s === 12, 誤);
   for (let i = 0; i < 4; i++) { 描(2100, 1900, 1.3, 2560, 1440); await 待つ(450); } const 先 = 絵の数; for (let i = 0; i < 4; i++) { 描(2100 + i * 60, 1900, 1.3, 2560, 1440); await 待つ(350); 描(2100, 1900, 1.3, 2560, 1440); await 待つ(350); } 確('広い画面でも、使っている札を捨てて取り直し続けることはない', 絵の数 - 先 < 25, `${先}枚のあと、さらに${絵の数 - 先}枚`);
   地図の報せ(null); 確('画面を離れると、控えを捨てる（別の盤の家の色を残さない）', 焼き.い === null && 焼き.下 === null);
-  const r = ROADS.map((q) => 元.道.find((z) => z[1] === (q.a ?? q[0]) && z[2] === (q.b ?? q[1]))).find((z) => z && z[0] === 0 && z.length > 20), A = nodeById(r[1]), B = nodeById(r[2]), 始 = 道の上(r[1], r[2], 0), 中 = 道の上(r[1], r[2], .5), 終 = 道の上(r[1], r[2], 1), 逆 = 道の上(r[2], r[1], .5); const 離 = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  const r = ROADS.map((q) => 元.道.find((z) => z[1] === (q.a ?? q[0]) && z[2] === (q.b ?? q[1]))).find((z) => z && z[0] === 0 && z.length > 20), A = 印は(nodeById(r[1])), B = 印は(nodeById(r[2])), 始 = 道の上(r[1], r[2], 0), 中 = 道の上(r[1], r[2], .5), 終 = 道の上(r[1], r[2], 1), 逆 = 道の上(r[2], r[1], .5); const 離 = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
   確('軍の居所は、道の端から端までを進みの割で動く（逆向きも同じ線）', 離(始, A) < 2 && 離(終, B) < 2 && 離(中, 逆) < .5, `${r[1]}→${r[2]}`); const 手 = 行く手([r[1], r[2]], .5, nodeById), 末 = 手[手.length - 1]; 確('行く手の線は、行き先の城で終わる', Math.hypot(末[0] - B.x, 末[1] - B.y) < 2);
 
   console.log('── 六　名の置き場');
@@ -95,9 +97,9 @@ const 輪の内 = (r, x, y) => { let 内 = false; for (let i = 0, j = r.length -
   const 実 = TOWNS.map((t) => ({ t, x: px(t.lon), y: py(t.lat) })), 里 = 22 / 3700 * 111.3 * Math.cos(35.5 * Math.PI / 180) * .5 + 21.8 / 3900 * 111 * .5, 前の = new Map();
   for (const 寄 of [2, 2.6, 3.4, 4.5, 6]) {
     const 所 = 町の所ら(s.castles, TOWNS, 寄), 城重 = [], 町重 = []; let 最 = 0; const L = 実.map((q) => ({ ...q, ...所.get(q.t.id), x0: q.x, y0: q.y }));
-    L.forEach((a, i) => { for (const c of s.castles) if (Math.hypot(a.x - c.x, a.y - c.y) * 寄 < 城の丸(c, 寄) + 7) 城重.push(a.t.name + '×' + c.name); for (let j = 0; j < i; j++) if (Math.hypot(a.x - L[j].x, a.y - L[j].y) * 寄 < 12) 町重.push(a.t.name + '×' + L[j].t.name); 最 = Math.max(最, Math.hypot(a.x - a.x0, a.y - a.y0) * 里); });
+    L.forEach((a, i) => { for (const c of s.castles) if (Math.hypot(a.x - 印は(c).x, a.y - 印は(c).y) * 寄 < 城の丸(c, 寄) + 7) 城重.push(a.t.name + '×' + c.name); for (let j = 0; j < i; j++) if (Math.hypot(a.x - L[j].x, a.y - L[j].y) * 寄 < 12) 町重.push(a.t.name + '×' + L[j].t.name); 最 = Math.max(最, Math.hypot(a.x - a.x0, a.y - a.y0) * 里); });
     確(`縮尺${寄}：町の印は、城とも町どうしとも重ならない`, 城重.length === 0 && 町重.length === 0, [...城重, ...町重].slice(0, 4).join(' ')); 前の.set(寄, 最);
-    const W = 1280, Hh = 720, X = (q) => (q.x - 2050) * 寄 + W / 2, Y = (q) => (q.y - 1950) * 寄 + Hh / 2, 内 = (x, y) => x > 0 && y > 0 && x < W && y < Hh; const 名 = 名を置く(ctx, { 城ら: s.castles.map((c) => ({ c, x: X(c), y: Y(c), 大: 城の丸(c, 寄), 兵: '1,234' })), 町ら: L.map((q) => ({ id: q.t.id, 名: q.t.name, x: X(q), y: Y(q), r: 4.6 })), 重み: (c) => c.koku, 必: () => false, 城字: '600 15px sans-serif', 城高: 15, 町字: '11.5px sans-serif', 兵字: '11px sans-serif', 兵出す: true, 町出す: true, 枠外: 内, 国を: null });
+    const W = 1280, Hh = 720, X = (q) => (q.x - 2050) * 寄 + W / 2, Y = (q) => (q.y - 1950) * 寄 + Hh / 2, 内 = (x, y) => x > 0 && y > 0 && x < W && y < Hh; const 名 = 名を置く(ctx, { 城ら: s.castles.map((c) => ({ c, x: X(印は(c)), y: Y(印は(c)), 大: 城の丸(c, 寄), 兵: '1,234' })), 町ら: L.map((q) => ({ id: q.t.id, 名: q.t.name, x: X(q), y: Y(q), r: 4.6 })), 重み: (c) => c.koku, 必: () => false, 城字: '600 15px sans-serif', 城高: 15, 町字: '11.5px sans-serif', 兵字: '11px sans-serif', 兵出す: true, 町出す: true, 枠外: 内, 国を: null });
     const 隠 = L.filter((q) => 内(X(q), Y(q)) && [...名.城.values()].some(([, , , r]) => r[0] < X(q) + 5 && r[2] > X(q) - 5 && r[1] < Y(q) + 5 && r[3] > Y(q) - 5)); 確(`縮尺${寄}：町の印は、城の名に隠れない`, 隠.length === 0, 隠.map((q) => q.t.name).slice(0, 4).join('・'));
   }
   確('寄るほど、実際の所に近づく（縮尺六では、いちばん離れた町でも二キロ半の内）', 前の.get(6) < 2.5 && 前の.get(6) < 前の.get(2), [...前の].map(([a, b]) => `${a}倍 ${b.toFixed(1)}キロ`).join('　'));

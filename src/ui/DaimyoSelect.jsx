@@ -6,7 +6,7 @@ import { FACTIONS } from "../data/factions.js";
 import { GENERALS } from "../data/generals.js";
 import { MAPH, MAPW, SEA_LABELS, px, py } from "../data/geo.js";
 import { REGIONS } from "../data/provinces.js";
-import { 地図の報せ, 地図を取り寄せる, 地図は整ったか, 地図は読めぬか, 古い下絵, 地図を待つ, 地図を描く, 目に合わせる, 板を貼る, 描き手 } from "./zenkoku.js";
+import { 地図の報せ, 地図を取り寄せる, 地図は整ったか, 地図は読めぬか, 古い下絵, 地図を待つ, 地図を描く, 目に合わせる, 板を貼る, 描き手, 印は } from "./zenkoku.js";
 /* 風雲モードで、家ごとに主人公が付く上司（若手の、一門でない将） */
 import { 風雲の上司表 } from "../hitori/fuun_joushi.js";
 
@@ -34,6 +34,7 @@ export function regionOf(fid) {
 /* 大名選びの地図に渡す盤（はじめの持ち主） */
 const はじめの盤 = { castles: CASTLES.map((c) => ({ id: c.id, faction: c.faction, x: px(c.lon), y: py(c.lat) })), factions: FACTIONS };
 const 名の順 = [...CASTLES].sort((a, b) => b.koku - a.koku);
+const 城の所 = (c, 新) => { const q = { id: c.id, x: px(c.lon), y: py(c.lat) }; return 新 ? 印は(q) : q; };      // 城の印を描く所（新しい地図では、城跡の所。ui/zenkoku.js 印は）
 
 export function DaimyoSelect({
  land, onBack, onPick, 風雲 = false }) {
@@ -79,7 +80,7 @@ export function DaimyoSelect({
     // 城。拡大すれば名も出す。
     const big = 倍率 > 1.8, 置いた = []; let 数 = 0;
     for (const c of 名の順) {
-      const [x, y] = S(px(c.lon), py(c.lat));
+      const 所 = 城の所(c, 新), [x, y] = S(所.x, 所.y);
       if (x < -外 - 30 || x > W + 外 + 30 || y < -外 - 30 || y > H + 外 + 30) continue;
       if (++数 % 40 === 0) yield;
       const on = open === c.faction;
@@ -103,7 +104,7 @@ export function DaimyoSelect({
     if (open) {
       const seat = seatOf(CASTLES, GENERALS, open);
       if (seat) {
-        const [x, y] = S(px(seat.lon), py(seat.lat));
+        const 所 = 城の所(seat, 新), [x, y] = S(所.x, 所.y);
         ctx.strokeStyle = (FACTIONS[open] || {}).color || "#888";
         ctx.lineWidth = 2.4;
         ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.stroke();
@@ -199,9 +200,9 @@ export function DaimyoSelect({
     if (!d || !cv || d.moved > 8) return;      // なぞった後は選ばない
     const p = (e.changedTouches && e.changedTouches[0]) || e;
     const [mx, my] = mapXY(cv, p);
-    let best = null, bd = 1e9;
+    let best = null, bd = 1e9; const 新 = 地図は整ったか();
     for (const c of CASTLES) {
-      const dd = Math.hypot(px(c.lon) - mx, py(c.lat) - my);
+      const q = 城の所(c, 新), dd = Math.hypot(q.x - mx, q.y - my);
       if (dd < bd) { bd = dd; best = c; }
     }
     if (!best || bd > 170 / mvRef.current.s) return;

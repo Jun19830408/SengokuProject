@@ -5,7 +5,7 @@ from scipy import ndimage as nd
 D = (os.environ.get('OKIBA') or os.path.dirname(os.path.abspath(__file__))); t = time.time(); W, H = 7400, 7800
 J = json.load(open(f'{D}/michi_moto.json')); 種番 = {'街道': 0, '山道': 1, '難所': 2, '海路': 3}; A = np.fromfile(f'{D}/kawa2b.f32', np.float32); 類 = np.fromfile(f'{D}/mizu2k.u8', np.uint8); A[類 > 0] = 0; A.tofile(f'{D}/kawa2c.f32')
 順 = sorted(range(len(J)), key=lambda i: (種番[J[i]['種']], J[i]['x0'])); S = np.array([[int(J[i]['x0'] * 2), int(J[i]['y0'] * 2), int(J[i]['x1'] * 2), int(J[i]['y1'] * 2), 種番[J[i]['種']]] for i in 順], np.int32); S.tofile(f'{D}/michi.i32')
-subprocess.run([f'{D}/hiro', 'michi', str(W), str(H), f'{D}/z2.f32', f'{D}/mizu2k.u8', f'{D}/kawa2c.f32', f'{D}/michi.i32', f'{D}/michi.txt'], check=True); print('道筋', round(time.time() - t), '秒', flush=True)
+subprocess.run([f'{D}/hiro', 'michi', str(W), str(H), f'{D}/z2.f32', f'{D}/mizu2k.u8', f'{D}/kawa2c.f32', f'{D}/michi.i32', f'{D}/michi.txt'] + ([f'{D}/nokosu.txt'] if os.path.exists(f'{D}/nokosu.txt') else []), check=True); print('道筋', round(time.time() - t), '秒', flush=True)
 def 均す(P, k):
     m = len(P); k = min(k, (m - 1) // 2)
     if k < 1: return P

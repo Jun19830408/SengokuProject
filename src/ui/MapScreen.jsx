@@ -58,7 +58,7 @@ import { CastleSheet } from "./CastleSheet.jsx";
 import { seatOf } from "./DaimyoSelect.jsx";
 import { CampaignPanel, CaptiveDialog, Chronicle, FactionInfo, GeneralList, 郡の帳, 軍の帳, GoalPanel, MonthReport, PromotionDialog, SiegePanel, SortieDialog, 城を委ねる問い, 攻め寄せる問い, 攻めの願い問い } from "./panels.jsx";
 import { 郡の地点ら, 郡の境の線ら, 郡を引く } from "../core/gun.js";
-import { 地図の報せ, 地図を取り寄せる, 地図は整ったか, 地図は読めぬか, 古い下絵, 地図を待つ, 地図を描く, 目に合わせる, 板を貼る, 描き手, 川の名ら, 引きの絵, 名を置く, 城の丸, 町の所ら, 国の内か, 道の上, 行く手 } from "./zenkoku.js";
+import { 地図の報せ, 地図を取り寄せる, 地図は整ったか, 地図は読めぬか, 古い下絵, 地図を待つ, 地図を描く, 目に合わせる, 板を貼る, 描き手, 川の名ら, 引きの絵, 名を置く, 印は, 城の丸, 町の所ら, 国の内か, 道の上, 行く手 } from "./zenkoku.js";
 import { SallyDialog, 音の欄 } from "./panels.jsx";
 import { 入切, 場面を選ぶ, 音の設定, 解錠する } from "../audio/oto.js";
 import { 惣無事令を発する, 応諾を決める, 朝敵を検め直す, 朝敵か } from "../core/sobuji.js";
@@ -231,10 +231,10 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
   const 眺Ref = useRef(null);
   if (!眺Ref.current) 眺Ref.current = (() => {
     /* 風雲モードは、主人公の城を真ん中にして始める */
-    const 風雲の城 = g.風雲 && g.castles.find((c) => c.id === g.風雲.城);
-    if (風雲の城) return { x: 風雲の城.x, y: 風雲の城.y, s: 2.4 };
+    const 風雲の城 = g.風雲 && g.castles.find((c) => c.id === g.風雲.城), 真ん中 = (c) => { const q = 印は(c); return { x: q.x, y: q.y, s: 2.4 }; };
+    if (風雲の城) return 真ん中(風雲の城);
     const seat = seatOf(g.castles, g.generals, g.player);
-    return seat ? { x: seat.x, y: seat.y, s: 2.4 } : { x: MAPW / 2, y: MAPH / 2, s: 0.9 };
+    return seat ? 真ん中(seat) : { x: MAPW / 2, y: MAPH / 2, s: 0.9 };
   })();
   const [sel, setSel] = useState(null);
   const [在陣, set在陣] = useState(null);   // 次の城へ攻め寄せる在陣の軍
@@ -470,11 +470,11 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       }
     }
     const 号令の札 = (号, x, y, 大) => { const 字 = 号.主 === g.player ? "号令" : `${((g.factions[号.主] || {}).name || "").replace(/家$/, "")}の号令`; ctx.font = "700 11px 'Hiragino Sans',sans-serif"; return { 字, 左: x + 大 + 9, 上: y - 大 - 26, 幅: ctx.measureText(字).width + 12 }; };
-    const 軍ら = [], 塞 = [];
+    const 軍ら = [], 塞 = [], 印所 = (c) => (新 ? 印は(c) : c), 城へ = (c) => { const q = 印所(c); return S(q.x, q.y); };      // 城へ＝その城の印の、画面の上の所
     for (const a of g.armies) {
       const n0 = nodeById(a.path[0]), n1 = a.path.length > 1 ? nodeById(a.path[1]) : n0;
       const 所 = 新 && a.path.length > 1 ? 道の上(a.path[0], a.path[1], a.prog) : null;
-      const [ax, ay] = 所 ? S(所.x, 所.y) : S(n0.x + (n1.x - n0.x) * a.prog, n0.y + (n1.y - n0.y) * a.prog);
+      const p0 = 印所(n0), p1 = 印所(n1), [ax, ay] = 所 ? S(所.x, 所.y) : S(p0.x + (p1.x - p0.x) * a.prog, p0.y + (p1.y - p0.y) * a.prog);
       const col = g.factions[a.faction].color;
       /* 在陣の軍は行き先を持たない（落とした城に留まっている）。
          破線を引く先が無いので、そこだけ飛ばす。印は城の上に重なる。 */
@@ -486,7 +486,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         if (a.号令) { ctx.strokeStyle = "rgba(176,72,60,0.82)"; ctx.setLineDash([7, 4]); ctx.lineWidth = 2.6; }
         else { ctx.strokeStyle = col + "77"; ctx.setLineDash([5, 5]); ctx.lineWidth = 2; }
         ctx.beginPath(); ctx.moveTo(ax, ay);
-        if (新) { const 手 = 行く手(a.path, a.prog, nodeById); ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 5; ctx.setLineDash([]); for (const q of 手) ctx.lineTo(...S(q[0], q[1])); ctx.lineJoin = "round"; ctx.stroke(); ctx.strokeStyle = a.号令 ? "rgba(176,72,60,.95)" : col; ctx.lineWidth = 3; ctx.setLineDash([7, 4]); }
+        if (新) { const 手 = 行く手(a.path, a.prog, (id) => 印所(nodeById(id))); ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 5; ctx.setLineDash([]); for (const q of 手) ctx.lineTo(...S(q[0], q[1])); ctx.lineJoin = "round"; ctx.stroke(); ctx.strokeStyle = a.号令 ? "rgba(176,72,60,.95)" : col; ctx.lineWidth = 3; ctx.setLineDash([7, 4]); }
         else ctx.lineTo(dx2, dy2);
         ctx.stroke(); ctx.setLineDash([]);
       }
@@ -499,8 +499,8 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       /* 城を出たばかり・着いたところ・在陣の軍は、印が城の印の下に隠れ、兵数の字も城の兵数に重なって読めなかった。
          新しい地図では、城の名を置いたあとの空きに書く（下の 名ら）。城に重なる軍には「軍」「陣」の字を添える */
       if (!新) { 名札(`${fmt(a.men)}`, ax + 14, ay + 4, "#33332F", 2.6, "left"); continue; }
-      const 城で = [n0, n1].find((n) => { const [nx, ny] = S(n.x, n.y); return Math.hypot(nx - ax, ny - ay) < 15; });
-      const 城 = 城で && g.castles.find((c) => c.id === 城で.id), [nx, ny] = 城 ? S(城.x, 城.y) : [ax, ay];
+      const 城で = [n0, n1].find((n) => { const [nx, ny] = 城へ(n); return Math.hypot(nx - ax, ny - ay) < 15; });
+      const 城 = 城で && g.castles.find((c) => c.id === 城で.id), [nx, ny] = 城 ? 城へ(城) : [ax, ay];
       軍ら.push({ 番: a.id, x: nx, y: ny, 大: 城 ? 城の丸(城, s) : 11, 城: 城 && s > 0.5 ? 城.id : null, 自: a.faction === g.player, 字: 城 ? `${a.在陣 ? "陣" : "軍"} ${fmt(a.men)}` : fmt(a.men) });
     }
     /* 名を、重ならない空きへ少しずらして書く。国の名はその国の内、海の名は海の上にしか置かない（どこも塞がっていれば出さない） */
@@ -521,11 +521,11 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     const 兵の数 = (c) => c.local + (手勢.get(c.id + "|" + c.faction) || 0);      // 城ごとに武将を全員なめず、一度で数えておく
     /* 自家との間柄（城の右下の小さな印）。数は印の右へずらして置く */
     const 間柄 = new Map(), 間柄の印 = (f) => { if (f === g.player) return null; if (!間柄.has(f)) { const rel = relOf(g, g.player, f); 間柄.set(f, ["従属", "臣従", "同盟", "不可侵"].includes(rel.state) || 朝敵か(g, f)); } return 間柄.get(f); };
-    for (const 号 of 新 ? g.号令 || [] : []) { const c = g.castles.find((q) => q.id === 号.的); if (!c) continue; const [x, y] = S(c.x, c.y), { 左, 上, 幅 } = 号令の札(号, x, y, 丸(c)); 塞.push([左 - 1, 上 - 1, 左 + 幅 + 1, 上 + 19, "号令"]); }
+    for (const 号 of 新 ? g.号令 || [] : []) { const c = g.castles.find((q) => q.id === 号.的); if (!c) continue; const [x, y] = 城へ(c), { 左, 上, 幅 } = 号令の札(号, x, y, 丸(c)); 塞.push([左 - 1, 上 - 1, 左 + 幅 + 1, 上 + 19, "号令"]); }
     /* 本城・囲まれた城・家ごとの間柄の印は、先に一度だけ調べておく（城ごとに武将を全員なめると、描き直すたびに手間がかさむ） */
     const 本 = new Set(g.generals.filter((q) => q.lord && !q.captive).map((q) => `${q.at}|${q.faction}`)), 囲 = new Set(g.sieges.map((sg) => sg.castleId)), 輪ら = new Map();
     const 名ら = 新 ? (() => {
-      return 名を置く(ctx, { 塞, 軍ら, 城出す: s > 0.5, 軍は必ず: s > 1.7, 城ら: g.castles.map((c) => { const [x, y] = S(c.x, c.y), 大 = 丸(c), 輪 = (g.号令 || []).some((号) => 号.的 === c.id) ? 14 : 0; return { c, x, y, 大: 大 + 輪, 兵: s > 1.05 ? fmt(兵の数(c)) : "", 札: !輪 && 大 >= 6.2 && 間柄の印(c.faction) }; }), 町ら: s < 0.9 ? [] : TOWNS.map((t) => { const 印 = 町所.get(t.id), [x, y] = S(印.x, 印.y); return { id: t.id, 名: t.name, x, y, r: 町の様子(g, t).誼 ? 5.6 : 4.6 }; }),
+      return 名を置く(ctx, { 塞, 軍ら, 城出す: s > 0.5, 軍は必ず: s > 1.7, 城ら: g.castles.map((c) => { const [x, y] = 城へ(c), 大 = 丸(c), 輪 = (g.号令 || []).some((号) => 号.的 === c.id) ? 14 : 0; return { c, x, y, 大: 大 + 輪, 兵: s > 1.05 ? fmt(兵の数(c)) : "", 札: !輪 && 大 >= 6.2 && 間柄の印(c.faction) }; }), 町ら: s < 0.9 ? [] : TOWNS.map((t) => { const 印 = 町所.get(t.id), [x, y] = S(印.x, 印.y); return { id: t.id, 名: t.name, x, y, r: 町の様子(g, t).誼 ? 5.6 : 4.6 }; }),
         重み: (c) => (sel === c.id ? 1e9 : 0) + (c.faction === g.player ? 1e7 : 0) + (本.has(`${c.id}|${c.faction}`) ? 1e6 : 0) + c.koku, 必: (c) => s > 0.9 && (sel === c.id || c.faction === g.player), 城字: `600 ${城高}px 'Hiragino Sans',sans-serif`, 城高, 兵字: "11px sans-serif", 町字: "11.5px 'Hiragino Sans',sans-serif", 兵出す: s > 1.05, 町出す: s > 1.9, 枠外: (x, y) => 内か(x, y, 70, 40), 国を: s < 1.1 ? 国の名を置く : null });
     })() : null;
     yield; let 数 = 0;
@@ -576,7 +576,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     }
     // 城。石高の大きさを丸の大きさで表し、囲まれていれば赤い環を添える。
     for (const c of g.castles) {
-      const [x, y] = S(c.x, c.y);
+      const [x, y] = 城へ(c);
       if (!内か(x, y)) continue;
       if (++数 % 8 === 0) yield;
       const col = g.factions[c.faction].color;
@@ -654,7 +654,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     for (const 号 of (g.号令 || [])) {
       const c = g.castles.find((q) => q.id === 号.的);
       if (!c) continue;
-      const [x, y] = S(c.x, c.y);
+      const [x, y] = 城へ(c);
       const big = 丸(c);
       ctx.strokeStyle = "rgba(176,72,60,0.95)"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(x, y, big + 10, 0, 7); ctx.stroke();
@@ -768,6 +768,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
   };
   // 指の追跡が断たれたとき（着信・画面の切り替えなど）。掴んだままにしない。
   const onCancel = () => { drag.current = null; };
+  const 当たる城 = (wx, wy, 限) => { let hit = null, best = 限; const 新 = 地図は整ったか(); for (const c of g.castles) { const q = 新 ? 印は(c) : c, dd = Math.hypot(q.x - wx, q.y - wy); if (dd < best) { best = dd; hit = c.id; } } return [hit, best]; };      // 押した所にいちばん近い城（印の描いてある所で見る）
   const onUp = (e) => {
     const d = drag.current; drag.current = null;
     if (!d || d.moved > 6 || e.target !== cvRef.current) return;
@@ -775,8 +776,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     const p = e.changedTouches ? e.changedTouches[0] : e;
     const wx = (p.clientX - r.left - r.width / 2) / view.s + view.x;
     const wy = (p.clientY - r.top - r.height / 2) / view.s + view.y;
-    let hit = null, best = 26 / view.s;
-    for (const c of g.castles) { const dd = Math.hypot(c.x - wx, c.y - wy); if (dd < best) { best = dd; hit = c.id; } }
+    let [hit, best] = 当たる城(wx, wy, 26 / view.s);
     // 特殊勢力を押したら、その帳を開く（城より狭い当たり）
     let ht = null, bt = 20 / view.s; const 町所 = 地図は整ったか() ? 町の所ら(g.castles, TOWNS, view.s) : null;
     for (const t of TOWNS) {
@@ -798,7 +798,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       const n1 = a.path.length > 1 ? nodeById(a.path[1]) : n0;
       if (!n0 || !n1) continue;
       const 所 = 地図は整ったか() && a.path.length > 1 ? 道の上(a.path[0], a.path[1], a.prog) : null;      // 新しい地図では、印は道の曲がりの上に描いてある
-      const axw = 所 ? 所.x : n0.x + (n1.x - n0.x) * a.prog, ayw = 所 ? 所.y : n0.y + (n1.y - n0.y) * a.prog;
+      const p0 = 地図は整ったか() ? 印は(n0) : n0, p1 = 地図は整ったか() ? 印は(n1) : n1, axw = 所 ? 所.x : p0.x + (p1.x - p0.x) * a.prog, ayw = 所 ? 所.y : p0.y + (p1.y - p0.y) * a.prog;
       const dd = Math.hypot(axw - wx, ayw - wy);
       if (dd < ba) { ba = dd; ha = a.id; }
     }
@@ -817,9 +817,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     const p = e.changedTouches ? e.changedTouches[0] : e;
     const wx = (p.clientX - r.left - r.width / 2) / view.s + view.x;
     const wy = (p.clientY - r.top - r.height / 2) / view.s + view.y;
-    let hit = null, best = 26 / view.s;
-    for (const c of g.castles) { const dd = Math.hypot(c.x - wx, c.y - wy); if (dd < best) { best = dd; hit = c.id; } }
-    setSel(hit);
+    setSel(当たる城(wx, wy, 26 / view.s)[0]);
   };
   /* 拡げられる限り（GDD 13.1）。
 
@@ -828,7 +826,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
      重なったまま離れなかった。二十六歩ぶん離すには八.六倍が要る。
      九倍まで拡げられるようにした。 */
   const zoom = (k, 続けて = false) => { const v = 眺Ref.current; 動かす({ ...v, s: clamp(v.s * k, 0.28, 12) }, !続けて); };      // 続けて＝マウスの輪で続けざまに変えるとき
-  const focus = (id) => { const n = nodeById(id); if (n) 動かす({ x: n.x, y: n.y, s: Math.max(1.2, 眺Ref.current.s) }, true); };
+  const focus = (id) => { const n = nodeById(id), q = n && (地図は整ったか() ? 印は(n) : n); if (n) 動かす({ x: q.x, y: q.y, s: Math.max(1.2, 眺Ref.current.s) }, true); };
   const whole = () => 動かす({ x: MAPW / 2, y: MAPH / 2, s: 0.30 }, true);
 
   /* ---------------------------------------------------------- 政務 */

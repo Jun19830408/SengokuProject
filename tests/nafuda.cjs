@@ -77,7 +77,7 @@ global.fetch = dom.window.fetch = async (u) => { if (!String(u).includes('moto.j
 const errs = []; console.error = (...a) => errs.push(String(a[0]).slice(0, 300));
 
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
-const { createRoot, act, App, React, CASTLES, px, py } = H;
+const { createRoot, act, App, React, CASTLES, px, py, 印は } = H;
 
 const 咎 = [];
 const 確 = (名, 可, 添 = '') => {
@@ -126,7 +126,7 @@ const openFaction = async (nm) => {
 
   // ── 一、名札の揃えと置き場が食い違わない
   /* 同じ名の城が二つある（岩屋城は美作と筑前）。名の板は画面より広く描くので、どちらも書かれることがある。書かれた字に近いほうの印と照らす */
-  const 印の所 = new Map(); for (const c of CASTLES) 印の所.set(c.name, [...(印の所.get(c.name) || []), window.__地図.画面(px(c.lon), py(c.lat))]);
+  const 印の所 = new Map(); for (const c of CASTLES) { const p = 印は({ id: c.id, x: px(c.lon), y: py(c.lat) }); 印の所.set(c.name, [...(印の所.get(c.name) || []), window.__地図.画面(p.x, p.y)]); }
   const 近い印 = (r) => 印の所.get(r.文).reduce((a, b) => (Math.hypot(a[0] - r.x, a[1] - r.y) <= Math.hypot(b[0] - r.x, b[1] - r.y) ? a : b));
   const 合うか = (r) => { const [x] = 近い印(r); return r.下 === 'alphabetic' && (r.揃 === 'center' ? Math.abs(r.x - x) < 1 : r.揃 === 'left' ? r.x > x + 3 : r.揃 === 'right' ? r.x < x - 3 : false); };
   const 外れ = 名札.filter((r) => !合うか(r)), 揃 = ['center', 'left', 'right'].map((v) => `${v} ${名札.filter((r) => r.揃 === v).length}`);

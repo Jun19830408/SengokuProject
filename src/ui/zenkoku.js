@@ -4,6 +4,7 @@
    境は一本ずつ格を決めて、一度だけ引く：持ち主の家が違えば勢力の境、国が違えば国境、同じ国の中なら郡境（寄ったときだけ）、同じ郡を城ごとに分けた所は引かない。 */
 import { MAPW, MAPH, px, py } from "../data/geo.js";
 import { GUN } from "../data/gun.js";
+import { 印の所 } from "../data/shirushi.js";
 import { buildTerrainCanvas } from "../core/terrainCanvas.js";
 
 /* 札の置き場。頁と同じ置き場の zenkoku/。住所の末尾の「/」を省いて開いた頁（…/shisaku3）でも届くように、そのときは頁の名を頭に付ける。
@@ -346,6 +347,11 @@ export function 名を置く(ctx, { 塞 = [], 軍ら = [], 城ら, 町ら, 重�
   return 出;
 }
 
+/* 城の印を描く所。二十八の城は、決まりの所（data/castles.js）が実際の城跡から離れているので、この地図では城跡の所に描く（data/shirushi.js）。
+   名・道の端・城に居る軍の印・押したときの当たりも、みなこの所による。もとの粗い下絵（この地図を取り寄せられなかったとき）では使わない。q＝{ id, x, y } */
+const 印の表 = new Map(Object.entries(印の所).map(([id, [経, 緯]]) => [id, { x: px(経), y: py(緯) }]));
+export const 印は = (q) => 印の表.get(q.id) || q;
+
 /* 城の印の半径。引いた眺めでは小さくする（土地の色が隠れないように） */
 export const 城の丸 = (c, s) => 締(4.4 + Math.sqrt(c.koku / 10000) * 1.5, 4.4, 11) * 締(0.5 + s * 0.42, 0.55, 1) * 締(s / 0.5, 0.6, 1);
 
@@ -357,7 +363,7 @@ const 町の隣 = new WeakMap(); let 町の控え = { 城: null, s: 0, 所: null
 function 隣を調べる(城ら, 町ら) {
   return 町ら.map((t, i) => {
     const x = px(t.lon), y = py(t.lat), 近 = []; let h = 7; for (const ch of String(t.id)) h = (h * 33 + ch.charCodeAt(0)) | 0; const a = ((Math.abs(h) % 360) * Math.PI) / 180;
-    for (const c of 城ら) if (Math.hypot(c.x - x, c.y - y) < 42) 近.push(c);
+    for (const c of 城ら) { const o = 印は(c); if (Math.hypot(o.x - x, o.y - y) < 42) 近.push([o, c]); }
     const 先 = []; for (let j = 0; j < i; j++) if (Math.hypot(px(町ら[j].lon) - x, py(町ら[j].lat) - y) < 42) 先.push(j); return { id: t.id, x, y, 近, 先, 向: 町の向き[t.id] || [Math.cos(a), Math.sin(a)] };
   });
 }
@@ -367,7 +373,7 @@ export function 町の所ら(城ら, 町ら, s) {
     let x = q.x, y = q.y;
     for (let k = 0; k < 6; k++) {
       let 咎 = 0.02, 的 = null; const 見 = (ox, oy, 間) => { const d = Math.hypot(x - ox, y - oy), e = (間 - d) * s; if (e > 咎) { 咎 = e; 的 = [ox, oy, 間, d]; } };
-      for (const c of q.近) 見(c.x, c.y, (城の丸(c, s) + 11.5) / s); for (const j of q.先) 見(並[j].x, 並[j].y, 15 / s); if (!的) break;
+      for (const [o, c] of q.近) 見(o.x, o.y, (城の丸(c, s) + 11.5) / s); for (const j of q.先) 見(並[j].x, 並[j].y, 15 / s); if (!的) break;
       const [ox, oy, 間, d] = 的, u = d > 0.6 ? [(x - ox) / d, (y - oy) / d] : q.向; x = ox + u[0] * 間; y = oy + u[1] * 間;
     }
     const r = { x, y }; 並.push(r); 所.set(q.id, r);

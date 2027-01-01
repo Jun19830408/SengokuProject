@@ -14,5 +14,6 @@ $P "$H/f2_mukashi.py" 陸海; $P "$H/f3_kuzu.py" 書; $P "$H/f2_mukashi.py" 川;
 rm -f "${OKIBA}/moto_1.npz" "${OKIBA}/moto_2.npz" "${OKIBA}/moto_4.npz"
 for 倍 in 2 4; do $P "$H/e4_e.py" 札 $倍 512 "$OKIBA/fuda$倍$印"; $P "$H/e6_webp.py" "fuda$倍$印" "w$倍$印" 78; done; $P "$H/e9_hiki.py"
 # 線：境 → 道 → 海路 → 道の曲がりの均し → 川の名 → 小さな湖
+# （城の印の所 src/data/shirushi.js だけを動かしたときは、全部を作り直さず、e7d_naosu.py で、その城に届く道だけを引き直す）
 $P "$H/e5_sen.py"; $P "$H/e7_michi.py"; cp "$OKIBA/michi.json" "$OKIBA/michi_mae.json"; $P "$H/e7b_umi.py"; $P "$H/e7c_mi.py"; $P "$H/g4_kawana.py"; $P "$H/e9_mizuumi.py"
 node "$H/e8_tsutsumi.cjs" "$出" "$印"

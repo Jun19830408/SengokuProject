@@ -39,7 +39,7 @@ global.Image = dom.window.Image = class { constructor() { this.width = this.heig
 global.fetch = dom.window.fetch = async (u) => { if (!String(u).includes('moto.json')) throw new Error('試験では取り寄せない'); return { ok: true, json: async () => 元 }; };
 const 落 = []; console.error = (...a) => 落.push(String(a[0]).slice(0, 300));
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
-const { React, createRoot, act, initState, MapScreen, 地図の焼き: 焼き, 残りの域, 城の丸, CASTLES } = H;
+const { React, createRoot, act, initState, MapScreen, 地図の焼き: 焼き, 残りの域, 城の丸, 印は, CASTLES } = H;
 
 const 咎 = [];
 const 確 = (名, 可, 添 = '') => { console.log(`  ${可 ? '○' : '★'} ${名}${添 ? '　' + 添 : ''}`); if (!可) 咎.push(名); };
@@ -83,14 +83,14 @@ const 待つ = (ms) => act(async () => { await new Promise((r) => 元の待ち(r
     確('動いているあいだは、下絵を焼き直さず、画面の部品も組み直さない', 焼き.回 === 回0 && 組 === 組0, `焼き ${焼き.回 - 回0}　組み直し ${組 - 組0}`); 指('touchend', 120); 字帳.length = 0; await 待つ(900);
     確('止まると、その縮尺で焼き直す（一度だけ）', 焼き.回 === 回0 + 1 && 焼き.い.s === s1 && !焼き.下, `焼き ${焼き.回 - 回0}`);
     const 城名 = new Map(); for (const c of 盤.castles) 城名.set(c.name, [...(城名.get(c.name) || []), c]); const 名 = 字帳.filter((r) => 城名.has(r.文) && 大().includes(r.板)), v = window.__地図.見; let 外 = 0;
-    for (const r of 名) { const q = Math.min(...城名.get(r.文).map((c) => { const X = (c.x - v.x) * v.s + W / 2, Y = (c.y - v.y) * v.s + Hh / 2, 大 = 城の丸(c, v.s), dx = r.x - X, dy = r.y - Y; return r.揃 === 'center' ? Math.abs(dx) : Math.max(0, Math.abs(dx) - 大 - 12) + Math.max(0, Math.abs(dy) - 大 - 16); })); if (q > 1.5) 外++; }
+    for (const r of 名) { const q = Math.min(...城名.get(r.文).map((c) => { const 印 = 印は(c), X = (印.x - v.x) * v.s + W / 2, Y = (印.y - v.y) * v.s + Hh / 2, 大 = 城の丸(c, v.s), dx = r.x - X, dy = r.y - Y; return r.揃 === 'center' ? Math.abs(dx) : Math.max(0, Math.abs(dx) - 大 - 12) + Math.max(0, Math.abs(dy) - 大 - 16); })); if (q > 1.5) 外++; }
     確('止まったあとの城の名は、新しい縮尺の、城の印のそばに書かれる', 名.length > 3 && 外 === 0, `${名.length}件　外れ ${外}`);
   }
 
   console.log('── 五　押す');
   {
     const 本拠 = [...document.querySelectorAll('.mbtn,button')].find((b) => /本拠/.test(b.textContent)); await act(async () => { for (const t of ['mousedown', 'mouseup', 'click']) 本拠.dispatchEvent(new dom.window.MouseEvent(t, { bubbles: true })); }); await 待つ(400);      // 釦で自家の本拠へ飛ぶ
-    const v = window.__地図.見, c = 盤.castles.filter((q) => q.faction === 'oda').map((q) => ({ q, p: window.__地図.画面(q.x, q.y) })).filter(({ p }) => p[0] > 20 && p[1] > 20 && p[0] < W - 20 && p[1] < Hh - 20)[0];
+    const v = window.__地図.見, c = 盤.castles.filter((q) => q.faction === 'oda').map((q) => ({ q, p: window.__地図.画面(印は(q).x, 印は(q).y) })).filter(({ p }) => p[0] > 20 && p[1] > 20 && p[0] < W - 20 && p[1] < Hh - 20)[0];
     確('自家の城が画面にある', !!c, `縮尺 ${v.s.toFixed(2)}`); if (c) { const 組0 = 組; await act(async () => { 打つ('mousedown', c.p[0], c.p[1]); 打つ('mouseup', c.p[0], c.p[1]); }); await 待つ(60); const 文 = document.body.textContent.replace(/\s+/g, ' '); 確('引きずったり拡げたりしたあとでも、見えている城を押せば、その城が開く', 文.includes(c.q.name) && /城主/.test(文) && 組 > 組0, c.q.name); }
   }
 
