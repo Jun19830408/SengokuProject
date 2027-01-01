@@ -6,7 +6,8 @@
    いまは、動いているあいだは貼り直すだけにし、下絵は足りない帯だけを、名の板は余りが減ったときだけを、裏で少しずつ描く。ここでは、その決まりが守られているかを見る。
 
      一　足りない所だけを焼く：重なる所を引いた残りの四角は、互いに重ならず、足すと元の広さになる
-     二　引きずる：画面の部品を組み直さない。丸ごとの焼き直しをしない。画面の端まで、いつも焼けた下絵がある
+     二　引きずる：画面の部品を組み直さない。丸ごとの焼き直しをしない。画面の端まで、いつも焼けた下絵と、名と印の板がある。下絵の焼き足しは、一コマに固めて頼まない
+                   （スマホのブラウザの多くは、板への描きを別の工程に任せるので、頁の時計では手間が見えない。この試験の張りぼての板も同じで、描きに時がかからない）
      三　名の板：動いているあいだの一コマでは、名を置き直さない。余りが減ると裏で描き直す
      四　拡げ縮め：動いているあいだは焼き直さない。止まると、その縮尺で下絵も名も描き直し、城の名は城の印の真上か下か脇に戻る
      五　押す：引きずったあとでも、見えている城を押せば、その城が開く
@@ -21,12 +22,12 @@ global.requestAnimationFrame = dom.window.requestAnimationFrame = (f) => { const
 global.cancelAnimationFrame = dom.window.cancelAnimationFrame = (n) => { clearTimeout(コマら.get(n)); コマら.delete(n); };
 global.IS_REACT_ACT_ENVIRONMENT = true; dom.window.IS_REACT_ACT_ENVIRONMENT = true;
 /* 描き手の張りぼて。板ごとに分け、書いた字と、そのときの板の寄せ方を控える */
-const 字帳 = []; const 板ら = [];
+const 字帳 = []; const 板ら = []; let 描数 = 0, 名の穴 = 0; const 描き = new Set(['fill', 'stroke', 'drawImage', 'fillText', 'strokeText']);
 dom.window.HTMLCanvasElement.prototype.getContext = function () {
   if (this.__筆) return this.__筆; const cv = this, 台 = { textAlign: 'left', textBaseline: 'alphabetic', font: '' }; let 移 = [1, 0, 0, 1, 0, 0]; 板ら.push(cv);
   return (this.__筆 = new Proxy(台, { set: (t, p, v) => { t[p] = v; return true; }, get: (t, p) => {
     if (p === 'measureText') return (v) => ({ width: String(v).length * 11 }); if (p === 'canvas') return cv;
-    if (p === 'setTransform') return (...a) => { 移 = a; }; if (p === 'fillText') return (v, x, y) => 字帳.push({ 板: cv, 文: String(v), x, y, 揃: t.textAlign, 移 });
+    if (描き.has(p) && cv.width === 1340) 描数++; if (p === 'drawImage' && cv.width === 780) return (...a) => { if (a[0].width !== 1420) return; const [x, y, w, h] = a.length === 3 ? [a[1], a[2], a[0].width, a[0].height] : a.slice(1); 名の穴 = Math.max(名の穴, x, y, cv.width - x - w, cv.height - y - h); }; if (p === 'setTransform') return (...a) => { 移 = a; }; if (p === 'fillText') return (v, x, y) => 字帳.push({ 板: cv, 文: String(v), x, y, 揃: t.textAlign, 移 });
     if (p === 'createImageData') return (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h });
     if (p in t) return t[p]; return () => ({ addColorStop: () => {} });
   } }));
@@ -63,11 +64,13 @@ const 待つ = (ms) => act(async () => { await new Promise((r) => 元の待ち(r
 
   console.log('── 二　引きずる');
   {
-    const 回0 = 焼き.回, 足0 = 焼き.足, 組0 = 組, 字0 = 画面の字(); let x = 195, y = 420, 狭 = 1e9, 動 = 0; const v0 = { ...window.__地図.見 }; 打つ('mousedown', x, y);
-    for (let i = 0; i < 70; i++) { x += 12 * Math.cos(i / 16); y += 9 * Math.sin(i / 12); 打つ('mousemove', x, y); await new Promise((r) => 元の待ち(r, 17)); 狭 = Math.min(狭, 覆う()); 動++; }
+    const 回0 = 焼き.回, 足0 = 焼き.足, 組0 = 組, 字0 = 画面の字(); let x = 195, y = 420, 狭 = 1e9, 動 = 0, 数前 = 描数, 重 = 0, 計 = 0; 名の穴 = 0; const v0 = { ...window.__地図.見 }; 打つ('mousedown', x, y);
+    for (let i = 0; i < 70; i++) { x += 12 * Math.cos(i / 16); y += 9 * Math.sin(i / 12); 打つ('mousemove', x, y); await new Promise((r) => 元の待ち(r, 17)); 狭 = Math.min(狭, 覆う()); 動++; const 数 = 描数 - 数前; 数前 = 描数; 重 = Math.max(重, 数); 計 += 数; }
     const v1 = window.__地図.見, 離 = Math.hypot(v1.x - v0.x, v1.y - v0.y) * v1.s; 確('指について地図が動く', 離 > 150, `${離.toFixed(0)}画素`);
     確(`${動}回動かしても、画面の部品を組み直さない`, 組 === 組0, `組み直し ${組 - 組0}回`); 確('丸ごとの焼き直しはせず、足りない帯だけを焼き足す', 焼き.回 === 回0 && 焼き.足 > 足0, `丸ごと ${焼き.回 - 回0}　帯 ${焼き.足 - 足0}`);
     確('引きずっているあいだ、画面の端まで焼けた下絵がある', 狭 >= 0, `余りの最小 ${狭.toFixed(0)}`); 確('名を置き直すのは、十コマに一度ほどまで（前は一コマごと）', (画面の字() - 字0) / Math.max(1, 字0) <= 動 / 8, `書いた字 ${画面の字() - 字0}（一枚 ${字0}）`);
+    確('名と印の板も、画面のふちまで届いている', 名の穴 <= 0, `足りない幅の最大 ${Math.round(名の穴)}`);
+    確('下絵の焼き足しは、コマに分けて頼む（一コマに百二十までとし、固めない）', 重 <= 120 && 計 > 400, `一コマの最大 ${重}　合わせて ${計}`);
     打つ('mouseup', x, y); await 待つ(700); 確('止まったとき、画面の外に六割（八十四画素）より広い余りがある', 覆う() > 83 && !焼き.下, `余り ${覆う().toFixed(0)}`);
   }
 

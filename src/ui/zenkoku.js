@@ -118,10 +118,10 @@ function* 焼く(q, 域, g) {
     const [i0, i1, j0, j1, 目] = 札の番(倍);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       if (!元.札[倍].has(i * 1000 + j) || (下敷き && 上で隠れる(i, j))) continue; const 名 = `${倍}/${i}_${j}`, im = 絵(名), a = Math.round(ox + i * 目 * k), b = Math.round(oy + j * 目 * k), a2 = Math.round(ox + (i + 1) * 目 * k), b2 = Math.round(oy + (j + 1) * 目 * k);
-      if (!im) { q.欠.set(名, [a, b, a2, b2]); continue; } c.drawImage(im, a, b, a2 - a, b2 - b); yield;
+      if (!im) { q.欠.set(名, [a, b, a2, b2]); continue; } c.drawImage(im, a, b, a2 - a, b2 - b); yield 1.2;
     }
   };
-  yield; if (倍 === 4) yield* 札を敷く(2, true); if (倍) yield* 札を敷く(倍, false);
+  yield 4.5; if (倍 === 4) yield* 札を敷く(2, true); if (倍) yield* 札を敷く(倍, false);
   if (元.状 !== 2) return;
   c.setTransform(k, 0, 0, k, ox, oy);
   const 一 = 1 / s, 細 = 締(s / .62, .34, 1), 食 = 20 * 一, wx0 = (X0 - ox) / k, wx1 = (X1 - ox) / k, wy0 = (Y0 - oy) / k, wy1 = (Y1 - oy) / k;       // 一＝画面の一画素ぶんの目。細＝全国を一目で見る眺めほど、境の線を細くする割。食＝隣からはみ出してくる線の帯の幅
@@ -131,13 +131,13 @@ function* 焼く(q, 域, g) {
   const 塗 = s < 1 ? .46 : s < 3 ? 混(.40, .22, (s - 1) / 2) : 混(.22, .08, (s - 3) / 4);
   const 明 = s < 3 ? .17 : 混(.17, .08, (s - 3) / 3), 色割 = 混(.9, .6, (s - .8) / 1.6), 塗割 = 混(.55, .3, (s - .8) / 1.6);      // 明＝土地を少し明るく沈める割。色割・塗割＝家の色を、色合いとして重ねる割と、上から塗る割
   const 陸 = new Path2D(), 家ら = new Map(); for (const [n, r] of 元.郡路) { if (!見(r)) continue; 陸.addPath(r.路); const f = 主.get(n); if (!f) continue; let 路 = 家ら.get(f); if (!路) 家ら.set(f, 路 = new Path2D()); 路.addPath(r.路); }
-  c.globalAlpha = 明; c.fillStyle = "#F2EACB"; c.fill(陸, "nonzero"); yield;
-  for (const [f, 路] of 家ら) { c.globalCompositeOperation = "color"; c.globalAlpha = Math.min(1, 塗 * 色割); c.fillStyle = (g.factions[f] || {}).color || "#888"; c.fill(路, "nonzero"); yield; }
+  c.globalAlpha = 明; c.fillStyle = "#F2EACB"; c.fill(陸, "nonzero"); yield 1.4;
+  for (const [f, 路] of 家ら) { c.globalCompositeOperation = "color"; c.globalAlpha = Math.min(1, 塗 * 色割); c.fillStyle = (g.factions[f] || {}).color || "#888"; c.fill(路, "nonzero"); yield .3; }
   c.globalCompositeOperation = "source-over"; for (const [f, 路] of 家ら) { c.globalAlpha = Math.min(1, 塗 * 塗割); c.fillStyle = (g.factions[f] || {}).color || "#888"; c.fill(路, "nonzero"); yield; }
   /* 郡の内の小さな湖。家の色がかかって紫や赤に見えるので、下絵の湖の色で塗り直す（島は残る） */
   { const 湖 = new Path2D(); let 有 = false; for (const r of 元.湖ら) if (見(r)) { 湖.addPath(r.路); 有 = true; } if (有) { c.globalAlpha = 1; c.fillStyle = "#6793AB"; c.fill(湖, "evenodd"); if (s > 1) { c.globalAlpha = .6; c.lineWidth = 締(.5 + s * .1, .6, 1.2) * 一; c.strokeStyle = "#16303C"; c.stroke(湖); c.globalAlpha = 1; } yield; } }
   /* 海岸。海の側に明るい帯、境目に暗い細い線（青い家の色がかぶっても、陸と海を見分けられる） */
-  { const 岸 = new Path2D(), 沖 = new Path2D(), 幅 = 締(2 + s * 1.1, 2.5, 7) * 細; for (const l of 元.境) { if ((l.左 >= 0) === (l.右 >= 0) || !見(l)) continue; 岸.addPath(l.路); 片帯(沖, l, (l.左 < 0 ? 1 : -1) * 幅 / 2 * 一); } c.lineCap = "butt"; c.lineJoin = "round"; c.globalAlpha = .3; c.lineWidth = 幅 * 一; c.strokeStyle = "#D6ECF2"; c.stroke(沖); yield; c.globalAlpha = .5; c.lineWidth = 幅 * .45 * 一; const 渚 = new Path2D(); for (const l of 元.境) { if ((l.左 >= 0) === (l.右 >= 0) || !見(l)) continue; 片帯(渚, l, (l.左 < 0 ? 1 : -1) * 幅 * .22 * 一); } c.stroke(渚); yield; c.globalAlpha = .78; c.lineWidth = 締(.7 + s * .14, .8, 1.5) * 細 * 一; c.strokeStyle = "#16303C"; c.stroke(岸); c.globalAlpha = 1; } yield;
+  { const 岸 = new Path2D(), 沖 = new Path2D(), 幅 = 締(2 + s * 1.1, 2.5, 7) * 細; for (const l of 元.境) { if ((l.左 >= 0) === (l.右 >= 0) || !見(l)) continue; 岸.addPath(l.路); 片帯(沖, l, (l.左 < 0 ? 1 : -1) * 幅 / 2 * 一); } c.lineCap = "butt"; c.lineJoin = "round"; c.globalAlpha = .3; c.lineWidth = 幅 * 一; c.strokeStyle = "#D6ECF2"; c.stroke(沖); yield 1.4; c.globalAlpha = .5; c.lineWidth = 幅 * .45 * 一; const 渚 = new Path2D(); for (const l of 元.境) { if ((l.左 >= 0) === (l.右 >= 0) || !見(l)) continue; 片帯(渚, l, (l.左 < 0 ? 1 : -1) * 幅 * .22 * 一); } c.stroke(渚); yield .9; c.globalAlpha = .78; c.lineWidth = 締(.7 + s * .14, .8, 1.5) * 細 * 一; c.strokeStyle = "#16303C"; c.stroke(岸); c.globalAlpha = 1; } yield .6;
   /* 道。山や川と同じ「土地のもの」なので、境の線より下に置く */
   c.lineCap = "round"; c.lineJoin = "round";
   if (s > .5) {
@@ -146,7 +146,7 @@ function* 焼く(q, 域, g) {
       const 路 = new Path2D(); let 有 = false; for (const r of 元.道) if (r.種 === 種 && 見(r)) { 路.addPath(r.路); 有 = true; } if (!有) continue;
       if (種 === 3) { c.globalAlpha = .55; c.setLineDash([4 * 一, 5 * 一]); c.lineWidth = 1.3 * 一; c.strokeStyle = "#F4F8FA"; c.stroke(路); c.setLineDash([]); yield; continue; }
       const 幅 = 太 * [1, .78, .6][種]; c.setLineDash([]); c.globalAlpha = [.62, .5, .4][種]; c.lineWidth = (幅 + 1.5) * 一; c.strokeStyle = "#4A3214"; c.stroke(路);
-      c.globalAlpha = [.98, .92, .85][種]; c.lineWidth = 幅 * 一; c.strokeStyle = ["#FFE9B4", "#F6DDA6", "#EBD3A0"][種]; if (種) c.setLineDash(種 === 1 ? [6 * 一, 4 * 一] : [1.5 * 一, 4 * 一]); c.stroke(路); c.setLineDash([]); yield;
+      c.globalAlpha = [.98, .92, .85][種]; c.lineWidth = 幅 * 一; c.strokeStyle = ["#FFE9B4", "#F6DDA6", "#EBD3A0"][種]; if (種) c.setLineDash(種 === 1 ? [6 * 一, 4 * 一] : [1.5 * 一, 4 * 一]); c.stroke(路); c.setLineDash([]); yield 1;
     }
   }
   /* 境。一本ずつ格を決めて、一度だけ引く */
@@ -161,7 +161,7 @@ function* 焼く(q, 域, g) {
   c.globalAlpha = .34; c.lineWidth = 2.8 * 細 * 一; c.strokeStyle = "#FFF8E4"; c.stroke(国境); c.globalAlpha = .82; c.lineWidth = 1.15 * 細 * 一; c.setLineDash([8 * 一, 3 * 一, 1.5 * 一, 3 * 一]); c.strokeStyle = "#2A1E0C"; c.stroke(国境); c.setLineDash([]); yield;
   for (const [f, L] of 帯) for (const [割, 濃] of 帯幅 > 9 ? [[1, .12], [.84, .13], [.68, .14], [.52, .16], [.36, .18], [.2, .2]] : [[1, .22], [.64, .26], [.32, .32]]) { const ww = 帯幅 * 割 * 一, 路 = new Path2D(); for (const [l, 向] of L) 片帯(路, l, 向 * ww / 2); c.lineCap = "butt"; c.globalAlpha = 濃; c.lineWidth = ww; c.strokeStyle = (g.factions[f] || {}).color || "#888"; c.stroke(路); yield; }
   c.lineCap = "round";
-  c.globalAlpha = .5; c.lineWidth = 3.6 * 細 * 一; c.strokeStyle = "#FFF6DC"; c.stroke(勢境); c.globalAlpha = .95; c.lineWidth = 2 * 細 * 一; c.strokeStyle = "#1E1408"; c.stroke(勢境);
+  c.globalAlpha = .5; c.lineWidth = 3.6 * 細 * 一; c.strokeStyle = "#FFF6DC"; c.stroke(勢境); c.globalAlpha = .95; c.lineWidth = 2 * 細 * 一; c.strokeStyle = "#1E1408"; c.stroke(勢境); yield 1;
   c.globalAlpha = 1;
   } finally { c.restore(); }
 }
@@ -185,11 +185,11 @@ function 板を出す(種, x, y) {
   return q;
 }
 function 全を支度() {      // 見える所だけを焼く
-  const q = 板を出す("全", 望.x, 望.y), 端 = Math.floor(余 * q.dpr), 域 = [端, 端, q.cv.width - 端, q.cv.height - 端]; q.広 = (域[2] - 域[0]) * (域[3] - 域[1]) / 1e6; q.仕 = (function* () { yield* 焼く(q, 域, 望.g); q.有 = 域; })(); return q;
+  const q = 板を出す("全", 望.x, 望.y), 端 = Math.floor(余 * q.dpr), 域 = [端, 端, q.cv.width - 端, q.cv.height - 端]; q.広 = (域[2] - 域[0]) * (域[3] - 域[1]) / 1e6; q.数 = 1; q.仕 = (function* () { yield* 焼く(q, 域, 望.g); q.有 = 域; })(); return q;
 }
 /* 裏の仕事の手間の見当（ミリ秒）。帯＝下絵を百万画素焼く手間、名＝名の板を一枚描く手間、間＝指が動いているあいだの一コマの長さ。仕事が済むたびに測り直すので、端末の速さに合う */
-const 手間 = { 帯: 50, 名: 20, 間: 17 };
-const 均す = (前, v) => 前 * .6 + v * .4, 分の限 = () => 締(手間.間 * .5, 14, 40);      // 分の限＝一コマに進める裏の仕事の、いちばん長い長さ。遅い端末ほど一コマが長いので、それに合わせて延ばす
+const 手間 = { 帯: 50, 名: 20, 間: 17, 見え: 0 };
+const 均す = (前, v) => 前 * .6 + v * .4, 分の限 = () => 見えぬ() ? 14 : 締(手間.間 * .5, 14, 40);      // 分の限＝一コマに進める裏の仕事の、いちばん長い長さ。遅い端末ほど一コマが長いので、それに合わせて延ばす（描きの手間が見えないブラウザでは延ばさない。延ばすと描きが固まり、コマがさらに長くなる）
 const かかる = (ms) => ms / 分の限() * 手間.間;      // その手間の仕事が、引きずりながら済むまでの時
 /* 横（または縦）の余りが足りないか。引きずっているときは進む側の余りだけを、止まっていれば狭いほうの余りを見る。要＝これだけは要る余り、時＝焼き上がるまでの時 */
 const 足りぬ = (手前, 先, v, 要, 時) => (v > .15 ? 先 : v < -.15 ? 手前 : Math.min(手前, 先)) < Math.max(要, Math.abs(v) * (時 + 60));
@@ -205,7 +205,7 @@ function 足を支度() {      // 重なる所を前の控えから写し、足�
     const c = q.cv.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = "source-over"; c.imageSmoothingEnabled = false; c.drawImage(o.cv, 残[0] + dx, 残[1] + dy, 残[2] - 残[0], 残[3] - 残[1], 残[0], 残[1], 残[2] - 残[0], 残[3] - 残[1]);
     const 着 = new Set(届いた札(o)); for (const [n, r] of o.欠) { const v = r ? [r[0] - dx, r[1] - dy, r[2] - dx, r[3] - dy] : 全, a = [Math.max(残[0], v[0]), Math.max(残[1], v[1]), Math.min(残[2], v[2]), Math.min(残[3], v[3])]; if (a[0] >= a[2] || a[1] >= a[3]) continue; if (着.has(n)) 域ら.push(a); else q.欠.set(n, r && v); }
   }
-  const 焼く所 = まとめる(域ら); q.広 = 焼く所.reduce((a, r) => a + (r[2] - r[0]) * (r[3] - r[1]), 0) / 1e6; q.仕 = (function* () { for (const 域 of 焼く所) yield* 焼く(q, 域, 望.g); q.有 = 全; })(); return q;
+  const 焼く所 = まとめる(域ら); q.広 = 焼く所.reduce((a, r) => a + (r[2] - r[0]) * (r[3] - r[1]), 0) / 1e6; q.数 = 焼く所.length; q.仕 = (function* () { for (const 域 of 焼く所) yield* 焼く(q, 域, 望.g); q.有 = 全; })(); return q;
 }
 /* 焼く域が重なり合うときは、ひと回り大きい一つの四角にまとめる（同じ所を二度焼かない） */
 function まとめる(L) {
@@ -221,6 +221,10 @@ const 差し替える = (q) => { if (q.種 === "全") 焼き.回 += 1; else 焼�
 /* ブラウザは板への描きを溜めておき、板を使うときにまとめて描く。溜めたままだと、差し替えの一コマに全部がのしかかる。
    一画素の板へ写して、ここまでの分を描き切らせる（写した先はすぐ空にする。控えの写しを抱えさせないため） */
 let 一画素 = null;
+/* 一段の重さの目安（ミリ秒）。yield が数を返せばその数、返さなければ、仕事の 並（なければ下の 並）。
+   スマホのブラウザの多くは、板への描きを別の工程に任せるので、頁の時計で測った時には、描きの手間がほとんど入らない。測った時だけで分けると、帯ひとつ分の描きが一コマに固まって、そのコマがつかえる。
+   下絵の焼きで、板への描きを描き切らせるのにかかった時が、目安の三割に届かないときは、手間が見えていないものとみなし、測った時と目安の大きいほうを、かかった手間として数える。目安は、手間の見えるブラウザで測った値から決めた（値は仮） */
+const 並 = .22, 見えぬ = () => 手間.見え < .3;
 function 吐き出す(cv) { if (!一画素) { const k = document.createElement("canvas"); k.width = k.height = 1; 一画素 = k; } 一画素.getContext("2d").drawImage(cv, 0, 0, 1, 1, 0, 0, 1, 1); 一画素.width = 1; }
 /* 進む側の余りが尽きるまでの時（ミリ秒）。q＝板、有＝板のうち描けている四角 */
 const 尽きるまで = (q, 有) => { const r = 見える所(q); return Math.max(0, Math.min(...[0, 1].map((i) => { const v = 望.速[i]; return Math.abs(v) < .05 ? 2000 : (v > 0 ? 有[i + 2] - r[i + 2] : r[i] - 有[i]) / q.dpr / Math.abs(v); }))); };
@@ -228,31 +232,36 @@ const 尽きるまで = (q, 有) => { const r = 見える所(q); return Math.max
 const 余り = (q) => { const r = 見える所(q), e = q.有; return Math.min(r[0] - e[0], r[1] - e[1], e[2] - r[2], e[3] - r[3]); };
 const 良くなる = (q) => !合う(焼き.い) || 余り(q) >= 0 || 余り(q) > 余り(焼き.い);
 /* 次に焼くものを決める。拡げ縮めのあいだは焼き始めない（九十ミリ秒止まったら始める）。外の余りは、二百二十ミリ秒止まってから足す。引きずっていて余りが六割を切ったとき（速いほど早めに）・札が届いたときは、すぐに始める */
-function 次を決める() {
+function 次を決める(描き中 = false) {
   const い = 焼き.い; if (!望 || !い) return;
   if (焼き.下) { if (合う(焼き.下)) return; やめる(); }
   clearTimeout(焼き.手); 焼き.手 = 0; const 静 = performance.now() - 望.動; let 全 = true, 待 = 0;
   if (合う(い)) {
-    全 = false; const r = 見える所(い), e = い.有, 比 = い.dpr, 着 = 届いた札(い).length > 0, [dx, dy] = ずらし(), 時 = 帯の時(), 足す = 足りぬ((r[0] - e[0]) / 比, (e[2] - r[2]) / 比, 望.速[0], 余 * .6, 時) || 足りぬ((r[1] - e[1]) / 比, (e[3] - r[3]) / 比, 望.速[1], 余 * .6, 時);
+    全 = false; const r = 見える所(い), e = い.有, 比 = い.dpr, 着 = 届いた札(い).length > 0, [dx, dy] = ずらし(), 時 = 帯の時() + 50, 足す = 足りぬ((r[0] - e[0]) / 比, (e[2] - r[2]) / 比, 望.速[0], 余 * .6, 時) || 足りぬ((r[1] - e[1]) / 比, (e[3] - r[3]) / 比, 望.速[1], 余 * .6, 時);
     if (!着 && (!足す || (e[0] === 0 && Math.max(Math.abs(dx), Math.abs(dy)) < 24 * 比))) return;
     if (!着 && Math.abs(い.x - 望.x) * い.s < 1 && Math.abs(い.y - 望.y) * い.s < 1) 待 = 220 - 静;
   } else if (い.s !== 望.s) 待 = 90 - 静;
-  if (待 > 0) { 焼き.手 = setTimeout(次を決める, 待 + 1); return; }
-  焼き.下 = 全 ? 全を支度() : 足を支度(); const q = 焼き.下; q.見込 = q.広 * 手間.帯; q.猶予 = () => 尽きるまで(焼き.い, 焼き.い.有); q.捨てる = () => { 焼き.下 = null; 焼き.空 = q.cv; };
-  q.済んだら = () => { 手間.帯 = 締(均す(手間.帯, q.費 / q.広), 5, 800); if (q.種 === "足" && !良くなる(q)) q.捨てる(); else { 差し替える(q); 報せる("焼"); } 次を決める(); }; 頼む(q, true);
+  if (待 > 0) { 焼き.手 = setTimeout(() => 次を決める(), 待 + 1); return; }
+  焼き.下 = 全 ? 全を支度() : 足を支度(); const q = 焼き.下; q.見込 = 見えぬ() ? q.数 * 18 + q.広 * 25 : q.広 * 手間.帯; q.猶予 = () => 尽きるまで(焼き.い, 焼き.い.有); q.捨てる = () => { 焼き.下 = null; 焼き.空 = q.cv; };
+  q.済んだら = () => { const 見 = q.流 / q.目; 手間.見え = 手間.見え ? 均す(手間.見え, 見) : 見; 手間.帯 = 締(均す(手間.帯, q.費 / q.広), 5, 800); if (q.種 === "足" && !良くなる(q)) q.捨てる(); else { 差し替える(q); 報せる("焼"); } 次を決める(); }; 頼む(q, 全 || 動いている(), 描き中);      // 止まっているときに画面の外へ足すぶんは、名の置き直しより後でよい
 }
 /* 裏の仕事（下絵の焼きと、名の板）は一つの列に並べる。指が動いているあいだは、一コマに一度だけ（コマの絵を出したあと）進める。
-   進める長さは、ふつうは八ミリ秒。画面の外の余りが尽きるまでに済みそうにないときだけ、分の限（手間 の所）まで延ばす。止まっているときは、八ミリ秒ずつ続けて進める。
-   仕事は { cv, 仕, 見込, 費, 猶予, 済んだら, 捨てる }。見込＝済むまでの手間の見当、費＝これまでにかけた手間、猶予＝あと何ミリ秒で余りが尽きるか。途中でしくじった仕事（壊れた絵など）は捨てて、いまの板を見せ続ける（次に動いたときに、また焼く） */
-const 列 = []; let 列手 = 0;
+   進める長さは、ふつうは八ミリ秒。画面の外の余りの四割（コマの長い、遅い端末では、もっとゆったり）が尽きるまでに済みそうにないときだけ、分の限（手間 の所）まで延ばす。予定より延びている仕事があれば、十四ミリ秒までは延ばす。仕事が二つあれば、余りが先に尽きるほうから進める。止まっているときは、八ミリ秒ずつ続けて進める（描きの手間が見えないブラウザでは、止まっていても一コマに一度だけ、目安で二十四ミリ秒ずつ）。
+   仕事は { cv, 仕, 見込, 始, 番, 費, 実, 目, 流, 溜, 並, 猶予, 済んだら, 捨てる }。見込＝済むまでの手間の見当（描きの手間が見えないときは目安の和なので、焼く四角の数と広さから出す）、始＝頼まれた時、番＝頼まれた順、費＝これまでにかけた手間（実＝測った時の和、目＝目安の和）、流＝描き切らせるのにかかった時の和、溜＝まだ描き切らせていない分、猶予＝あと何ミリ秒で余りが尽きるか。途中でしくじった仕事（壊れた絵など）は捨てて、いまの板を見せ続ける（次に動いたときに、また焼く） */
+const 列 = []; let 列手 = 0, 列番 = 0;
 const 動いている = () => !!望 && performance.now() - 望.動 < 80;
-const 続けて = () => { if (列手 || !列.length) return; 列手 = 1; if (動いている() && typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(進める, 0)); else setTimeout(進める, 0); };
-const 頼む = (q, 先に) => { q.費 = 0; if (先に) 列.unshift(q); else 列.push(q); 続けて(); };
+const 続けて = (描き中) => { if (列手 || !列.length) return; 列手 = 1; if (!描き中 && (動いている() || 見えぬ()) && typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(進める, 0)); else setTimeout(進める, 0); };
+const 頼む = (q, 先に, 描き中) => { q.費 = q.実 = q.目 = q.溜 = q.流 = 0; q.番 = ++列番; q.始 = performance.now(); if (先に) 列.unshift(q); else 列.push(q); 続けて(描き中); };      // 描き中＝コマの絵を出している最中に頼まれた（そのコマの絵を出したあと、すぐ一回目を進める）
 const 外す = (q) => { const i = 列.indexOf(q); if (i >= 0) 列.splice(i, 1); q.仕.return(); };
-const 一コマの分 = () => { if (!動いている()) return 8; let 積 = 0, 要 = 8; for (const q of 列) { 積 += Math.max(2, q.見込 - q.費); 要 = Math.max(要, 積 / Math.max(1, q.猶予() / 手間.間)); } return Math.min(要, 分の限()); };
+const 一コマの分 = () => { if (!動いている()) return 見えぬ() ? 24 : 8; let 積 = 0, 要 = 8; const 今 = performance.now(), 延 = 帯の時() + 50; for (const q of 列) { if (今 - q.始 > 延) 要 = Math.max(要, 14); 積 += Math.max(2, q.見込 - q.費); 要 = Math.max(要, 積 / Math.max(1, q.猶予() * 締(手間.間 / 42, .4, 1) / 手間.間)); } return Math.min(要, 分の限()); };
 function 進める() {
-  列手 = 0; if (!望) return; const 始 = performance.now(), 限 = 一コマの分(); let 今 = 始;
-  while (列.length && 今 - 始 < 限) { const q = 列[0]; let 済 = true; try { 済 = q.仕.next().done; 吐き出す(q.cv); } catch (e) { q.破 = true; } const 後 = performance.now(); q.費 += 後 - 今; 今 = 後; if (済) { 列.splice(列.indexOf(q), 1); if (q.破) q.捨てる(); else q.済んだら(); } }
+  列手 = 0; if (!望) return; if (列.length > 1 && 動いている()) 列.sort((a, b) => a.猶予() - b.猶予() || a.番 - b.番);      // 余りが先に尽きるほうから。どちらも尽きていれば、先に頼まれたほうから
+  const 始 = performance.now(), 限 = 一コマの分(), 隠 = 見えぬ(); let 今 = 始, 目計 = 0;
+  while (列.length && (隠 ? Math.max(今 - 始, 目計) : 今 - 始) < 限) {
+    const q = 列[0]; let 済 = true, 目 = 並; try { const r = q.仕.next(); 済 = r.done; 目 = r.value || q.並 || 並; q.溜 += 目; if (!隠 || 済 || q.溜 >= 4) { const 前 = performance.now(); q.溜 = 0; 吐き出す(q.cv); q.流 += performance.now() - 前; } } catch (e) { q.破 = true; }
+    const 後 = performance.now(); q.実 += 後 - 今; q.目 += 目; q.費 = 隠 ? Math.max(q.実, q.目) : q.実; 今 = 後; 目計 += 目;
+    if (済) { 列.splice(列.indexOf(q), 1); if (q.破) q.捨てる(); else q.済んだら(); }
+  }
   続けて();
 }
 /* 見ている所を、控えの画素の目に合わせる（引きずるあいだ、下絵と、上に貼る名と印の板が、別々に半画素ずつ揺れないように） */
@@ -260,11 +269,12 @@ export const 目に合わせる = (v, dpr) => { const o = 焼き.い; if (!o || 
 /* 画面へ。控えの焼けている所を貼る。縮尺が控えと違えば、控えを伸び縮みさせて貼っておき、裏で焼き直す。動くだけ＝指の動きのあいだの一コマ（家の持ち主は変わっていない） */
 export function 地図を描く(ctx, view, W, H, dpr, g, 動くだけ = false) {
   const 前 = 望, 同所 = 前 && 前.x === view.x && 前.y === view.y && 前.s === view.s, 印 = 動くだけ && 前 ? 前.印 : 元.状 === 2 ? g.castles.map((c) => c.faction).join() : "", 今 = performance.now(), 経 = 前 ? 今 - 前.刻 : 1e9;
-  const 速 = !前 || 前.s !== view.s || 今 - 前.動 > 120 ? [0, 0] : 同所 ? 前.速 : [[view.x, 前.x, 0], [view.y, 前.y, 1]].map(([a, b, i]) => 前.速[i] * .5 + (a - b) * view.s / Math.max(8, 経) * .5);
-  望 = { x: view.x, y: view.y, s: view.s, W, H, dpr, 印, g, 動: 同所 ? 前.動 : 今, 刻: 今, 速 };
+  /* 動きの速さ。コマの間はばらつくので（長いコマのぶんの動きは、次の短いコマに出る）、一コマごとの速さではなく、少し前までの動いた幅の和と、かかった時の和の比で見る */
+  const 切 = !前 || 前.s !== view.s || 今 - 前.動 > 120, 移 = 切 ? [0, 0, 0] : 同所 ? 前.移 : [(view.x - 前.x) * view.s, (view.y - 前.y) * view.s, 今 - 前.動].map((v, i) => 前.移[i] * .6 + v), 速 = 切 ? [0, 0] : 同所 ? 前.速 : [移[0], 移[1]].map((v) => v / Math.max(8, 移[2]));
+  望 = { x: view.x, y: view.y, s: view.s, W, H, dpr, 印, g, 動: 同所 ? 前.動 : 今, 刻: 今, 移, 速 };
   if (経 < 250 && !同所) 手間.間 = 手間.間 * .8 + 締(経, 8, 110) * .2;
   if (!焼き.い) { やめる(); const q = 全を支度(); while (!q.仕.next().done); 差し替える(q); }      // 初めの一枚（見える所だけ）は、その場で焼き切る
-  次を決める();
+  次を決める(true);
   const o = 焼き.い, f = (view.s * dpr) / (o.s * o.dpr), [e0, e1, e2, e3] = o.有, cw = W * dpr, ch = H * dpr, X = cw / 2 + (o.x - view.x) * view.s * dpr - (o.cv.width / 2) * f, Y = ch / 2 + (o.y - view.y) * view.s * dpr - (o.cv.height / 2) * f;
   if (X + e0 * f > .5 || Y + e1 * f > .5 || X + e2 * f < cw - .5 || Y + e3 * f < ch - .5) 地図を待つ(ctx, view, W, H);      // 控えの外は、引きの絵で埋めておく
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); if (f === 1) { ctx.imageSmoothingEnabled = false; ctx.drawImage(o.cv, e0, e1, e2 - e0, e3 - e1, Math.round(X) + e0, Math.round(Y) + e1, e2 - e0, e3 - e1); } else { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "low"; ctx.drawImage(o.cv, e0, e1, e2 - e0, e3 - e1, X + e0 * f, Y + e1 * f, (e2 - e0) * f, (e3 - e1) * f); } ctx.restore();
@@ -279,12 +289,12 @@ const 板を始める = (帳, 見, W, H, dpr, 描く) => {
 };
 const 板をやめる = (帳) => { if (帳.裏) { 外す(帳.裏); 帳.空 = 帳.裏.cv; 帳.裏 = null; } };
 const 板を替える = (帳, q) => { 帳.裏 = null; 帳.空 = 帳.板 ? 帳.板.cv : null; 帳.板 = q; };
-const 板を裏で描く = (帳, 見, W, H, dpr, 描く) => { const q = 帳.裏 = 板を始める(帳, 見, W, H, dpr, 描く); q.見込 = 手間.名; q.猶予 = () => (帳.板.s === 望.s ? 尽きるまで(帳.板, [0, 0, 帳.板.cv.width, 帳.板.cv.height]) : 500); q.済んだら = () => { 手間.名 = 締(均す(手間.名, q.費), 2, 800); 板を替える(帳, q); 帳.軽く(); }; q.捨てる = () => { 帳.裏 = null; 帳.空 = q.cv; }; 頼む(q); };
+const 板を裏で描く = (帳, 見, W, H, dpr, 描く) => { const q = 帳.裏 = 板を始める(帳, 見, W, H, dpr, 描く); q.見込 = 手間.名; q.並 = 2; q.猶予 = () => (帳.板.s === 望.s ? 尽きるまで(帳.板, [0, 0, 帳.板.cv.width, 帳.板.cv.height]) : 500); q.済んだら = () => { 手間.名 = 締(均す(手間.名, q.費), 2, 800); 板を替える(帳, q); 帳.軽く(); }; q.捨てる = () => { 帳.裏 = null; 帳.空 = q.cv; }; 頼む(q); };
 export function 板を貼る(帳, ctx, 見, W, H, dpr, 軽, 描く) {
   const 前 = 帳.板; if (!軽 || !前 || 前.W !== W || 前.H !== H || 前.dpr !== dpr) { 板をやめる(帳); const q = 板を始める(帳, 見, W, H, dpr, 描く); while (!q.仕.next().done); 板を替える(帳, q); }
   else if (!帳.裏) {
     const f = 見.s / 前.s, dx = (見.x - 前.x) * 見.s, dy = (見.y - 前.y) * 見.s, 横 = (W / 2 + 板の余) * f - W / 2, 縦 = (H / 2 + 板の余) * f - H / 2, v = 帳.止 || !望 ? [0, 0] : 望.速, 時 = かかる(手間.名);
-    if (帳.止 ? f !== 1 || Math.hypot(dx, dy) > 60 : f > 1.2 || f < 1 / 1.2 || 足りぬ(横 + dx, 横 - dx, v[0], 板の余 * .5, 時) || 足りぬ(縦 + dy, 縦 - dy, v[1], 板の余 * .5, 時)) { 板を裏で描く(帳, 目に合わせる({ x: 見.x + 見越し(v[0], 板の余, 時) / 見.s, y: 見.y + 見越し(v[1], 板の余, 時) / 見.s, s: 見.s }, dpr), W, H, dpr, 描く); }
+    if (帳.止 ? f !== 1 || Math.hypot(dx, dy) > 60 : f > 1.2 || f < 1 / 1.2 || 足りぬ(横 + dx, 横 - dx, v[0], 板の余 * .5, 時 + 50) || 足りぬ(縦 + dy, 縦 - dy, v[1], 板の余 * .5, 時 + 50)) { 板を裏で描く(帳, 目に合わせる({ x: 見.x + 見越し(v[0], 板の余, 時) / 見.s, y: 見.y + 見越し(v[1], 板の余, 時) / 見.s, s: 見.s }, dpr), W, H, dpr, 描く); }
   }
   const 板 = 帳.板, c = 板.cv, f = 見.s / 板.s, X = W * dpr / 2 + (板.x - 見.x) * 見.s * dpr - c.width / 2 * f, Y = H * dpr / 2 + (板.y - 見.y) * 見.s * dpr - c.height / 2 * f;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); if (f === 1) { ctx.imageSmoothingEnabled = false; ctx.drawImage(c, Math.round(X), Math.round(Y)); } else { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "low"; ctx.drawImage(c, X, Y, c.width * f, c.height * f); } ctx.restore();
