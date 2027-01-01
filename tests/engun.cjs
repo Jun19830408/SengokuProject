@@ -242,7 +242,8 @@ function 仕込む(敵兵 = 9000) {
   console.log('■ 五、街道での行き合いは、居合わせた者だけで戦う');
   {
     const src = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'ui', 'MapScreen.jsx'), 'utf8');
-    確('行き合いの場には印がある（後詰の戦と見分ける）', /行き合い:\s*true/.test(src));
+    確('行き合いの場には控えがある（後詰の戦と見分ける。並ぶのは、行き合った軍だけ）', /行き合い:\s*\{ aId: cl\.aId, bId: cl\.bId, 味方: /.test(src)
+      && /dest\.行き合い \? 居合わせた\(dest\.行き合い\.味方\)/.test(src));
   }
 
   console.log(`\n════ 援軍：咎 ${咎.length} 件`);

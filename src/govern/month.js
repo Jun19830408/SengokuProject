@@ -29,20 +29,21 @@ import { reviewAim } from "./ai.js";
 import { 外交の采配, 調略の采配, 特殊勢力の采配, 旗頭の調略 } from "./aiDiplo.js";
 import { checkUnified } from "./unify.js";
 import { 援軍の求めを立てる, 援けの要る城か } from "../core/engun.js";
-import { 囲みに加わる, 後続を引き揚げる, 攻めを控えるか, 集結を待つか, marchClashes, resolveClash, restoreStrays, sackCastle, withdrawArmy, 将の無い軍を解く, 盤の乱れを繕う, 城なき家を片づける, 城に合流する, 軍を解く, 将を除く, 旗頭の陣を払う } from "./war.js";
+import { 囲みに加わる, 後続を引き揚げる, 攻めを控えるか, 集結を待つか, 側の名, 道を検め直す, resolveClash, restoreStrays, sackCastle, withdrawArmy, 将の無い軍を解く, 盤の乱れを繕う, 城なき家を片づける, 城に合流する, 軍を解く, 将を除く, 旗頭の陣を払う } from "./war.js";
 import { 旗の下を狙う戦役を落とす } from "../core/state.js";
 import { houseAlive } from "../core/state.js";
 import { 忠誠 } from "../core/rank.js";
 import { isVassal, underMyBanner, 援けに着く, 本拠を追う, 奪われた本領を繕う, 旗の下を検め直す, 軍の道, 同じ旗の下 } from "../core/state.js";
 import { 残りの道のり, ひと月の道のり } from "../core/gotsume.js";
+import { 一足, 行き合いを拾う, 行き合う軍ら } from "../core/ikiai.js";
 import { 攻めの腰, 出せる軍の数, 気風, 治めの腰 } from "../core/kiryou.js";
 import { 城攻めの比, 野で当たる比, 連戦の余り } from "../core/shussei.js";
 import { 惣無事令を発する, 応諾を決める, 問われる家, 朝敵か, 朝敵を検め直す, 問い直しの間 } from "../core/sobuji.js";
 import { 済んだ号令を片づける } from "../core/gourei.js";
 import { 分け目を進める, 挑める見込み } from "../core/wakeme.js";
 import { 天下分け目の采配, 盤を開かずに裁く } from "./aiWakeme.js";
-/* 風雲モード（一人の侍の立身）：上司が関わる城攻めは盤で戦う（hitori/fuun.js）。風雲でない盤には何もしない */
-import { 風雲の城攻めか } from "../hitori/fuun.js";
+/* 風雲モード（一人の侍の立身）：上司が関わる城攻めと、街道での行き合いは盤で戦う（hitori/fuun.js）。風雲でない盤には何もしない */
+import { 風雲の城攻めか, 風雲の戦か } from "../hitori/fuun.js";
 /* 風雲：主人公の妻子（縁談・子の生まれ・元服。hitori/kazoku.js） */
 import { 風雲の家の正月, 風雲の家の月 } from "../hitori/kazoku.js";
 import { いまの段, 段の上乗せ, 段 as 天下の段, 京の城 } from "../core/tenkabito.js";
@@ -889,7 +890,12 @@ export function advanceMonth(prev, g) {
           if (r.敵家.includes(s.player)) events.push(`【物見】${文}`);
         }
       }
+      /* 行く手の城が、通れない家の手に渡った軍は、道を採り直すか引き返す（war.js 道を検め直す） */
+      for (const 文 of 道を検め直す(s)) events.push(文);
       const arrivals = [];
+      /* この月に、どの軍がどの道のどこからどこまでを、どちら向きに通ったか。街道での行き合いを判じるのに使う
+         （core/ikiai.js）。帳には残さない */
+      const 足取り = new Map();
       for (const a of s.armies) {
         let budget = MARCH_PER_MONTH * (a.food > 0 ? 1 : 0.5);
         /* 集結を待つ軍は、仲間のいちばん遅い者に歩を合わせる（GDD 7.4）。
@@ -908,6 +914,7 @@ export function advanceMonth(prev, g) {
               + `（${的 ? 的.name : "救う城"}へ向かう手勢・${a.待ち月}ヶ月目）。`);
           }
         } else if (a.待ち合わせ) a.待ち月 = 0;
+        const 手いっぱい = budget;
         while (budget > 0 && a.path.length > 1) {
           const r = roadBetween(a.path[0], a.path[1]);
           // 蝦夷を知らぬ軍は、そこを進むのに二.六倍の日数がかかる（GDD 7.1）
@@ -956,7 +963,11 @@ export function advanceMonth(prev, g) {
 
             }
           }
-          if (budget >= rem) {
+          const 着く = budget >= rem;
+          if (!足取り.has(a.id)) 足取り.set(a.id, []);
+          足取り.get(a.id).push(一足(a.path[0], a.path[1], a.prog, 着く ? 1 : a.prog + budget / need,
+            1 - budget / 手いっぱい, 着く ? 1 - (budget - rem) / 手いっぱい : 1, a.prog === 0 && a.path[0] === a.from));
+          if (着く) {
             budget -= rem; a.prog = 0; a.path.shift(); a.at = a.path[0];
             a.seaDone = false;                          // 次の区間でまた海に出うる
           } else { a.prog += budget / need; budget = 0; }
@@ -1014,6 +1025,7 @@ export function advanceMonth(prev, g) {
         host.gens = [...host.gens, ...a.gens];
         if (a.rost) host.rost = [...(host.rost || []), ...a.rost];
         s.armies = s.armies.filter((x) => x.id !== a.id);
+        足取り.set(host.id, [...(足取り.get(host.id) || []), ...(足取り.get(a.id) || [])]);   // 通った道も引き継ぐ（行き合いの判じ）
         // 合流して消える軍が囲んでいれば、その囲みは本隊へ引き継ぐ
         for (const sg of (s.sieges || [])) if (sg.armyId === a.id) sg.armyId = host.id;
         s.pendingArrivals = (s.pendingArrivals || []).filter((id) => id !== a.id);
@@ -1054,25 +1066,25 @@ export function advanceMonth(prev, g) {
         if (idx2 >= 0) arrivals.splice(idx2, 1);
         if (q.host.faction === s.player) events.push(q.文);
       }
-      /* 街道での行き合い（GDD 9.1）。
-         甲が乙を攻め、同じ月に乙が甲を攻めれば、両軍は同じ街道を逆に進む。
-         すれ違うことはない。どこかで行き合い、まず野戦になる。
-         勝ったほうがそのまま道を進み、負けたほうの城を攻める。 */
+      /* 街道での行き合い（GDD 9.1。core/ikiai.js）。
+         敵どうしの軍が、同じ月に同じ街道を逆の向きに進めば、すれ違うことはない。どこかで行き合い、まず野戦になる。
+         勝ったほうがそのまま道を進み、着いていれば城攻めに移る。 */
       s.clashes = [];
       const 行き合い留め = new Set();                 // 野戦の決着がつくまで、城攻めには進ませない
-      for (const cl of marchClashes(s)) {
-        const fa = (s.armies.find((x) => x.id === cl.aId) || {}).faction;
-        const fb = (s.armies.find((x) => x.id === cl.bId) || {}).faction;
-        if (!s.autoPlay && (fa === s.player || fb === s.player)) {
-          // 遊ぶ側が関わるなら、盤の上で戦う
+      for (const cl of 行き合いを拾う(s, 足取り)) {
+        const [甲, 乙] = 行き合う軍ら(s, cl);
+        if (!甲.length || !乙.length) continue;      // この月の先の行き合いに敗れて、もう退いた
+        if ((!s.autoPlay && [...甲, ...乙].some((x) => x.faction === s.player))
+          || (s.風雲 && 甲.some((x) => 乙.some((y) => 風雲の戦か(s, x, null, y))))) {
+          // 遊ぶ側が関わるなら、盤の上で戦う（風雲では、主人公の上司の軍か、主人公の率いる軍がいるとき）
           s.clashes.push(cl);
-          行き合い留め.add(cl.aId); 行き合い留め.add(cl.bId);
-          events.push(`${cl.place}で${s.factions[fa].name}と${s.factions[fb].name}の軍が行き合った。野戦になる。`);
+          for (const x of [...甲, ...乙]) 行き合い留め.add(x.id);
+          events.push(`${cl.place}で${側の名(s, 甲)}と${側の名(s, 乙)}の軍が行き合った。野戦になる。`);
           continue;
         }
         // 画面の外なら、その場で解く。負けた軍は退いて s.armies から落ちるので、
         // 末尾で pendingArrivals を組むときに自ずと外れ、城攻めには進まない。
-        resolveClash(s, cl.aId, cl.bId, cl.place);
+        resolveClash(s, cl);
       }
       /* 盟友からの援軍の要請は、月送りの終いに立てる（下の【急報】と同じ所。core/engun.js 援軍の求めを立てる） */
 
@@ -1398,7 +1410,7 @@ export function advanceMonth(prev, g) {
       for (const sg2 of [...s.sieges]) {
         const bes = s.armies.find((x) => x.id === sg2.armyId);
         const cs = s.castles.find((x) => x.id === sg2.castleId);
-        if (!bes || !cs) continue;
+        if (!bes || !cs || 行き合い留め.has(bes.id)) continue;      // 行き合いの野戦の決着が先である
         /* 旗頭に預けた手勢の囲みは、旗頭が捌く（GDD 6.4）。
 
            遊ぶ側の申し出は「旗頭による自動合戦でも、城攻めは今のところ遊ぶ側が

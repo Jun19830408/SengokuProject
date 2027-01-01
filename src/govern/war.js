@@ -1,6 +1,6 @@
 import { captureChance, makePrisoner, takeAsPrisoner } from "../core/capture.js";
 import { canRecruit, loyaltyAfterRecruit, ruinedHouse } from "../core/house.js";
-import { marchMonthsOf, findPath, marchMonths, nodeById, roadBetween } from "../core/paths.js";
+import { marchMonthsOf, findPath, findPathVia, marchMonths, nodeById } from "../core/paths.js";
 import { minGarrison, stipendOf, 城主を据え替える, 寄騎に取れるか, 陣触れに応じる, 陣触れの届き, 国主を繕う, 旗頭を繕う } from "../core/rank.js";
 import { newRoster, rosterCut, rosterSync, rosterTake, 城の損を分ける, 軍の損を分ける } from "../core/roster.js";
 import { atPeace, relOf, 主を探す, 風雲の城を取る勲功, 風雲で守られるか, 風雲の主の軍か } from "../core/state.js";
@@ -8,12 +8,13 @@ import { clamp, fmt } from "../core/util.js";
 import { tryAmbush } from "../core/ambush.js";
 import { persuadeResult } from "../core/capture.js";
 import { succeed, pickHeir } from "../core/house.js";
-import { ROAD_SPEED } from "../data/roads.js";
+import { 行き合う軍ら } from "../core/ikiai.js";
+import { 寄せる道 } from "../core/naval.js";
 import { rankName, 軍役の器 } from "../core/rank.js";
 import { isVassal } from "../core/state.js";
 import { rosterArms } from "../core/roster.js";
 import { holdsProvince } from "../core/province.js";
-import { underMyBanner, 同じ旗の下, 援けに着く, 本拠を追う, 奪われた本領を繕う } from "../core/state.js";
+import { underMyBanner, 同じ旗の下, 援けに着く, 本拠を追う, 奪われた本領を繕う, 軍の道, 通れる城 } from "../core/state.js";
 import { 難を逃れる } from "../core/capture.js";
 import { 城の保ち } from "../core/kakomi.js";
 import { 郡代を据える, 郡代を整える } from "../core/gun.js";
@@ -1191,77 +1192,92 @@ export function resolveOffscreen(prev, armyId, castleId) {
 }
 
 
+/* ================================================== 行軍の道を検め直す（GDD 7.1）
+
+   兵を出すときは、通ってよい城（自家・旗の下・借りた道）だけを通る道を採る（core/state.js 軍の道）。ところが道のりは
+   何月にも及ぶことがあり、そのあいだに途中の城の持ち主が替わる。もとは出るときに一度判じたきりだったので、敵の手に
+   渡った城を、そのまま通り抜けていた。遊ぶ側の申し出は「敵が道を通れるような関係でもないのに自軍を通れるようなことが
+   あってはならない」であった。
+
+   軍が動く前に、行く手の城をもう一度見る。塞がれていれば、通れる道を採り直す。道が無ければ、
+     他家の軍 … 国元へ引き返す
+     遊ぶ側の軍 … いまいる味方の城に陣を張って、次の下知を待つ（味方の城にいなければ引き返す）
+   遊ぶ側の軍と、遊ぶ側が呼んだ援軍は、はじめから他家の領を抜ける道で出ることがある（旗の下の城へ送る軍など）。
+   その城では止めない。出た後に塞がれた城だけを見る（道の控え）。惣無事令の下の号令の軍は、もとより道の掟を受けない。
+
+   返すのは、遊ぶ側に見せる報せ。 */
+export function 道を検め直す(s) {
+  const 報せ = [];
+  const 城 = (id) => s.castles.find((c) => c.id === id);
+  const 名 = (id) => (城(id) || {}).name || "";
+  const 家名 = (fid) => (s.factions[fid] || {}).name || "";
+  for (const a of [...(s.armies || [])]) {
+    if (a.dead || a.sieging || a.在陣 || !a.target || !a.path || a.path.length < 3) continue;     // 途中の城が無い
+    if (a.号令 && (s.惣無事令の控え || {})[a.aid || a.faction]) continue;
+    const 遊ぶ側 = 風雲の主の軍か(s, a) || (!s.autoPlay && (a.faction === s.player || a.aid === s.player));
+    const 掟 = 通れる城(s, a.faction);
+    const 可 = !遊ぶ側 ? 掟 : (id) => {
+      if (掟(id)) return true;
+      const st = relOf(s, s.player, 城(id).faction).state;             // 出陣の画面と同じ緩さ（同盟の領も通れる）
+      return 城(id).faction === s.player || st === "同盟" || st === "従属" || st === "臣従";
+    };
+    let 塞 = a.path.slice(1, -1).filter((id) => !可(id));
+    if (遊ぶ側) {
+      if (!a.道の控え || a.道の控え.的 !== a.target) a.道の控え = { 的: a.target, 城: 塞 };
+      塞 = 塞.filter((id) => !a.道の控え.城.includes(id));
+    }
+    if (!塞.length) continue;
+    /* 採り直す。道の半ばなら、次の城まで進んでから（そこが塞がれた城なら、発った城へ戻ってから） */
+    const 引く = (from) => (遊ぶ側 ? findPathVia(from, a.target, 可)
+      : 寄せる道(s, a.faction, from, a.target, 軍の道(s, a.faction, from, a.target)));
+    const 次 = a.prog > 0 && a.path[1] !== 塞[0] ? a.path[1] : null;
+    const 先 = 次 ? 引く(次) : null;
+    const 道 = 先 && 先[1] !== a.path[0] ? [a.path[0], ...先] : 引く(a.path[0]);
+    const 塞いだ = `${家名((城(塞[0]) || {}).faction)}の${名(塞[0])}`;
+    const 見せる = 遊ぶ側 || (!s.autoPlay && 同じ旗の下(s, s.player, (城(a.target) || {}).faction));
+    const 書く = (文) => { s.chronicle.push({ y: s.year, m: s.month, text: 文 }); if (見せる) 報せ.push(文); };
+    if (道) {
+      if (!(先 && 道[1] === a.path[1])) a.prog = 0;
+      a.path = 道; a.at = 道[0]; a.seaDone = false;
+      if (遊ぶ側) 書く(`${名(a.target)}へ向かう${家名(a.faction)}の軍は、行く手を${塞いだ}に塞がれ、別の道へ回った。`);
+      continue;
+    }
+    const 居 = 城(a.path[0]);
+    if (遊ぶ側 && a.faction === s.player && 居 && 可(居.id)) {
+      const 的 = a.target;
+      在陣させる(s, a, 居);
+      s.campaigns = (s.campaigns || []).map((c) => ({ ...c,
+        armies: (c.armies || []).filter((id) => id !== a.id), arrived: (c.arrived || []).filter((id) => id !== a.id),
+      })).filter((c) => c.armies.length);
+      書く(`${名(的)}へ向かう道を${塞いだ}に塞がれ、${家名(a.faction)}の軍${fmt(a.men)}人は${居.name}に陣を張った。`);
+      continue;
+    }
+    const 的 = a.target, 兵 = a.men;
+    const 帰 = withdrawArmy(s, a);
+    書く(`${名(的)}へ向かっていた${家名(a.faction)}の軍${fmt(兵)}人は、行く手を${塞いだ}に塞がれ、${帰 ? `${帰.name}へ` : ""}引き返した。`);
+  }
+  s.危急 = (s.危急 || []).filter((q) => s.armies.some((a) => a.id === q.armyId));
+  return 報せ;
+}
+
 /* ================================================== 街道での行き合い（GDD 9.1）
 
-   甲の城から乙の城へ兵を出し、同じ月に乙の城から甲の城へも兵が出る。
-   両軍は同じ街道を逆に進むのだから、すれ違うことはない。
-   途中のどこかで必ず行き合い、野で当たることになる。
+   どの軍とどの軍が行き合うかは core/ikiai.js が判じる。ここには、行き合った後の始末を置く。
 
-   これを見ずに置くと、双方が留守の城へ入り、互いの城を同じ月に奪う、
-   という理に合わぬことが起こる。行き合ったならば、まず野戦である。
-   勝ったほうがそのまま道を進み、負けたほうの城を攻める。
-   負けたほうは出陣元の城へ退く。 */
-
-// 街道を辿った道のり（日数に直した長さ）
-function 道のり(path) {
-  let d = 0;
-  for (let i = 0; i < path.length - 1; i++) {
-    const r = roadBetween(path[i], path[i + 1]);
-    d += r ? r[2] / ROAD_SPEED[r[3]] : 10;
-  }
-  return d;
-}
-
-// その軍が、目指す先までに残している道のり。今いる区間の進み具合を含む。
-function 残りの道のり(a) {
-  if (!a.path || a.path.length < 2) return 0;
-  let d = 0;
-  for (let i = 0; i < a.path.length - 1; i++) {
-    const r = roadBetween(a.path[i], a.path[i + 1]);
-    const seg = r ? r[2] / ROAD_SPEED[r[3]] : 10;
-    d += i === 0 ? seg * (1 - (a.prog || 0)) : seg;
-  }
-  return d;
-}
-
-// 出発地から測って at のところにある区間。行き合った場所を言い表すのに使う。
-function 行き合う区間(path, at) {
-  let d = 0;
-  for (let i = 0; i < path.length - 1; i++) {
-    const r = roadBetween(path[i], path[i + 1]);
-    const seg = r ? r[2] / ROAD_SPEED[r[3]] : 10;
-    if (d + seg >= at || i === path.length - 2) return { u: path[i], v: path[i + 1] };
-    d += seg;
-  }
-  return { u: path[0], v: path[path.length - 1] };
-}
+   行き合ったならば、まず野戦である。数軍で出ていれば、同じ側の軍はみな一つの戦に立つ。勝ったほうがそのまま道を進み、
+   着いていれば城攻めに移る。負けたほうは出陣元の城へ退く。 */
 
 const 地名 = (id) => { const n = nodeById(id); return n ? n.name : ""; };
 
-/* 行き合った軍の組を拾う。
-   互いの出陣元を攻め合っていて、同じ街道を採り、すでにすれ違う地点を越えていること。
-   別の道を通っているならば、行き合わずに入れ違うこともありうる。 */
-export function marchClashes(s) {
-  const out = [];
-  const 済 = new Set();
-  const 行軍 = (s.armies || []).filter((a) => a.from && a.target && !a.sieging && !a.dead && a.path);
-  for (const a of 行軍) {
-    if (済.has(a.id)) continue;
-    const b = 行軍.find((x) => !済.has(x.id) && x.id !== a.id
-      && x.faction !== a.faction && x.from === a.target && x.target === a.from);
-    if (!b) continue;
-    const pa = findPath(a.from, a.target), pb = findPath(b.from, b.target);
-    if (!pa || !pb || pa.length !== pb.length) continue;
-    if (!pa.every((id, i) => id === pb[pb.length - 1 - i])) continue;   // 同じ街道か
-    const L = 道のり(pa);
-    const ra = 残りの道のり(a), rb = 残りの道のり(b);
-    const posA = L - ra, posB = rb;                 // どちらも a の出陣元から測る
-    if (posA < posB) continue;                      // まだ行き合っていない
-    const { u, v } = 行き合う区間(pa, clamp((posA + posB) / 2, 0, L));
-    済.add(a.id); 済.add(b.id);
-    out.push({ aId: a.id, bId: b.id, u, v, place: `${地名(u)}と${地名(v)}の間` });
-  }
-  return out;
+/* 一つの側の名。数家で立つときは「・」で連ねる */
+export const 側の名 = (s, 軍ら) => [...new Set(軍ら.map((a) => a.faction))]
+  .map((f) => (s.factions[f] || {}).name || "").join("・");
+
+/* 行き合いの済んだ軍を、先へ進ませる。もう目当ての城に着いている者は、着いた軍の列の先頭に置く（そのまま城攻めに移る） */
+export function 行き合いの後に進ませる(s, 軍ら) {
+  const 着 = 軍ら.filter((a) => s.armies.includes(a) && a.target && !a.sieging && !a.在陣 && (!a.path || a.path.length <= 1))
+    .map((a) => a.id);
+  s.pendingArrivals = [...着, ...(s.pendingArrivals || []).filter((id) => !着.includes(id))];
 }
 
 // 野で当たる力。城の壁は関わらぬ。兵の数と練度と、率いる将の統率で決まる。
@@ -1790,25 +1806,35 @@ export function 盤の乱れを繕う(s) {
   return 直し;
 }
 
-/* 行き合いの野戦を画面の外で解く。勝った軍を返す。
-   勝った軍は道をそのまま進む。もともと目指していたのは負けた側の城である。 */
-export function resolveClash(s, aId, bId, place) {
-  const a = s.armies.find((x) => x.id === aId), b = s.armies.find((x) => x.id === bId);
-  if (!a || !b) return null;
-  const pa = clashPower(s, a), pb = clashPower(s, b);
-  const 勝 = pa >= pb ? a : b, 負 = pa >= pb ? b : a;
-  const r = Math.min(pa, pb) / Math.max(pa, pb);
-  const 勝損 = Math.round(勝.men * (0.13 * r + 0.05));
-  const 負損 = Math.round(負.men * (0.30 + 0.2 * r));
-  for (const [army, loss] of [[勝, 勝損], [負, 負損]]) 軍の損を分ける(s, army, loss);
+/* 行き合いの野戦を画面の外で解く。勝った側の軍を返す。勝った軍は、それぞれの道をそのまま進む。 */
+export function resolveClash(s, cl) {
+  const [甲, 乙] = 行き合う軍ら(s, cl);
+  if (!甲.length || !乙.length) return [...甲, ...乙];        // 先の戦に敗れて退いた側がある。残った側はそのまま進む
+  const 力 = (軍ら) => 軍ら.reduce((t, a) => t + clashPower(s, a), 0);
+  const pa = 力(甲), pb = 力(乙);
+  const 勝 = pa >= pb ? 甲 : 乙, 負 = pa >= pb ? 乙 : 甲;
+  const r = Math.min(pa, pb) / Math.max(1, pa, pb);
+  const 失う = (軍ら, 割) => 軍ら.reduce((t, a) => {
+    const n = Math.round(a.men * 割);
+    軍の損を分ける(s, a, n);
+    return t + n;
+  }, 0);
+  const 勝損 = 失う(勝, 0.13 * r + 0.05), 負損 = 失う(負, 0.30 + 0.2 * r);
   s.chronicle.push({ y: s.year, m: s.month,
-    text: `${place}で${s.factions[a.faction].name}と${s.factions[b.faction].name}の軍が行き合い、野戦となった。`
-      + `${s.factions[勝.faction].name}が勝ち、${s.factions[負.faction].name}は兵を退いた`
+    text: `${cl.place}で${側の名(s, 甲)}と${側の名(s, 乙)}の軍が行き合い、野戦となった。`
+      + `${側の名(s, 勝)}が勝ち、${側の名(s, 負)}は兵を退いた`
       + `（勝ち手${fmt(勝損)}人・負け手${fmt(負損)}人を失う）。` });
-  const home = withdrawArmy(s, 負);
-  if (home) s.chronicle.push({ y: s.year, m: s.month,
-    text: `${s.factions[負.faction].name}の軍は${home.name}へ退き、${s.factions[勝.faction].name}は${地名(勝.target)}へ道を進めた。` });
-  後続を引き揚げる(s, 負, 負.target, "へ向かう途中で敗れた");
+  const 的ら = 負.map((a) => [a, a.target]);
+  const 帰 = [...new Set(負.map((a) => withdrawArmy(s, a)).filter(Boolean).map((c) => c.name))];
+  if (帰.length) s.chronicle.push({ y: s.year, m: s.month,
+    text: `${側の名(s, 負)}の軍は${帰.join("・")}へ退き、${側の名(s, 勝)}は`
+      + (勝[0].sieging ? `${地名(勝[0].target)}の囲みを続けた。` : `${地名(勝[0].target)}へ道を進めた。`) });
+  const 済 = new Set();
+  for (const [a, 的] of 的ら) {
+    if (済.has(`${a.faction} ${的}`)) continue;
+    済.add(`${a.faction} ${的}`);
+    後続を引き揚げる(s, a, 的, "へ向かう途中で敗れた");
+  }
   return 勝;
 }
 
@@ -1818,11 +1844,7 @@ export function resolveClashOffscreen(prev) {
   const cl = (s.clashes || [])[0];
   if (!cl) return s;
   s.clashes = s.clashes.slice(1);
-  const 勝 = resolveClash(s, cl.aId, cl.bId, cl.place);
-  // 勝った軍がすでに敵城へ着いていたなら、そのまま城攻めに移る
-  if (勝 && (!勝.path || 勝.path.length <= 1)) {
-    s.pendingArrivals = [勝.id, ...(s.pendingArrivals || []).filter((id) => id !== 勝.id)];
-  }
+  行き合いの後に進ませる(s, resolveClash(s, cl));
   城主の札を繕う(s);
   return s;
 }

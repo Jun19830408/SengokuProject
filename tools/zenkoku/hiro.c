@@ -32,11 +32,17 @@ int main(int c, char **v) {
     for (int k = m - 1; k >= 0; k--) { int i = 順[k]; A[i] += KX[i / W] * KY; if (先[i] >= 0) A[先[i]] += A[i]; } 書く(v[6], A, 4 * N); 書く(v[7], 先, 4 * N); return 0; }
   if (!strcmp(v[1], "michi")) { float *川 = 読む(v[6], 0); size_t n; int *S = 読む(v[7], &n); n /= 20; FILE *o = fopen(v[8], "w"); float *d = malloc(4 * N); int *P = malloc(4 * N); float *慣 = malloc(4 * N); for (size_t i = 0; i < N; i++) 慣[i] = 1;
     if (c > 9) { FILE *f = fopen(v[9], "r"); int a, b; while (fscanf(f, "%d %d", &a, &b) == 2) 慣[b * W + a] = .55f; fclose(f); }      /* すでに引いてある道（残す道）。新しい道は、これに寄り添って引く */
-    for (size_t k = 0; k < n; k++) { int *q = S + k * 5, 海 = q[4] == 3; int 余 = (int)(40.0 * W / 3700) + (abs(q[0] - q[2]) + abs(q[1] - q[3])) / (海 ? 2 : 4); int x0 = fmax(0, fmin(q[0], q[2]) - 余), x1 = fmin(W - 1, fmax(q[0], q[2]) + 余), y0 = fmax(0, fmin(q[1], q[3]) - 余), y1 = fmin(H - 1, fmax(q[1], q[3]) + 余);
+    /* 避ける所（道の番 x y 半径キロ の並び）。端でない城のまわりは、道の番ごとに通りにくくする（よその城を通り抜けて見えないように） */
+    float *避 = malloc(4 * N); for (size_t i = 0; i < N; i++) 避[i] = 1; float *Q = 0; int 避数 = 0; if (c > 10) { FILE *f = fopen(v[10], "r"); float t[4]; while (fscanf(f, "%f %f %f %f", t, t + 1, t + 2, t + 3) == 4) { Q = realloc(Q, 16 * (避数 + 1)); memcpy(Q + 4 * 避数++, t, 16); } fclose(f); }
+    /* 遠回りの道の引き直し（e7f_tooma.py）：升ごとの城の番と、道ごとの見方（端の城の番二つ・坂の重み・寄り添いの割）。坂をゆるく見て遠回りをせず、端でない城の郡は通りにくくする */
+    short *主 = 0; float *見 = 0; if (c > 12) { 主 = 読む(v[11], 0); 見 = malloc(16 * n); FILE *f = fopen(v[12], "r"); for (size_t k = 0; k < n * 4; k++) if (fscanf(f, "%f", 見 + k) != 1) return 4; fclose(f); }
+    for (size_t k = 0; k < n; k++) { int *q = S + k * 5, 海 = q[4] == 3, 有 = 0; float 坂 = 見 ? 見[4 * k + 2] : 1;
+      for (int u = 0; u < 避数; u++) if ((size_t)Q[4 * u] == k) { float r = Q[4 * u + 3]; int cx = (int)Q[4 * u + 1], cy = (int)Q[4 * u + 2], m = (int)(r / KX[cy]) + 2; 有 = 1; for (int y = cy - m; y <= cy + m; y++) for (int x = cx - m; x <= cx + m; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; float e = hypotf((x - cx) * KX[cy], (y - cy) * KY) / r; if (e < 1) 避[y * W + x] = fmaxf(避[y * W + x], 1 + 10 * (1 - e)); } }
+      int 余 = (int)(40.0 * W / 3700) + (abs(q[0] - q[2]) + abs(q[1] - q[3])) / (海 || 有 ? 2 : 4); int x0 = fmax(0, fmin(q[0], q[2]) - 余), x1 = fmin(W - 1, fmax(q[0], q[2]) + 余), y0 = fmax(0, fmin(q[1], q[3]) - 余), y1 = fmin(H - 1, fmax(q[1], q[3]) + 余);
       for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) d[y * W + x] = FLT_MAX; 山 h = {0}; int a0 = q[1] * W + q[0], b0 = q[3] * W + q[2]; d[a0] = 0; P[a0] = -1; 積む(&h, 0, a0);
       while (h.n) { 品 t = 取る(&h); int i = t.i; if (i == b0) break; if (t.k > d[i]) continue; int x = i % W, y = i / W; for (int e = 0; e < 8; e++) { int a = x + DX[e], b = y + DY[e]; if (a < x0 || b < y0 || a > x1 || b > y1) continue; int j = b * W + a; float s = hypotf(DX[e] * KX[y], DY[e] * KY), z = fabsf(Z[j] - Z[i]) * .001f, g = z / s, w;
-          if (海) w = 水[j] == 1 ? s : s * 12; else { w = s * (1 + 60 * g * g + 6 * g) * (水[j] ? 14 : 1); if (川[j] > 150 && 川[i] <= 150) w += .5f + fminf(3, 川[j] / 1500); w += s * fminf(.9f, fmaxf(0, Z[j] - 300) * .0006f); w *= 慣[j]; }
+          if (海) w = 水[j] == 1 ? s : s * 12; else { w = s * (1 + (60 * g * g + 6 * g) * 坂) * (水[j] ? 14 : 1); if (川[j] > 150 && 川[i] <= 150) w += .5f + fminf(3, 川[j] / 1500); w += s * fminf(.9f, fmaxf(0, Z[j] - 300) * .0006f) * 坂; if (見 && 主[j] >= 0 && 主[j] != 見[4 * k] && 主[j] != 見[4 * k + 1]) w *= 1.6f; w *= 避[j] > 1 ? 避[j] : 見 && 慣[j] < 1 ? 見[4 * k + 3] : 慣[j]; }
           float f = t.k + w; if (f < d[j]) { d[j] = f; P[j] = i; 積む(&h, f, j); } } }
-      free(h.a); fprintf(o, "%zu", k); if (d[b0] < FLT_MAX) for (int i = b0; i >= 0; i = P[i]) { fprintf(o, " %d %d", i % W, i / W); if (!海) 慣[i] = .55f; } fprintf(o, "\n"); }
+      free(h.a); fprintf(o, "%zu", k); if (d[b0] < FLT_MAX) for (int i = b0; i >= 0; i = P[i]) { fprintf(o, " %d %d", i % W, i / W); if (!海) 慣[i] = .55f; } fprintf(o, "\n"); if (有) for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) 避[y * W + x] = 1; }
     fclose(o); return 0; }
   return 3; }

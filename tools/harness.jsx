@@ -62,6 +62,11 @@ export { 圧す, 解す } from "../src/save/pack.js";
 export { advanceMonth, 出征の見立て, 攻めに要る兵, 近隣から兵を寄せる, 寄せを返す, 寄せられる見込み, 風雲の主家の上司, 主家の腰の倍, 主家の好機の余裕, 主家の好機の腰, 好機の余裕, 好機の腰, 城を救う援軍を出す, 城が危ういか, 援軍の望み, 二陣の見込み } from "../src/govern/month.js";
 export { 城方の後詰ら, 野戦の後の後詰, 寄せる軍ら, 援けの要る城か, 城下で迎え撃つ援軍, 他家の城に留まるか, 援軍の求めを立てる } from "../src/core/engun.js";
 export { 後続を引き揚げる, 他家の城に兵を渡す, 攻めを控えるか, 攻めを控える月 } from "../src/govern/war.js";
+/* 街道での行き合いと、行軍の道の検め直し（試し：tests/ikiai.cjs） */
+export { 一足, 行き合いを拾う, 行き合う軍ら } from "../src/core/ikiai.js";
+export { 重なる道 } from "../src/data/kasanari.js";
+export { 道を検め直す, resolveClash, 行き合いの後に進ませる, 側の名 } from "../src/govern/war.js";
+export { 通れる城, 旗の下か as 通る旗の下か, 道を借りている } from "../src/core/state.js";
 export { 取り違えた救援, 取り違えを伺う, 取り違えに答えた, 城を返す, 近い自家の城 } from "../src/govern/kaesu.js";
 export { 城攻めの比, 野で当たる比, 将の利, 将の器量, 城攻めの基の比, 野の比, 連戦の余り } from "../src/core/shussei.js";
 export { troopCap, 軍役の器, 軍役の割増, extraIncome, goryoOf, fiefOf, 忠誠, diploStat, loyaltyDrift, castellanOf, rankName, 陣触れの届き, 陣触れに応じる, 国が隣り合うか, minGarrison, 身分の位, 総大将を定める, 大将を先頭に, 国主に任じる, 旗頭に任じる, 国主を繕う, 寄騎を繕う, 旗頭を繕う, 国主たち, 旗頭たち, stipendOf, 役の要る身分, 寄騎に取る, 寄騎を解く, 寄騎たち, 寄騎に取れるか, 城主か, 城主を据え替える, 城を明け渡す, 城を守る将, 守備隊の統率, 旗頭の受け持ち, 旗頭の届く国, 旗頭の的にできる家, 旗頭の的家, 旗頭の的家を定める, 的家の限り, 家の国ら, 旗の下の家か, 旗の下の当主か, 当主の国ら, 城の知行の余地, fiefRoom, fiefBurden, 旗頭を継がせる, 旗頭を継げる者, 方面の軍を移す, 家の尺, 身分の境, rankOf, RANKS, 城主を外された忠誠の減り } from "../src/core/rank.js";

@@ -13,7 +13,9 @@ $P "$H/f2_mukashi.py" 陸海; $P "$H/f3_kuzu.py" 書; $P "$H/f2_mukashi.py" 川;
 # 絵の札（二倍・四倍・引きの絵）
 rm -f "${OKIBA}/moto_1.npz" "${OKIBA}/moto_2.npz" "${OKIBA}/moto_4.npz"
 for 倍 in 2 4; do $P "$H/e4_e.py" 札 $倍 512 "$OKIBA/fuda$倍$印"; $P "$H/e6_webp.py" "fuda$倍$印" "w$倍$印" 78; done; $P "$H/e9_hiki.py"
-# 線：境 → 道 → 海路 → 道の曲がりの均し → 川の名 → 小さな湖
-# （城の印の所 src/data/shirushi.js だけを動かしたときは、全部を作り直さず、e7d_naosu.py で、その城に届く道だけを引き直す）
-$P "$H/e5_sen.py"; $P "$H/e7_michi.py"; cp "$OKIBA/michi.json" "$OKIBA/michi_mae.json"; $P "$H/e7b_umi.py"; $P "$H/e7c_mi.py"; $P "$H/g4_kawana.py"; $P "$H/e9_mizuumi.py"
+# 線：境 → 道 → 海路 → 道の曲がりの均し → よその城を通り抜けて見える道の引き直し → 遠回りの道の引き直し → 川の名 → 小さな湖
+# （城の印の所 src/data/shirushi.js だけを動かしたときは、全部を作り直さず、e7d_naosu.py で、その城に届く道だけを引き直し、続けて e7e_yokeru.py と e7f_tooma.py を走らせる）
+$P "$H/e5_sen.py"; $P "$H/e7_michi.py"; cp "$OKIBA/michi.json" "$OKIBA/michi_mae.json"; $P "$H/e7b_umi.py"; $P "$H/e7c_mi.py"; $P "$H/e7e_yokeru.py"; $P "$H/e7f_tooma.py"; $P "$H/g4_kawana.py"; $P "$H/e9_mizuumi.py"
 node "$H/e8_tsutsumi.cjs" "$出" "$印"
+# 二本の街道の線が重なる区間の表（src/data/kasanari.js。行き合いの判じ src/core/ikiai.js が使う）。線を変えたら、必ず作り直して束を組み直す
+node "$H/e10_kasanari.cjs" "$出/zenkoku/moto.json"
