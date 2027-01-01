@@ -6,7 +6,7 @@ import { FACTIONS } from "../data/factions.js";
 import { GENERALS } from "../data/generals.js";
 import { MAPH, MAPW, SEA_LABELS, px, py } from "../data/geo.js";
 import { REGIONS } from "../data/provinces.js";
-import { 地図の報せ, 地図を取り寄せる, 地図は整ったか, 地図は読めぬか, 古い下絵, 地図を待つ, 地図を描く } from "./zenkoku.js";
+import { 地図の報せ, 地図を取り寄せる, 地図は整ったか, 地図は読めぬか, 古い下絵, 地図を待つ, 地図を描く, 目に合わせる, 板を貼る, 描き手 } from "./zenkoku.js";
 /* 風雲モードで、家ごとに主人公が付く上司（若手の、一門でない将） */
 import { 風雲の上司表 } from "../hitori/fuun_joushi.js";
 
@@ -41,28 +41,19 @@ export function DaimyoSelect({
   const [region, setRegion] = useState("すべて");
   const [size, setSize] = useState("すべて");
   const [open, setOpen] = useState(null);
-  // 地図の見え方。s は倍率、x/y は見ている中心（地図座標）。
-  const [mv, setMv] = useState({ x: MAPW / 2, y: MAPH / 2, s: 1 });
+  /* 地図の見え方。s は倍率、x/y は見ている中心（地図座標）。状（useState）に持つと、指を動かすたびに家の一覧まで組み直されて重いので、
+     控え（useRef）に持って地図だけを描き直す（名と印は一枚の板に描いておき、指の動きのあいだは貼るだけ。ui/zenkoku.js 板を貼る） */
+  const mvRef = useRef({ x: MAPW / 2, y: MAPH / 2, s: 1 });
   const drag = useRef(null);
-  const cvRef = useRef(null);
+  const cvRef = useRef(null), drawRef = useRef(null), 手Ref = useRef(null), 縮尺 = (s) => ((cvRef.current ? cvRef.current.width : 720) / MAPW) * s;      // 全体が収まる縮尺に、倍率を掛ける
+  if (!手Ref.current) 手Ref.current = 描き手(drawRef);
+  const 動かす = (v, 一度に = false) => { mvRef.current = v; if (一度に) 手Ref.current.すぐ(); else 手Ref.current.動いた(); };
   const [地図の版, 版を進める] = useState(0);
-  useEffect(() => { 地図の報せ(() => 版を進める((n) => n + 1)); 地図を取り寄せる(); return () => 地図の報せ(null); }, []);
+  useEffect(() => { 地図の報せ((種) => { if (種 === "元") 版を進める((n) => n + 1); else 手Ref.current.軽く(); }); 地図を取り寄せる(); return () => { 地図の報せ(null); 手Ref.current.去る(); }; }, []);
   // 地図の上で家々を色分けして示し、押した場所の家を選ぶ。
-  useEffect(() => {
-    const cv = cvRef.current;
-    if (!cv) return;
-    const ctx = cv.getContext("2d");
-    const W = cv.width, H = cv.height;
-    ctx.clearRect(0, 0, W, H);
-    // 見ている中心と倍率に合わせて描く
-    const base = W / MAPW;                     // 全体が収まる倍率
-    const k = base * mv.s;                     // いまの倍率
-    const S = (wx, wy) => [(wx - mv.x) * k + W / 2, (wy - mv.y) * k + H / 2];
-    const 新 = 地図は整ったか(), 眺 = { x: mv.x, y: mv.y, s: k };
-    if (新) 地図を描く(ctx, 眺, W, H, 1, はじめの盤);
-    else if (!地図は読めぬか()) 地図を待つ(ctx, 眺, W, H);
-    else ctx.drawImage(古い下絵(), 0, 0, MAPW, MAPH,
-      -mv.x * k + W / 2, -mv.y * k + H / 2, MAPW * k, MAPH * k);
+  const 図を描く = function* (ctx, 見, W, H, 外, 新) {      // yield は、裏で描くときに手を休める所
+    const base = W / MAPW, k = 見.s, 倍率 = k / base;
+    const S = (wx, wy) => [(wx - 見.x) * k + W / 2, (wy - 見.y) * k + H / 2];
     // 版図を家の色で塗る（近い城の家に属するものとみなす。新しい地図は、郡ごとの持ち主で塗ってある）
     const cs = CASTLES.map((c) => {
       const [x, y] = S(px(c.lon), py(c.lat));
@@ -86,10 +77,11 @@ export function DaimyoSelect({
     }
     ctx.globalAlpha = 1;
     // 城。拡大すれば名も出す。
-    const big = mv.s > 1.8, 置いた = [];
+    const big = 倍率 > 1.8, 置いた = []; let 数 = 0;
     for (const c of 名の順) {
       const [x, y] = S(px(c.lon), py(c.lat));
-      if (x < -30 || x > W + 30 || y < -30 || y > H + 30) continue;
+      if (x < -外 - 30 || x > W + 外 + 30 || y < -外 - 30 || y > H + 外 + 30) continue;
+      if (++数 % 40 === 0) yield;
       const on = open === c.faction;
       const col = (FACTIONS[c.faction] || {}).color || "#888";
       const r = (on ? 4.6 : 2.6) * (big ? 1.5 : 1);
@@ -124,13 +116,21 @@ export function DaimyoSelect({
       }
     }
     ctx.fillStyle = 新 ? "rgba(226,240,246,.72)" : "rgba(40,60,80,.5)";
-    ctx.font = `${Math.round(clamp(12 * mv.s, 11, 20))}px serif`;
+    ctx.font = `${Math.round(clamp(12 * 倍率, 11, 20))}px serif`;
     for (const q of SEA_LABELS) {
       const [x, y] = S(q.x, q.y);
-      if (x < -40 || x > W + 40 || y < -20 || y > H + 20) continue;
+      if (x < -外 - 40 || x > W + 外 + 40 || y < -外 - 20 || y > H + 外 + 20) continue;
       ctx.fillText(q.name, x - 20, y);
     }
-  }, [open, mv, 地図の版]);
+  };
+  drawRef.current = (軽) => {
+    const cv = cvRef.current; if (!cv) return; const ctx = cv.getContext("2d"), W = cv.width, H = cv.height, mv = mvRef.current, 新 = 地図は整ったか(), 眺 = { x: mv.x, y: mv.y, s: 縮尺(mv.s) }, 見 = 新 ? 目に合わせる(眺, 1) : 眺;
+    ctx.clearRect(0, 0, W, H);
+    if (新) { 地図を描く(ctx, 見, W, H, 1, はじめの盤, 軽); 板を貼る(手Ref.current, ctx, 見, W, H, 1, 軽, (c, v, 外) => 図を描く(c, v, W, H, 外, true)); return; }
+    if (!地図は読めぬか()) 地図を待つ(ctx, 見, W, H); else ctx.drawImage(古い下絵(), 0, 0, MAPW, MAPH, -見.x * 見.s + W / 2, -見.y * 見.s + H / 2, MAPW * 見.s, MAPH * 見.s);
+    for (const _ of 図を描く(ctx, 見, W, H, 0, false));
+  };
+  useEffect(() => { 手Ref.current.すぐ(); }, [open, 地図の版]);
 
   // 地図の操作。一本指でなぞれば動かし、二本指で拡げ縮めする。
   // 動かさずに離したときだけ、そこの大名を選ぶ。
@@ -139,13 +139,14 @@ export function DaimyoSelect({
     const W = cv.width, H = cv.height;
     const sx = ((p.clientX - r.left) / r.width) * W;
     const sy = ((p.clientY - r.top) / r.height) * H;
-    const k = (W / MAPW) * mv.s;
+    const mv = mvRef.current, k = 縮尺(mv.s);
     return [(sx - W / 2) / k + mv.x, (sy - H / 2) / k + mv.y];
   };
   const onMapDown = (e) => {
     const cv = cvRef.current;
     if (!cv) return;
     if (e.cancelable) e.preventDefault();     // 画面ごと動いてしまうのを防ぐ
+    const mv = mvRef.current;
     if (e.touches && e.touches.length === 2) {
       const [t1, t2] = [e.touches[0], e.touches[1]];
       const r = cv.getBoundingClientRect();
@@ -179,15 +180,15 @@ export function DaimyoSelect({
       const ns = clamp(d.s0 * (dd / d.d0), 1, 8);
       const k = (cv.width / MAPW) * ns;
       // 指の間の土地が動かぬようにする
-      setMv({ s: ns, x: d.wx - (mx - cv.width / 2) / k, y: d.wy - (my - cv.height / 2) / k });
+      動かす({ s: ns, x: d.wx - (mx - cv.width / 2) / k, y: d.wy - (my - cv.height / 2) / k });
       return;
     }
     const p = e.touches ? e.touches[0] : e;
     const r = cv.getBoundingClientRect();
-    const k = (cv.width / MAPW) * mv.s * (r.width / cv.width);
+    const mv = mvRef.current, k = (cv.width / MAPW) * mv.s * (r.width / cv.width);
     const dx = (p.clientX - d.x) / k, dy = (p.clientY - d.y) / k;
     d.moved = Math.max(d.moved, Math.hypot(p.clientX - d.x, p.clientY - d.y));
-    setMv((v) => ({ ...v, x: clamp(d.vx - dx, 0, MAPW), y: clamp(d.vy - dy, 0, MAPH) }));
+    動かす({ ...mv, x: clamp(d.vx - dx, 0, MAPW), y: clamp(d.vy - dy, 0, MAPH) });
   };
   // 指の追跡が断たれたとき。掴んだままにしない。
   const onMapCancel = () => { drag.current = null; };
@@ -203,12 +204,12 @@ export function DaimyoSelect({
       const dd = Math.hypot(px(c.lon) - mx, py(c.lat) - my);
       if (dd < bd) { bd = dd; best = c; }
     }
-    if (!best || bd > 170 / mv.s) return;
+    if (!best || bd > 170 / mvRef.current.s) return;
     setOpen(best.faction);
     setRegion("すべて"); setSize("すべて");
   };
-  const mapZoom = (kk) => setMv((v) => ({ ...v, s: clamp(v.s * kk, 1, 8) }));
-  const mapWhole = () => setMv({ x: MAPW / 2, y: MAPH / 2, s: 1 });
+  const mapZoom = (kk) => 動かす({ ...mvRef.current, s: clamp(mvRef.current.s * kk, 1, 8) }, true);
+  const mapWhole = () => 動かす({ x: MAPW / 2, y: MAPH / 2, s: 1 }, true);
 
   const stat = (fid) => {
     const cs = CASTLES.filter((c) => c.faction === fid);

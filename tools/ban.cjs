@@ -109,17 +109,29 @@ const 盤たち = { 素: 素の盤, 野戦: 野戦の盤, 城攻め: 城攻め�
    （--virtual-time-budget）で走らせると rAF が進まない。setTimeout のほうは
    早送りされるので、待ちだけが過ぎて盤の時計は〇分〇秒のまま止まる。
 
-   そこで撮影と検分のときだけ、rAF を setTimeout で置き換える。 */
+   そこで撮影と検分のときだけ、rAF を setTimeout で置き換える。
+
+   もう一つ。記録の蔵（IndexedDB）は本当の時で動くのに、虚の時はそれを待たずに先へ進む。
+   空いた速い機械では、蔵が開く前に「続きから」を探し終えてしまい、検分が始まらない
+   （二〇二七年一月、直していない版でも落ちた）。蔵の返事を待っているあいだだけ、
+   一刻みごとに十ミリ秒ほど手を塞いで、虚の時を本当の時に合わせる。 */
 const 刻みの仕掛け = `<script>
 (() => {
   const 待ち = [];
-  let 刻 = 0;
+  let 刻 = 0, 蔵待ち = 0;
+  const 数える = (q, 名ら) => { 蔵待ち++; let 済 = false; for (const n of 名ら) q.addEventListener(n, () => { if (!済) { 済 = true; 蔵待ち--; } }); return q; };
+  if (window.IDBFactory && window.IDBDatabase) {
+    const 開 = IDBFactory.prototype.open, 手 = IDBDatabase.prototype.transaction;
+    IDBFactory.prototype.open = function (...a) { return 数える(開.apply(this, a), ['success', 'error']); };
+    IDBDatabase.prototype.transaction = function (...a) { return 数える(手.apply(this, a), ['complete', 'abort']); };
+  }
   window.requestAnimationFrame = (cb) => { 待ち.push(cb); return 待ち.length; };
   window.cancelAnimationFrame = () => {};
   const 送る = () => {
     const 今 = 待ち.splice(0, 待ち.length);
     刻 += 16;
     for (const cb of 今) { try { cb(刻); } catch (e) {} }
+    if (蔵待ち > 0) { let x = 0; for (let k = 0; k < 8e6; k++) x += Math.sqrt(k); window.__手塞ぎ = x; }
     setTimeout(送る, 16);
   };
   setTimeout(送る, 16);

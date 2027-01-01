@@ -58,7 +58,7 @@ import { CastleSheet } from "./CastleSheet.jsx";
 import { seatOf } from "./DaimyoSelect.jsx";
 import { CampaignPanel, CaptiveDialog, Chronicle, FactionInfo, GeneralList, 郡の帳, 軍の帳, GoalPanel, MonthReport, PromotionDialog, SiegePanel, SortieDialog, 城を委ねる問い, 攻め寄せる問い, 攻めの願い問い } from "./panels.jsx";
 import { 郡の地点ら, 郡の境の線ら, 郡を引く } from "../core/gun.js";
-import { 地図の報せ, 地図を取り寄せる, 地図は整ったか, 地図は読めぬか, 古い下絵, 地図を待つ, 地図を描く, 川の名ら, 引きの絵, 名を置く, 城の丸, 町の所ら, 国の内か, 道の上, 行く手 } from "./zenkoku.js";
+import { 地図の報せ, 地図を取り寄せる, 地図は整ったか, 地図は読めぬか, 古い下絵, 地図を待つ, 地図を描く, 目に合わせる, 板を貼る, 描き手, 川の名ら, 引きの絵, 名を置く, 城の丸, 町の所ら, 国の内か, 道の上, 行く手 } from "./zenkoku.js";
 import { SallyDialog, 音の欄 } from "./panels.jsx";
 import { 入切, 場面を選ぶ, 音の設定, 解錠する } from "../audio/oto.js";
 import { 惣無事令を発する, 応諾を決める, 朝敵を検め直す, 朝敵か } from "../core/sobuji.js";
@@ -226,13 +226,16 @@ const 下剋上を見る = (s) => { const 下 = s && s.風雲 && s.風雲.下剋
 
 export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
   const cvRef = useRef(null), miniRef = useRef(null), wrapRef = useRef(null);
-  const [view, setView] = useState(() => {
+  /* 地図の眺め（見ている所と縮尺）。前は状（useState）に持っていたので、指を動かすたびに画面の全体（帯・釦・帳）が組み直され、名の置き方まで決め直していた。
+     地図のほかにこれを読む所は無いので控え（useRef）に持ち、動いたときは地図だけを描き直す（下の 動かす） */
+  const 眺Ref = useRef(null);
+  if (!眺Ref.current) 眺Ref.current = (() => {
     /* 風雲モードは、主人公の城を真ん中にして始める */
     const 風雲の城 = g.風雲 && g.castles.find((c) => c.id === g.風雲.城);
     if (風雲の城) return { x: 風雲の城.x, y: 風雲の城.y, s: 2.4 };
     const seat = seatOf(g.castles, g.generals, g.player);
     return seat ? { x: seat.x, y: seat.y, s: 2.4 } : { x: MAPW / 2, y: MAPH / 2, s: 0.9 };
-  });
+  })();
   const [sel, setSel] = useState(null);
   const [在陣, set在陣] = useState(null);   // 次の城へ攻め寄せる在陣の軍
   const [tab, setTab] = useState("内政");
@@ -275,7 +278,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
        二　収まらなければ二行にする（ni）。上の行に家と年月、下の行に石高・兵数・金銭・拠点。
        三　行が帯の幅に余れば、見出しを一字に縮める（tsume。石・兵・金。月の出入りは半角の括弧）。
        四　それでも余る行は、その行だけ字を縮める（七割二分まで。それより縮めると読めないので、余りは帯の端で切れる）。
-     中身と帯の幅が変わらないあいだは測り直さない（地図を引きずるたびに描き直すので） */
+     中身と帯の幅が変わらないあいだは測り直さない（画面を組み直すたびに呼ばれるので） */
   const 帯Ref = useRef(null), 帯の印 = useRef(null);
   const 帯を収める = () => {
     const bar = 帯Ref.current; if (!bar || typeof bar.querySelector !== "function") return;
@@ -326,28 +329,15 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
   const mine = g.castles.filter((c) => c.faction === g.player);
   const myGens = g.generals.filter((x) => x.faction === g.player);
 
-  const draw = () => {
-    const cv = cvRef.current, wrap = wrapRef.current;
-    if (!cv || !wrap) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const W = wrap.clientWidth, H = wrap.clientHeight;
-    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
-      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    }
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const { x: vx, y: vy, s } = view;
-    ctx.imageSmoothingQuality = "high";
-    const S = (wx, wy) => [(wx - vx) * s + W / 2, (wy - vy) * s + H / 2];
-    /* 検分と試験のための覗き口（BattleScreen の window.__合戦 と同じ趣である）。
-       地図のどこを見ているかが分からねば、盤の上の一点を押す検めが書けない。 */
-    if (typeof window !== "undefined") window.__地図 = { 見: { x: vx, y: vy, s }, 画面: S, 幅: W, 高: H };
-    const 新 = 地図は整ったか();
-    if (新) 地図を描く(ctx, view, W, H, dpr, g);
-    else if (!地図は読めぬか()) { 地図を待つ(ctx, view, W, H); return; }
-    else ctx.drawImage(古い下絵(), -vx * s + W / 2, -vy * s + H / 2, MAPW * s, MAPH * s);
-
+  /* 地図は二枚を重ねて描く。下＝土地の絵と境と道（ui/zenkoku.js 地図を描く）、上＝名と印の板（下の 図を描く）。
+     どちらも画面より少し広く描いておき、指が動いているあいだは、一コマに一度、貼り直すだけにする。名の置き方を決め直すのは、画面の中身が変わったとき・
+     板の余りが減ったとき・縮尺が二割より変わったとき・拡げ縮めが止まったときだけ。
+     遊ぶ人の申し出：「全国マップですが非常にいいと思います。しかし、重すぎますね。もう少し軽くしてください」 */
+  const drawRef = useRef(null), 手Ref = useRef(null), 画面の寸 = useRef([0, 0]); if (!手Ref.current) 手Ref.current = 描き手(drawRef);
+  /* 名・印・軍・国の名など、土地の上に載せるもの。外＝画面の外へどれだけ余分に描くか（画面の目）。yield は、裏で描くときに手を休める所（ui/zenkoku.js 板を貼る） */
+  const 図を描く = function* (ctx, 見, W, H, 外, 新) {
+    const { x: vx, y: vy, s } = 見, S = (wx, wy) => [(wx - vx) * s + W / 2, (wy - vy) * s + H / 2];
+    const 内か = (x, y, 幅 = 90, 丈 = 60) => x > -外 - 幅 && x < W + 外 + 幅 && y > -外 - 丈 && y < H + 外 + 丈;
     // 版図。土地はいちばん近い城の家に属するものとして塗り分ける。
     // 境目がはっきり出るので、誰がどこを持つかが一目で分かる。
     if (!新) {
@@ -392,12 +382,11 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
 
     // 旧国の名。盤の外の国は薄く添えるにとどめる。
     ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-    for (const q of KUNI_LABELS) {
+    if (!新) for (const q of KUNI_LABELS) {      // 新しい地図では、城と町の名を置いたあとの空きに置く（下の「国の名」）
       const [a, b2] = S(q.x, q.y);
       if (a < -60 || a > W + 60 || b2 < -40 || b2 > H + 40) continue;
       const sz = Math.round(clamp(15 + s * 9, 14, 30));
       ctx.font = `${sz}px 'Hiragino Mincho ProN',serif`;
-      if (新) continue;      // 新しい地図では、城と町の名を置いたあとの空きに置く（下の「国の名」）
       ctx.fillStyle = q.on ? `rgba(96,86,66,${clamp(0.20 + s * 0.16, 0.2, 0.42)})`
         : `rgba(140,134,120,${clamp(0.12 + s * 0.08, 0.12, 0.24)})`;
       ctx.fillText(q.name, a, b2);
@@ -409,11 +398,11 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       ctx.textAlign = "center"; ctx.textBaseline = "middle"; const 字高 = Math.round(clamp(7 + s * 1.3, 11, 16)); ctx.font = `${字高}px 'Hiragino Mincho ProN','IPAPMincho',serif`; ctx.lineJoin = "round";
       const 濃 = clamp(0.45 + (s - 3) * 0.3, 0.45, 0.9), 置いた = [];
       for (const q of 郡の地点ら) {
-        const [a, b2] = S(q.x, q.y); if (a < -50 || a > W + 50 || b2 < -20 || b2 > H + 20) continue; const 半 = ctx.measureText(q.名).width / 2 + 3, 枠 = [a - 半, b2 - 字高 / 2 - 1, a + 半, b2 + 字高 / 2 + 1];
+        const [a, b2] = S(q.x, q.y); if (!内か(a, b2, 50, 20)) continue; const 半 = ctx.measureText(q.名).width / 2 + 3, 枠 = [a - 半, b2 - 字高 / 2 - 1, a + 半, b2 + 字高 / 2 + 1];
         if (置いた.some((o) => o[0] < 枠[2] && 枠[0] < o[2] && o[1] < 枠[3] && 枠[1] < o[3])) continue; 置いた.push(枠);
         ctx.lineWidth = 2.6; ctx.strokeStyle = `rgba(34,28,12,${0.5 * 濃})`; ctx.strokeText(q.名, a, b2); ctx.fillStyle = `rgba(250,244,214,${濃})`; ctx.fillText(q.名, a, b2);
       }
-      ctx.textBaseline = "alphabetic";
+      ctx.textBaseline = "alphabetic"; yield;
     }
     if (!新 && s > 1.3) {
       /* 郡の境（目安）。村の点から引いた線なので、細い点線で控えめに引く。
@@ -469,7 +458,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     ctx.textAlign = "left";
     const 川の名を書く = (空くか) => {
       ctx.textAlign = "center"; ctx.font = "12px 'Hiragino Mincho ProN','IPAPMincho',serif"; ctx.lineJoin = "round"; ctx.lineWidth = 2.6;
-      for (const r of 川の名ら()) { const [a, b2] = S(r.x, r.y); const 半 = ctx.measureText(r.名).width / 2, 横 = Math.abs(Math.cos(r.角)) * 半 + 7, 縦 = Math.abs(Math.sin(r.角)) * 半 + 7; if (!空くか([a - 横, b2 - 縦 - 4, a + 横, b2 + 縦 - 4])) continue; ctx.save(); ctx.translate(a, b2); ctx.rotate(r.角); ctx.strokeStyle = "rgba(16,48,70,.55)"; ctx.strokeText(r.名, 0, -5); ctx.fillStyle = "rgba(206,232,246,.96)"; ctx.fillText(r.名, 0, -5); ctx.restore(); }
+      for (const r of 川の名ら()) { const [a, b2] = S(r.x, r.y); if (!内か(a, b2)) continue; const 半 = ctx.measureText(r.名).width / 2, 横 = Math.abs(Math.cos(r.角)) * 半 + 7, 縦 = Math.abs(Math.sin(r.角)) * 半 + 7; if (!空くか([a - 横, b2 - 縦 - 4, a + 横, b2 + 縦 - 4])) continue; ctx.save(); ctx.translate(a, b2); ctx.rotate(r.角); ctx.strokeStyle = "rgba(16,48,70,.55)"; ctx.strokeText(r.名, 0, -5); ctx.fillStyle = "rgba(206,232,246,.96)"; ctx.fillText(r.名, 0, -5); ctx.restore(); }
       ctx.textAlign = "left";
     };
     if (!新 && s > 0.72) {
@@ -516,7 +505,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     }
     /* 名を、重ならない空きへ少しずらして書く。国の名はその国の内、海の名は海の上にしか置かない（どこも塞がっていれば出さない） */
     const 置いて書く = (q, 国, 字, 大, 隙, 色, 縁, 空くか, 取る) => {
-      const [a0, b0] = S(q.x, q.y); if (a0 < -120 || a0 > W + 120 || b0 < -90 || b0 > H + 90) return; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round"; ctx.font = 字; if ("letterSpacing" in ctx) ctx.letterSpacing = `${隙}px`; const 半 = ctx.measureText(q.name).width / 2;
+      const [a0, b0] = S(q.x, q.y); if (!内か(a0, b0, 120, 90)) return; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round"; ctx.font = 字; if ("letterSpacing" in ctx) ctx.letterSpacing = `${隙}px`; const 半 = ctx.measureText(q.name).width / 2;
       const 候 = [[0, 0]]; for (const 遠 of 国 === "海" ? [1.1] : [1.3, 2.6, 3.9, 5.2]) for (const [ux, uy] of [[0, -1], [0, 1], [-1, 0], [1, 0], [-.8, -.8], [.8, -.8], [-.8, .8], [.8, .8]]) 候.push([ux * 大 * 遠 * 1.2, uy * 大 * 遠]);
       for (const [dx, dy] of 候) {
         const a = a0 + dx, b2 = b0 + dy, r = [a - 半 - 2, b2 - 大 * .9, a + 半 + 2, b2 + 大 * .18]; if (!空くか(r)) continue; if ((dx || dy) && !国の内か(国, (a - W / 2) / s + vx, (b2 - 大 * .35 - H / 2) / s + vy)) continue; 取る(r);
@@ -533,16 +522,18 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     /* 自家との間柄（城の右下の小さな印）。数は印の右へずらして置く */
     const 間柄 = new Map(), 間柄の印 = (f) => { if (f === g.player) return null; if (!間柄.has(f)) { const rel = relOf(g, g.player, f); 間柄.set(f, ["従属", "臣従", "同盟", "不可侵"].includes(rel.state) || 朝敵か(g, f)); } return 間柄.get(f); };
     for (const 号 of 新 ? g.号令 || [] : []) { const c = g.castles.find((q) => q.id === 号.的); if (!c) continue; const [x, y] = S(c.x, c.y), { 左, 上, 幅 } = 号令の札(号, x, y, 丸(c)); 塞.push([左 - 1, 上 - 1, 左 + 幅 + 1, 上 + 19, "号令"]); }
+    /* 本城・囲まれた城・家ごとの間柄の印は、先に一度だけ調べておく（城ごとに武将を全員なめると、描き直すたびに手間がかさむ） */
+    const 本 = new Set(g.generals.filter((q) => q.lord && !q.captive).map((q) => `${q.at}|${q.faction}`)), 囲 = new Set(g.sieges.map((sg) => sg.castleId)), 輪ら = new Map();
     const 名ら = 新 ? (() => {
-      const 本 = new Set(g.generals.filter((q) => q.lord && !q.captive).map((q) => `${q.at}|${q.faction}`));
       return 名を置く(ctx, { 塞, 軍ら, 城出す: s > 0.5, 軍は必ず: s > 1.7, 城ら: g.castles.map((c) => { const [x, y] = S(c.x, c.y), 大 = 丸(c), 輪 = (g.号令 || []).some((号) => 号.的 === c.id) ? 14 : 0; return { c, x, y, 大: 大 + 輪, 兵: s > 1.05 ? fmt(兵の数(c)) : "", 札: !輪 && 大 >= 6.2 && 間柄の印(c.faction) }; }), 町ら: s < 0.9 ? [] : TOWNS.map((t) => { const 印 = 町所.get(t.id), [x, y] = S(印.x, 印.y); return { id: t.id, 名: t.name, x, y, r: 町の様子(g, t).誼 ? 5.6 : 4.6 }; }),
-        重み: (c) => (sel === c.id ? 1e9 : 0) + (c.faction === g.player ? 1e7 : 0) + (本.has(`${c.id}|${c.faction}`) ? 1e6 : 0) + c.koku, 必: (c) => s > 0.9 && (sel === c.id || c.faction === g.player), 城字: `600 ${城高}px 'Hiragino Sans',sans-serif`, 城高, 兵字: "11px sans-serif", 町字: "11.5px 'Hiragino Sans',sans-serif", 兵出す: s > 1.05, 町出す: s > 1.9, 枠外: (x, y) => x > -70 && x < W + 70 && y > -40 && y < H + 40, 国を: s < 1.1 ? 国の名を置く : null });
+        重み: (c) => (sel === c.id ? 1e9 : 0) + (c.faction === g.player ? 1e7 : 0) + (本.has(`${c.id}|${c.faction}`) ? 1e6 : 0) + c.koku, 必: (c) => s > 0.9 && (sel === c.id || c.faction === g.player), 城字: `600 ${城高}px 'Hiragino Sans',sans-serif`, 城高, 兵字: "11px sans-serif", 町字: "11.5px 'Hiragino Sans',sans-serif", 兵出す: s > 1.05, 町出す: s > 1.9, 枠外: (x, y) => 内か(x, y, 70, 40), 国を: s < 1.1 ? 国の名を置く : null });
     })() : null;
+    yield; let 数 = 0;
     /* 海の名・川の名（寄った眺めでは国の名も）。城と町の名に重ならない空きへ置く */
     if (新) {
       if (s >= 1.1) 国の名を置く(名ら.空くか, 名ら.取る); const 海高 = Math.round(clamp(13 + s * 6, 12, 22));
       for (const q of SEA_LABELS) 置いて書く(q, "海", `${海高}px 'Hiragino Mincho ProN','IPAPMincho',serif`, 海高, 2, `rgba(226,240,246,${clamp(0.5 + s * 0.14, 0.5, 0.8)})`, null, 名ら.空くか, 名ら.取る);
-      if (s > 1.5) 川の名を書く(名ら.空くか); ctx.textAlign = "left";
+      if (s > 1.5) 川の名を書く(名ら.空くか); ctx.textAlign = "left"; yield;
     }
     /* 特殊勢力（GDD 5.4 / 13.1）。
        これまではどの町も同じ灰色の点で、名を読まねば湊か寺社か分からなかった。
@@ -555,6 +546,8 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
          そもそも描かれていなければ意味がない。ここで地図の座標へ直す。 */
       const 印 = 町所 ? 町所.get(t.id) : 町の印の位置(t, g.castles, px, py);
       const [x, y] = S(印.x, 印.y);
+      if (!内か(x, y)) continue;
+      if (++数 % 8 === 0) yield;
       const 様 = 町の様子(g, t);
       // 城より控えめにする。町は城の合間にあるので、同じ重さで描くと図が煩い。
       const r = 様.誼 ? 5.6 : 4.6;
@@ -584,9 +577,11 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     // 城。石高の大きさを丸の大きさで表し、囲まれていれば赤い環を添える。
     for (const c of g.castles) {
       const [x, y] = S(c.x, c.y);
+      if (!内か(x, y)) continue;
+      if (++数 % 8 === 0) yield;
       const col = g.factions[c.faction].color;
       const big = 丸(c);
-      const besieged = g.sieges.some((sg) => sg.castleId === c.id);
+      const besieged = 囲.has(c.id);
       if (sel === c.id) {
         ctx.strokeStyle = col; ctx.lineWidth = 2.2;
         ctx.beginPath(); ctx.arc(x, y, big + 11, 0, 7); ctx.stroke();
@@ -605,6 +600,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
          青＝不可侵、緑＝同盟、金の帯＝こちらの旗の下（従属・臣従）、
          金の枠＝こちらが膝を屈している相手。地図を見ただけで境が読める。 */
       if (c.faction !== g.player) {
+        if (!輪ら.has(c.faction)) 輪ら.set(c.faction, (() => {
         const rel = relOf(g, g.player, c.faction);
         const 下 = ["従属", "臣従"].includes(rel.state) ? (主家(g, g.player, c.faction) === g.player ? "下" : "上") : null;
         const 印 = 下 === "下" ? { c: "#C8A44A", t: rel.state === "臣従" ? "臣" : "属" }
@@ -615,6 +611,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
              惣無事令を発しても地図が何も変わらず、誰が拒んだのか戦国記を開かねば分からなかった。 */
           : 朝敵か(g, c.faction) ? { c: "#B0483C", t: "朝" }
           : null;
+        return { 印, 下 };
+        })());
+        const { 印, 下 } = 輪ら.get(c.faction);
         if (印) {
           // 城を囲む輪。旗の下（従属・臣従）は太く、誼（同盟・不可侵）は細く。朝敵は朱の太めの破線。
           ctx.strokeStyle = 印.c; ctx.lineWidth = (下 ? 3.0 : 印.t === "朝" ? 2.6 : 2.0) * 輪細;
@@ -634,7 +633,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         }
       }
       // 本城には金の輪をつける
-      const isSeat = g.generals.some((q) => q.at === c.id && q.faction === c.faction && q.lord && !q.captive);
+      const isSeat = 本.has(`${c.id}|${c.faction}`);
       if (isSeat) {
         ctx.strokeStyle = "#C8A44A"; ctx.lineWidth = 1.8 * 輪細;
         ctx.beginPath(); ctx.arc(x, y, big + 4.2 * 輪細, 0, 7); ctx.stroke();
@@ -649,7 +648,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         if (!新) 名札(`${fmt(men)}`, x + big + 5, y + 12, col, 2.6, "left"); else { const n = 名ら.兵.get(c.id); if (n) 名札(`${fmt(men)}`, n[0], n[1], col, 2.8, n[2]); }
       }
     }
-    if (新) { ctx.font = "11px sans-serif"; for (const q of 軍ら) { const n = 名ら.軍.get(q.番); if (n) 名札(q.字, n[0], n[1], "#33332F", 2.8, n[2]); } ctx.textAlign = "left"; }
+    yield; if (新) { ctx.font = "11px sans-serif"; for (const q of 軍ら) { const n = 名ら.軍.get(q.番); if (n) 名札(q.字, n[0], n[1], "#33332F", 2.8, n[2]); } ctx.textAlign = "left"; }
     /* 号令の的（GDD 12.5）。号令を受けている城に朱の二重の輪と「号令」の札を立てる。
        諸家の手（号令の軍）の朱の道が、この城へ寄り集まる。 */
     for (const 号 of (g.号令 || [])) {
@@ -667,29 +666,53 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       ctx.fillText(字, tx + 6, ty + 9.5);
       ctx.textBaseline = "alphabetic";
     }
-    const mv = miniRef.current;
-    if (mv) {
-      /* 小図の寸法は札に合わせる（畳んだり、狭い画面で縮んだりする）。
-         決め打ちで百三十にしていたので、縮めた札の中で絵がはみ出していた。 */
-      const 幅 = Math.max(40, Math.round(mv.clientWidth || 112));
-      const 高 = Math.max(40, Math.round(mv.clientHeight || 120));
-      const mc = mv.getContext("2d");
-      if (mv.width !== 幅 || mv.height !== 高) { mv.width = 幅; mv.height = 高; }
-      mc.clearRect(0, 0, 幅, 高);
-      const 引き = 新 && 引きの絵(); if (引き) mc.drawImage(引き, 0, 0, 引き.width, 引き.height, 0, 0, 幅, 高); else if (地図は読めぬか()) mc.drawImage(古い下絵(), 0, 0, MAPW, MAPH, 0, 0, 幅, 高); else { mc.fillStyle = "#4A7496"; mc.fillRect(0, 0, 幅, 高); }
-      const k = 幅 / MAPW;
-      mc.strokeStyle = "#fff"; mc.lineWidth = 2;
-      mc.strokeRect((vx - W / 2 / s) * k, (vy - H / 2 / s) * k, (W / s) * k, (H / s) * k);
-    }
   };
+  const 小図を描く = (見, W, H) => {
+    const mv = miniRef.current; if (!mv) return;
+    /* 小図の寸法は札に合わせる（畳んだり、狭い画面で縮んだりする）。
+       決め打ちで百三十にしていたので、縮めた札の中で絵がはみ出していた。 */
+    const 幅 = Math.max(40, Math.round(mv.clientWidth || 112)), 高 = Math.max(40, Math.round(mv.clientHeight || 120)), mc = mv.getContext("2d"), 引き = 地図は整ったか() && 引きの絵(), 種 = `${幅}|${高}|${引き ? 1 : 地図は読めぬか() ? 2 : 0}`;
+    if (mv.width !== 幅 || mv.height !== 高) { mv.width = 幅; mv.height = 高; }
+    /* 下の絵は大きい（千八百五十の千九百五十）ので、小図の寸法に縮めたものを一度だけ作っておく */
+    let 地 = 手Ref.current.小図; if (!地 || 地.種 !== 種) {
+      const cv = 地 ? 地.cv : document.createElement("canvas"); cv.width = 幅; cv.height = 高; const c = cv.getContext("2d"); 手Ref.current.小図 = 地 = { cv, 種 };
+      if (引き) c.drawImage(引き, 0, 0, 引き.width, 引き.height, 0, 0, 幅, 高); else if (地図は読めぬか()) c.drawImage(古い下絵(), 0, 0, MAPW, MAPH, 0, 0, 幅, 高); else { c.fillStyle = "#4A7496"; c.fillRect(0, 0, 幅, 高); }
+    }
+    mc.clearRect(0, 0, 幅, 高); mc.drawImage(地.cv, 0, 0); const k = 幅 / MAPW;
+    mc.strokeStyle = "#fff"; mc.lineWidth = 2;
+    mc.strokeRect((見.x - W / 2 / 見.s) * k, (見.y - H / 2 / 見.s) * k, (W / 見.s) * k, (H / 見.s) * k);
+  };
+  /* 検分と試験のための覗き口（BattleScreen の window.__合戦 と同じ趣である）。
+     地図のどこを見ているかが分からねば、盤の上の一点を押す検めが書けない。 */
+  const 覗かせる = ({ x, y, s }) => { const [W, H] = 画面の寸.current; if (typeof window !== "undefined") window.__地図 = { 見: { x, y, s }, 画面: (wx, wy) => [(wx - x) * s + W / 2, (wy - y) * s + H / 2], 幅: W, 高: H }; };
+  /* 軽＝指の動きのあいだの一コマ（名の板は、使えるかぎり使い回す） */
+  const draw = (軽 = false) => {
+    const cv = cvRef.current, wrap = wrapRef.current; if (!cv || !wrap) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = wrap.clientWidth, H = wrap.clientHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    }
+    画面の寸.current = [W, H]; const 新 = 地図は整ったか(), 見 = 新 ? 目に合わせる(眺Ref.current, dpr) : 眺Ref.current, ctx = cv.getContext("2d"); 覗かせる(見);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.imageSmoothingQuality = "high";
+    if (新) { 地図を描く(ctx, 見, W, H, dpr, g, 軽); 板を貼る(手Ref.current, ctx, 見, W, H, dpr, 軽, (c, v, 外) => 図を描く(c, v, W, H, 外, true)); }
+    else if (!地図は読めぬか()) { 地図を待つ(ctx, 見, W, H); return; }
+    else { ctx.drawImage(古い下絵(), -見.x * 見.s + W / 2, -見.y * 見.s + H / 2, MAPW * 見.s, MAPH * 見.s); for (const _ of 図を描く(ctx, 見, W, H, 0, false)); }
+    小図を描く(見, W, H);
+  };
+  drawRef.current = draw;
+  /* 眺めを動かす。一度に＝釦で飛ぶとき（すぐに、名の置き方から描き直す）。指や輪で動くあいだは貼り直すだけにし、止まってから、要るときだけ名を置き直す */
+  const 動かす = (v, 一度に = false) => { 眺Ref.current = v; if (一度に) { 手Ref.current.すぐ(); return; } 覗かせる(v); 手Ref.current.動いた(); };
   const [, 地図の版] = useState(0);
-  useEffect(() => { 地図の報せ(() => 地図の版((n) => n + 1)); 地図を取り寄せる(); return () => 地図の報せ(null); }, []);
-  useEffect(draw);
   useEffect(() => {
-    const on = () => draw();
+    地図の報せ((種) => { if (種 === "元") 地図の版((n) => n + 1); else 手Ref.current.軽く(); }); 地図を取り寄せる();
+    return () => { 地図の報せ(null); 手Ref.current.去る(); };
+  }, []); // eslint-disable-line
+  useEffect(() => { draw(); });
+  useEffect(() => {
+    const on = () => drawRef.current();
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
-  });
+  }, []);
   // 地図のドラッグが端末のスクロールや引っ張り更新に伝わらないようにする
   useEffect(() => {
     const el = wrapRef.current;
@@ -704,6 +727,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
   // シートやボタンの押下が地図に伝わって選択が解除されるのを防ぐ。
   const onDown = (e) => {
     if (e.target !== cvRef.current) { drag.current = null; return; }
+    const view = 眺Ref.current;
     // 二本指なら拡げ縮め。地図に指を二本置いたときの当然の振る舞いである。
     if (e.touches && e.touches.length === 2) {
       const [t1, t2] = [e.touches[0], e.touches[1]];
@@ -734,23 +758,20 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       const my = (t1.clientY + t2.clientY) / 2 - r.top - r.height / 2;
       const ns = clamp(d.s0 * (dd / d.d0), 0.28, 12);
       // 指の間にある土地が動かないように、見ている中心をずらす
-      setView(() => ({ x: d.wx - mx / ns, y: d.wy - my / ns, s: ns }));
+      動かす({ x: d.wx - mx / ns, y: d.wy - my / ns, s: ns });
       return;
     }
     const p = e.touches ? e.touches[0] : e;
     const dx = p.clientX - d.x, dy = p.clientY - d.y;
     d.moved = Math.max(d.moved, Math.hypot(dx, dy));
-    // 値は先に控える。setView の中で drag.current を見ると、
-    // 指を離した後に評価されて null になることがある。
-    const vx = d.vx, vy = d.vy;
-    setView((v) => ({ ...v, x: vx - dx / v.s, y: vy - dy / v.s }));
+    const s = 眺Ref.current.s; 動かす({ x: d.vx - dx / s, y: d.vy - dy / s, s });
   };
   // 指の追跡が断たれたとき（着信・画面の切り替えなど）。掴んだままにしない。
   const onCancel = () => { drag.current = null; };
   const onUp = (e) => {
     const d = drag.current; drag.current = null;
     if (!d || d.moved > 6 || e.target !== cvRef.current) return;
-    const wrap = wrapRef.current, r = wrap.getBoundingClientRect();
+    const wrap = wrapRef.current, r = wrap.getBoundingClientRect(), view = 眺Ref.current;
     const p = e.changedTouches ? e.changedTouches[0] : e;
     const wx = (p.clientX - r.left - r.width / 2) / view.s + view.x;
     const wy = (p.clientY - r.top - r.height / 2) / view.s + view.y;
@@ -792,7 +813,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
   const 風雲の押し = (e) => {
     const d = drag.current; drag.current = null;
     if (!d || d.moved > 6 || e.target !== cvRef.current) return;
-    const wrap = wrapRef.current, r = wrap.getBoundingClientRect();
+    const wrap = wrapRef.current, r = wrap.getBoundingClientRect(), view = 眺Ref.current;
     const p = e.changedTouches ? e.changedTouches[0] : e;
     const wx = (p.clientX - r.left - r.width / 2) / view.s + view.x;
     const wy = (p.clientY - r.top - r.height / 2) / view.s + view.y;
@@ -806,9 +827,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
      （三歩）、松倉城と魚津城（五.六歩）、姫路城と御着城（六.四歩）――の印が
      重なったまま離れなかった。二十六歩ぶん離すには八.六倍が要る。
      九倍まで拡げられるようにした。 */
-  const zoom = (k) => setView((v) => ({ ...v, s: clamp(v.s * k, 0.28, 12) }));
-  const focus = (id) => { const n = nodeById(id); if (n) setView((v) => ({ ...v, x: n.x, y: n.y, s: Math.max(1.2, v.s) })); };
-  const whole = () => setView({ x: MAPW / 2, y: MAPH / 2, s: 0.30 });
+  const zoom = (k, 続けて = false) => { const v = 眺Ref.current; 動かす({ ...v, s: clamp(v.s * k, 0.28, 12) }, !続けて); };      // 続けて＝マウスの輪で続けざまに変えるとき
+  const focus = (id) => { const n = nodeById(id); if (n) 動かす({ x: n.x, y: n.y, s: Math.max(1.2, 眺Ref.current.s) }, true); };
+  const whole = () => 動かす({ x: MAPW / 2, y: MAPH / 2, s: 0.30 }, true);
 
   /* ---------------------------------------------------------- 政務 */
   const runCommand = (castleId, cmd, genId) => {
@@ -3752,7 +3773,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         <div className="mapwrap" ref={wrapRef}
           onMouseDown={onDown} onMouseMove={onMove} onMouseUp={風雲の押し} onMouseLeave={() => (drag.current = null)}
           onTouchStart={onDown} onTouchMove={onMove} onTouchEnd={風雲の押し} onTouchCancel={onCancel}
-          onWheel={(e) => { if (e.target === cvRef.current) zoom(e.deltaY < 0 ? 1.12 : 0.89); }}>
+          onWheel={(e) => { if (e.target === cvRef.current) zoom(e.deltaY < 0 ? 1.12 : 0.89, true); }}>
           <canvas ref={cvRef} style={{ width: "100%", height: "100%", display: "block", touchAction: "none" }} />
           {/* 釦の列は、全土図を畳んでいるあいだは下の端まで使う（css の .mapctl.l は全土図の分を空けて詰める） */}
           {/* 全体図の下に「組織」（家中の組織の木）と「身の上」（自分と自隊）を置く（遊ぶ人の申し出：「左の全体図の下あたりで
@@ -3878,7 +3899,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       <div className="mapwrap" ref={wrapRef}
         onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => (drag.current = null)}
         onTouchStart={onDown} onTouchMove={onMove} onTouchEnd={onUp} onTouchCancel={onCancel}
-        onWheel={(e) => { if (e.target === cvRef.current) zoom(e.deltaY < 0 ? 1.12 : 0.89); }}>
+        onWheel={(e) => { if (e.target === cvRef.current) zoom(e.deltaY < 0 ? 1.12 : 0.89, true); }}>
         <canvas ref={cvRef} style={{ width: "100%", height: "100%", display: "block", touchAction: "none" }} />
         {/* 上の帯（天下の触れ）。天下分け目・号令・惣無事令を、地図の上に重ねて出す。
             号令と惣無事令は、もとは発しても戦国記に一行残るだけで、地図は何も変わらなかった

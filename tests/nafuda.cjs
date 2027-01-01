@@ -125,8 +125,10 @@ const openFaction = async (nm) => {
   確('城の名が実際に書かれている', 名札.length >= 10, `${名札.length}件（書かれた字は全部で ${字.length}件）`);
 
   // ── 一、名札の揃えと置き場が食い違わない
-  const 印の所 = new Map(CASTLES.map((c) => [c.name, window.__地図.画面(px(c.lon), py(c.lat))]));
-  const 合うか = (r) => { const [x] = 印の所.get(r.文); return r.下 === 'alphabetic' && (r.揃 === 'center' ? Math.abs(r.x - x) < 1 : r.揃 === 'left' ? r.x > x + 3 : r.揃 === 'right' ? r.x < x - 3 : false); };
+  /* 同じ名の城が二つある（岩屋城は美作と筑前）。名の板は画面より広く描くので、どちらも書かれることがある。書かれた字に近いほうの印と照らす */
+  const 印の所 = new Map(); for (const c of CASTLES) 印の所.set(c.name, [...(印の所.get(c.name) || []), window.__地図.画面(px(c.lon), py(c.lat))]);
+  const 近い印 = (r) => 印の所.get(r.文).reduce((a, b) => (Math.hypot(a[0] - r.x, a[1] - r.y) <= Math.hypot(b[0] - r.x, b[1] - r.y) ? a : b));
+  const 合うか = (r) => { const [x] = 近い印(r); return r.下 === 'alphabetic' && (r.揃 === 'center' ? Math.abs(r.x - x) < 1 : r.揃 === 'left' ? r.x > x + 3 : r.揃 === 'right' ? r.x < x - 3 : false); };
   const 外れ = 名札.filter((r) => !合うか(r)), 揃 = ['center', 'left', 'right'].map((v) => `${v} ${名札.filter((r) => r.揃 === v).length}`);
   確('城の名は、揃えに見合う所に書かれる（上と下は中央揃え・右は左揃え・左は右揃え）', 名札.length > 0 && 外れ.length === 0,
     `${揃.join('　')}${外れ.length ? `　外れ：${外れ.slice(0, 4).map((r) => `${r.文} ${r.揃}/${r.下}`).join('・')}` : ''}`);
