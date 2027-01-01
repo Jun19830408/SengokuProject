@@ -1008,7 +1008,9 @@ export function resolveOffscreen(prev, armyId, castleId) {
     } else if (atkWon) {
       army.sieging = true;
       s.sieges = [...s.sieges.filter((x) => x.castleId !== castle.id), { castleId: castle.id, armyId: army.id, months: 0, decided: null }];
-      方面の報せ(s, army, `${castle.name}を囲んだ（城兵${fmt(castle.local)}人・寄せ手${fmt(army.men)}人）。`
+      /* 報せの城兵は、城に籠る全員（城の兵と、城にいる将の手勢）の数で書く */
+      const 城方 = castle.local + dGens2.reduce((a, x) => a + Math.max(0, x.retinue || 0), 0);
+      方面の報せ(s, army, `${castle.name}を囲んだ（城兵${fmt(城方)}人・寄せ手${fmt(army.men)}人）。`
         + `兵糧が尽きるか、城兵が崩れるまで囲みを続ける。`);
     } else {
       const 帰 = withdrawArmy(s, army);        // 出陣元が奪われていても、必ずどこかの自領へ戻す
