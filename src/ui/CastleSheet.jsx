@@ -22,8 +22,9 @@ import { canHoldCastle } from "../core/rank.js";
 import { 基準値, 売値, 相場, 買値 } from "../data/market.js";
 import { diploStat } from "../core/rank.js";
 import { 主家 } from "../core/state.js";
-import { 城の寄親, 守りの寄親 } from "../core/inin.js";
+import { 城の寄親, 守りの寄親, 守りを旗頭に任せるか } from "../core/inin.js";
 import { 囲みの様子, 囲んでいる様子, 城に在る軍, 蔵の限り } from "../core/kakomi.js";
+import { 風雲の城攻めか } from "../hitori/fuun.js";
 import { is架空 } from "../core/house.js";
 import { 特殊勢力の可否 } from "../core/town.js";
 import { 家の水軍, 水軍衆の札, 衆の縁書き } from "./Suigun.jsx";
@@ -234,8 +235,8 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
       {(() => {
         const 味方か = (st, a, b) => a === b
           || ["同盟", "不可侵", "従属", "臣従"].includes(relOf(st, a, b).state);
-        const 様 = 囲みの様子(g, c, { 守りの寄親, 月数: marchMonthsOf, 味方か });
-        const 攻 = 囲んでいる様子(g, c, g.player, { 月数: marchMonthsOf, 見える: (st, x) => canSee(st, x) });
+        const 様 = 囲みの様子(g, c, { 守りの寄親, 守りを旗頭に任せるか, 月数: marchMonthsOf, 味方か, 盤で戦うか: 風雲の城攻めか });
+        const 攻 = 囲んでいる様子(g, c, g.player, { 月数: marchMonthsOf, 見える: (st, x) => canSee(st, x), 盤で戦うか: 風雲の城攻めか });
         /* 城の下に立っている軍（GDD 6.4 / 9.2）。城の兵とは別のものである。 */
         const 在 = 城に在る軍(g, c, { 味方か });
         if ((!様 || !(c.faction === g.player || isVassal(g, g.player, c.faction))) && !攻 && !在.length) return null;
@@ -274,7 +275,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
               </div>
               {様.寄せ手 && 様.寄せ手.強攻 && (
                 <div style={{ ...行, color: "#B0483C" }}>
-                  寄せ手は城方の二倍を超えている。月に四割五分の目で攻めかかってくる（一度で落ちる見込み{Math.round((様.寄せ手.強攻の見込み || 0) * 100)}％）
+                  {様.寄せ手.盤で戦う ? "寄せ手は、将の器量も込めて城方の二倍を超える。" : "寄せ手は数で押せる（将の器量も込めて、城方の二.七倍を超える）。"}{様.寄せ手.月の目 ? "月に四割五分の目で攻めかかってくる。" : ""}一度の力攻めで落ちる見込み{Math.round((様.寄せ手.強攻の見込み || 0) * 100)}％
                 </div>
               )}
               {様.後詰ら.length > 0 ? (
@@ -357,7 +358,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
               )}
               {攻.強攻 && (
                 <div style={{ ...行, color: "#3E7A3A" }}>
-                  数で押せる（城方の二倍を超える）。月に四割五分の目で攻めかかる（一度で落とせる見込み{Math.round((攻.強攻の見込み || 0) * 100)}％）
+                  {攻.盤で戦う ? "将の器量も込めて、城方の二倍を超える。" : "数で押せる（将の器量も込めて、城方の二.七倍を超える）。"}{攻.月の目 ? "月に四割五分の目で攻めかかる。" : ""}一度の力攻めで落とせる見込み{Math.round((攻.強攻の見込み || 0) * 100)}％
                 </div>
               )}
               {攻.後詰ら.length > 0 && (

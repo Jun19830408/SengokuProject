@@ -1,5 +1,5 @@
 import { ambushChance } from "../core/ambush.js";
-import { 強攻の比, 強攻の見込み, 囲みの食い, 蔵の限り } from "../core/kakomi.js";
+import { 城を押す比, 数で押せるか, 強攻の見込み, 囲みの食い, 蔵の限り } from "../core/kakomi.js";
 import { 売値 } from "../data/market.js";
 import { 自立に入る城, 自立する } from "../core/jiritsu.js";
 import { 城の上がり, 大身の割, 蔵の目減り } from "../core/keizai.js";
@@ -36,7 +36,7 @@ import { 忠誠 } from "../core/rank.js";
 import { isVassal, underMyBanner, 援けに着く, 本拠を追う, 奪われた本領を繕う, 旗の下を検め直す, 軍の道, 同じ旗の下 } from "../core/state.js";
 import { 残りの道のり, ひと月の道のり } from "../core/gotsume.js";
 import { 攻めの腰, 出せる軍の数, 気風, 治めの腰 } from "../core/kiryou.js";
-import { 城攻めの比, 野で当たる比, 連戦の余り, 将の利 } from "../core/shussei.js";
+import { 城攻めの比, 野で当たる比, 連戦の余り } from "../core/shussei.js";
 import { 惣無事令を発する, 応諾を決める, 問われる家, 朝敵か, 朝敵を検め直す, 問い直しの間 } from "../core/sobuji.js";
 import { 済んだ号令を片づける } from "../core/gourei.js";
 import { 分け目を進める, 挑める見込み } from "../core/wakeme.js";
@@ -1483,7 +1483,7 @@ export function advanceMonth(prev, g) {
           }
           continue;
         }
-        /* 数で押せるなら強攻する（城方の二倍を超えたとき）。落ちるかどうかは、盤の上の城攻めと
+        /* 数で押せるなら強攻する（城方の二.七倍を超えたとき）。落ちるかどうかは、盤の上の城攻めと
            同じ見込みで決める（core/kakomi.js 強攻の見込み）。もとは一.六倍で攻めかかり、そのたびに
            城兵を四割ずつ削って、百五十を割れば落としていた――一.六倍の寄せ手が、数か月のうちに
            どの城も落とせた。損は、落とせば寄せ手が一割から一割八分、しくじれば一割五分から二割三分
@@ -1492,12 +1492,13 @@ export function advanceMonth(prev, g) {
            しくじったときの損は、もとは二割から三割であったが、一割五分から二割三分に改めた
            （engine.js 日の引き際――上田合戦の徳川勢（七千余とされる）の討たれた者は、真田信幸の書状に
            千三百余、『三河物語』では三百ほどとする解説もある。この盤では、強攻に敗れた寄せ手は囲みに移る） */
-        const 寄せの将 = (bes.gens || []).map((id) => s.generals.find((x) => x.id === id)).filter(Boolean);
-        const 押す比 = bes.men * 将の利(寄せの将) / Math.max(1, dMen2);
-        if (押す比 > 強攻の比 && Math.random() < 0.45) {
-          /* 風雲モード：主人公の上司が寄せ手にいるか、囲まれた城に籠っている強攻は、ここで裁かずに積み、
-             地図画面が城の盤を開いて主人公を足軽として出す（ui/MapScreen.jsx 風雲の城攻め） */
-          if (s.風雲 && 風雲の城攻めか(s, bes, cs)) {
+        const 押す比 = 城を押す比(s, [bes], dMen2);
+        /* 風雲モード：主人公の上司が寄せ手にいるか、囲まれた城に籠っている強攻は、ここで裁かずに積み、
+           地図画面が城の盤を開いて主人公を足軽として出す（ui/MapScreen.jsx 風雲の城攻め）。攻めかかる目安は
+           二倍のまま（core/kakomi.js 盤で戦う強攻の比） */
+        const 盤で戦う = !!s.風雲 && 風雲の城攻めか(s, bes, cs);
+        if (数で押せるか(押す比, !!cs.出城, 盤で戦う) && Math.random() < 0.45) {
+          if (盤で戦う) {
             s.風雲の城攻め = [...(s.風雲の城攻め || []), { castleId: cs.id, armyId: bes.id }];
             continue;
           }
