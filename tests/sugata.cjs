@@ -7,7 +7,9 @@
          土地の元のある城（tests/ba/s_*.json）は実際の縄張りで比べる
      二　城防：城防が十上がると増える堅さの添え書きが、実際に組み直した城の差と合う。出城を構えた城は、出城の門も並ぶ
      三　城の帳の釦：自家の城は開ける。よその家の城は、偵察して一年のうちは開け、していなければ押せない。風雲の「見るだけ」の帳も同じ
-     四　開け閉め：開くと、縄張りの要目と門の表が出る。閉じると、次の合戦へ盤も土地も残さない */
+     四　開け閉め：開くと、縄張りの要目と門の表が出る。閉じると、次の合戦へ盤も土地も残さない
+     五　戻り口：「← 戻る」で城の帳へ、「地図へ戻る」で帳も閉じて地図へ。画面は帳（縦に繰る枠）の外に出し、釦は携帯の時計の帯と
+         下の横棒を避けて置く（遊ぶ人の申し出：「一度見ると元のマップに戻れません。早急に戻れるように…戻るボタンを設置してください」） */
 const fs = require('fs'), path = require('path');
 const { JSDOM } = require('jsdom');
 const dom = new JSDOM('<!doctype html><html><body><div id="r"></div></body></html>', { pretendToBeVisual: true, url: 'http://localhost/' });
@@ -68,9 +70,10 @@ console.log('── 二　城防');
 (async () => {
   const 文 = () => document.body.textContent.replace(/\s+/g, ' '), 待つ = async (ms) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
   const 姿の釦 = () => [...document.querySelectorAll('.sheet button')].find((b) => /城の姿と城門/.test(b.textContent));
+  let 閉じた = 0;
   const 帳 = async (g, castle, 見るだけ, 見) => {
     const root = createRoot(document.getElementById('r'));
-    await act(async () => { root.render(React.createElement(CastleSheet, { g, castle, land: false, tab: '内政', setTab: () => {}, onClose: () => {}, 見るだけ })); });
+    await act(async () => { root.render(React.createElement(CastleSheet, { g, castle, land: false, tab: '内政', setTab: () => {}, onClose: () => { 閉じた++; }, 見るだけ })); });
     await 見(); await act(async () => { root.unmount(); });
   };
   console.log('── 三　城の帳の釦');
@@ -94,12 +97,22 @@ console.log('── 二　城防');
       確(`${題}：平らな図に、門の名と堅さの札が立つ`, 表.every((v) => 書いた字.includes(`${v.名}　${v.堅.toLocaleString('ja-JP')}`)), `${書いた字.length}字列`);
       確(`${題}：登りと矢倉の欄が埋まる（「…」が残らない）`, !!窓 && !t.includes('…'));
       if (元) 確('この試験の頁は立体を描けないので、そのわけを添えて平らな図のまま見られる', /立体の眺めを描けません/.test(t), t.slice(0, 200).slice(-90));
-      await act(async () => { [...窓.querySelectorAll('button')].find((b) => /戻る/.test(b.textContent)).click(); });
-      確(`${題}：戻ると城の帳に帰る`, !document.querySelector('.sugata') && !!document.querySelector('.sheet'));
+      const 戻る = (字) => [...document.querySelectorAll('.sugata button')].find((b) => b.textContent.trim() === 字);
+      確(`${題}：戻り口が二つあり、画面は城の帳（繰る枠）の外にある`, !!戻る('← 戻る') && !!戻る('地図へ戻る') && !窓.closest('.sheet'));
+      const 前 = 閉じた; await act(async () => { 戻る('← 戻る').click(); });
+      確(`${題}：「← 戻る」で城の帳に帰る`, !document.querySelector('.sugata') && !!document.querySelector('.sheet') && 閉じた === 前);
       確(`${題}：閉じたあと、盤も土地も残らない`, H.実の場 === null && H.terrainAt(FIELD.w / 2, FIELD.h / 2) !== undefined);
     });
   }
   場を据え置く(城の場の名('kiyosu'), null);
+
+  console.log('── 五　戻り口');
+  for (const 見るだけ of [false, true]) await 帳(s, 自, 見るだけ, async () => {
+    await act(async () => { 姿の釦().click(); }); await 待つ(60); const 前 = 閉じた, b = [...document.querySelectorAll('.sugata button')].find((x) => x.textContent.trim() === '地図へ戻る'); if (b) await act(async () => { b.click(); });
+    確(`「地図へ戻る」で、城の画面も城の帳も閉じる（${見るだけ ? '風雲の見るだけの帳' : '自家の城の帳'}）`, !!b && !document.querySelector('.sugata') && 閉じた === 前 + 1);
+  });
+  const 文の元 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'ShiroSugata.jsx'), 'utf8');
+  確('上の帯は時計の帯の下から、下の釦は横棒の上に置く（端の余白を見ている）', /padding: `calc\(env\(safe-area-inset-top, 0px\) \+ 13px\)/.test(文の元) && /max\(7px, env\(safe-area-inset-bottom, 0px\)\)/.test(文の元));
 
   確('画面の誤りが出ていない', errs.length === 0, errs[0] || '');
   console.log(咎.length ? `\nエラー: ${咎.join('／')}` : '\nエラー: なし');

@@ -190,12 +190,14 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
     .filter((x) => x.可.ok || x.d < 260);
 
   return (
+    <>
+    {/* 城の姿の画面は、帳（縦に繰る枠）の外に出す。繰る枠の中に置くと、携帯の Safari では枠の形に切り取られて、上の「戻る」が見えなくなるおそれがある */}
+    {姿 && open && <城の姿 g={g} castle={c} land={land} onClose={() => set姿(false)} on地図へ={() => { set姿(false); onClose(); }} />}
     <div className="sheet" onMouseDown={stop} onMouseUp={stop} onTouchStart={stop} onTouchEnd={stop} onWheel={stop}
       style={land ? {
         left: "auto", right: 0, top: 0, bottom: 0, width: 390, maxHeight: "100%",
         borderRadius: 0, borderTop: "none", borderLeft: `1px solid ${U.line}`, boxShadow: "-6px 0 24px rgba(0,0,0,.10)",
       } : undefined}>
-      {姿 && open && <城の姿 g={g} castle={c} land={land} onClose={() => set姿(false)} />}
       <div className="sheet-h">
         <button className="btn sm" onClick={onClose}>← 戻る</button>
         <span className="mn" style={{ fontSize: 22 }}>{c.name}</span>
@@ -2064,6 +2066,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
         </div>
       </div>
     </div>
+    </>
   );
 }
 

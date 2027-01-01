@@ -7,7 +7,9 @@
      縄張りと門の堅さ … battle/castleMap.js buildCastleMap（実際の縄張りのある城は battle/nawabari.js）
      土地と据え所     … battle/jitsu/shiroba.js 城の野を組む。土地の元が手もとに無ければ取り寄せる（battle/jitsu/michiba.js）
      立体の眺め       … battle/jitsu/enkin.js。組み終わるまでは、平らな縄張りの図と数字を先に出す
-   開けるのは、城の帳（ui/CastleSheet.jsx）が内情を出す城だけ（自家の城・偵察して一年のうちの城・忍びの里を味方にしているとき）。 */
+   開けるのは、城の帳（ui/CastleSheet.jsx）が内情を出す城だけ（自家の城・偵察して一年のうちの城・忍びの里を味方にしているとき）。
+   戻り口は二つ。上の「← 戻る」は城の帳へ、下の「地図へ戻る」は帳も閉じて地図へ。どちらも、携帯の時計の帯と切り欠き・下の横棒を避けて置く
+   （遊ぶ人の申し出：「一度見ると元のマップに戻れません」。もとは上の端の小さな釦ひとつで、全画面で開いた携帯では時計の帯の下に入ってしまう置き方だった） */
 import React, { useEffect, useRef, useState } from "react";
 import { U, fmt, clamp } from "../core/util.js";
 import { buildCastleMap, layoutCastleField, setBattleMap, axisOf, fromUV, gatePos, inLayer } from "../battle/castleMap.js";
@@ -133,6 +135,8 @@ function 平面を描く(cv, m, 選) {
   札を置く(c, 札ら, (q) => [X(q.x), Y(q.y) - 4], ww, hh, 選, 46);
 }
 
+/* 画面の左右の端の余白。横に持った携帯の切り欠きを避ける */
+const 端 = (側) => `max(10px, env(safe-area-inset-${側}, 0px))`;
 const 二コマ = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
 /* 城を組む。元 … 土地の元（無ければ null。そのときは四角の縄張りで、城攻めも同じ） */
@@ -150,7 +154,7 @@ function 城を据える(castle, 縄, 元) {
   return m;
 }
 
-export function 城の姿({ g, castle, land, onClose }) {
+export function 城の姿({ g, castle, land, onClose, on地図へ }) {
   const 宿 = useRef(null), 上 = useRef(null), 図 = useRef(null), 枠 = useRef(null), 遠 = useRef(null), 初 = useRef(null);
   const cam = useRef({ x: 0, y: 0, s: 0.3 }), 向 = useRef(0), 選 = useRef(null), 動いた = useRef(0);
   const 指 = useRef({ 点: new Map(), 捻: null, 動: 0 });
@@ -257,10 +261,12 @@ export function 城の姿({ g, castle, land, onClose }) {
   const 敷 = { position: "absolute", inset: 0 }, 広 = { width: "100%", height: "100%" }, 見出 = { fontWeight: 400 }, 右 = { textAlign: "right" };
 
   return (
-    <div className="sugata" onMouseDown={止める} onTouchStart={止める} onWheel={止める}
-      style={{ position: "fixed", inset: 0, zIndex: 400, background: "#FBF8F0", color: U.text, display: "flex", flexDirection: "column" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderBottom: `1px solid ${U.line}`, flexWrap: "wrap" }}>
-        <button className="btn sm" onClick={onClose}>← 戻る</button>
+    <div className="sugata" onMouseDown={止める} onMouseUp={止める} onTouchStart={止める} onTouchEnd={止める} onWheel={止める}
+      style={{ position: "fixed", inset: 0, zIndex: 400, touchAction: "pan-y", background: "#FBF8F0", color: U.text, display: "flex", flexDirection: "column" }}>
+      {/* 上の帯の中身は、時計の帯・切り欠きの下から始める。左上の版の札（tools/shisaku.cjs）にも掛からないよう、上に少し空ける */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flex: "0 0 auto", borderBottom: `1px solid ${U.line}`, flexWrap: "wrap",
+        padding: `calc(env(safe-area-inset-top, 0px) + 13px) ${端("right")} 7px ${端("left")}` }}>
+        <button className="btn" style={{ minHeight: 38 }} onClick={onClose}>← 戻る</button>
         <span className="mn" style={{ fontSize: 20 }}>{castle.name}</span>
         <span className="pill" style={{ background: 家.color }}>{家.name}</span>
         <span style={{ fontSize: 12, color: U.dim }}>{構 ? `${構.構}・${構.縄張}　曲輪${構.段}　門${構.門}　矢倉${構.矢倉}` : ""}</span>
@@ -281,7 +287,8 @@ export function 城の姿({ g, castle, land, onClose }) {
           </div>
           {方 && <div style={{ position: "absolute", left: 6, bottom: 6, fontSize: 11, color: "#3A3626", background: "rgba(255,255,255,.84)", borderRadius: 4, padding: "2px 6px" }}>手前が{方}</div>}
         </div>
-        <div style={{ flex: land ? "0 0 400px" : 1, minHeight: 0, overflowY: "auto", padding: "10px 12px", borderLeft: land ? `1px solid ${U.line}` : "none" }}>
+        <div style={{ flex: land ? "0 0 400px" : 1, minHeight: 0, display: "flex", flexDirection: "column", borderLeft: land ? `1px solid ${U.line}` : "none" }}>
+         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: land ? `10px ${端("right")} 10px 12px` : "10px 12px" }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
             <b style={{ fontSize: 15 }}>城門</b>
             <span style={{ fontSize: 13 }}>城防 <b>{Math.round(castle.def)}</b> / 100</span>
@@ -306,6 +313,10 @@ export function 城の姿({ g, castle, land, onClose }) {
           <div style={{ fontSize: 11, color: U.dim, marginTop: 10, lineHeight: 1.7 }}>
             堅さが尽きると門が破れる。登りは、門の外およそ{登りの隔 / 2}mの所からの高さの差。矢倉は、門の前に矢の届く数。
           </div>
+         </div>
+         <div style={{ flex: "0 0 auto", borderTop: `1px solid ${U.line}`, padding: `7px ${land ? 端("right") : "10px"} max(7px, env(safe-area-inset-bottom, 0px)) 10px` }}>
+           <button className="btn dark" style={{ width: "100%", minHeight: 44, fontSize: 15, fontWeight: 600 }} onClick={on地図へ || onClose}>地図へ戻る</button>
+         </div>
         </div>
       </div>
     </div>
