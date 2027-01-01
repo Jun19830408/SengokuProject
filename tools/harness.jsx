@@ -7,13 +7,18 @@ import App from "../src/index.jsx";
 export { React, createRoot, act, App };
 export { SeaScreen, 海戦を仕立てる } from "../src/ui/SeaScreen.jsx";
 export { CastleSheet } from "../src/ui/CastleSheet.jsx";
+export { 城の姿, 城を組む, 門の表 } from "../src/ui/ShiroSugata.jsx";
+export { 城の場の名, 城の野を組む } from "../src/battle/jitsu/shiroba.js";
+export { 場を据え置く } from "../src/battle/jitsu/michiba.js";
 export { GeneralList } from "../src/ui/panels.jsx";
 export { css } from "../src/ui/css.js";
 export { BattleScreen, 早送りの速さ } from "../src/ui/BattleScreen.jsx";
 export { MapScreen } from "../src/ui/MapScreen.jsx";
+export { 地図を取り寄せる, 地図の報せ, 地図は整ったか, 地図は読めぬか, 地図を描く, 名を置く, 城の丸, 町の所ら, 道の上, 行く手, 焼き as 地図の焼き } from "../src/ui/zenkoku.js";
+export { GUN } from "../src/data/gun.js";
 export { 出陣前の問い } from "../src/ui/Shutsujin.jsx";
 export { 天下分け目の帳, 分け目の沙汰の帳 } from "../src/ui/panels.jsx";
-export { 攻め寄せる問い, MonthReport, 城を委ねる問い, 軍の帳, SortieDialog, ReinforceDialog } from "../src/ui/panels.jsx";
+export { 攻め寄せる問い, MonthReport, 城を委ねる問い, 軍の帳, SortieDialog, ReinforceDialog, SiegePanel, 号令の帳 } from "../src/ui/panels.jsx";
 // 盤をこしらえるための道具も差し出す。
 // 画面を延々と押して所定の局面まで持っていくのは当てにならないので、
 // 試験によっては盤を直に組み立て、記録として仕込んでから「続きから」で開く。
@@ -161,7 +166,7 @@ export { 分け目の野, 野を探す, 陣立てを敷く, 隊の間合い } fr
 export { 分け目の限り, 分け目の暮れ, 挑む直轄, 挑まれる版図, 再び挑める信用, 直轄の石高, 版図の石高, 石高の順, 並びの隣か, 天下分け目を挑めるか, 挑める家ら, 挑める見込み, 器量くらべ, 野を選ぶ側, 分け目の顔ぶれ, 分け目の兵, 分け目の備えを組む, 集結の月数, 天下分け目を起こす, 分け目を進める, 割譲できる城ら, 取る城を見立てる, 割譲の限り, 再び挑める月, 逃散の割, 野の見立て, 兵を逃散させる, 上下の縁を解く, 敗れた将の始末, 城を割譲する, 分け目の沙汰 } from "../src/core/wakeme.js";
 export { 分け目の盤を組む, 分け目の戦果 } from "../src/battle/wakemeikusa.js";
 export { 天下分け目の采配, 挑むか, AIの選ぶ野, 盤を開かずに裁く } from "../src/govern/aiWakeme.js";
-export { newRoster, rosterTake, rosterAdd, rosterSync, rosterSum, 長の名, 長の階, 組の鍵, 階の段, 取り立てるべき組, 組頭の働きを記す, 組頭の帳, 戦の跡, 戦の跡を記す, 名簿を繕う, 通し番号を据える, 組の番 } from "../src/core/roster.js";
+export { 城の損を分ける, newRoster, rosterTake, rosterAdd, rosterSync, rosterSum, 長の名, 長の階, 組の鍵, 階の段, 取り立てるべき組, 組頭の働きを記す, 組頭の帳, 戦の跡, 戦の跡を記す, 名簿を繕う, 通し番号を据える, 組の番 } from "../src/core/roster.js";
 export { makePromotion, 取り立てる, 子の器量 } from "../src/core/house.js";
 /* 音の座の様子（場面の曲が選ばれたか）。試験では音の座を作らないので、鳴りはせず曲名だけ見る */
 export { 音の設定 } from "../src/audio/oto.js";

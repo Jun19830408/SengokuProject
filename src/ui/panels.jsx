@@ -2415,6 +2415,10 @@ export function CampaignPanel({ g, camp, onAct }) {
 }
 
 
+/* 城に籠る兵の数。城の兵（地域家臣団）に、城にいる将の手勢を足す。全国マップの城の印に添える数・城の札の「兵数」と同じ数え方。
+   囲みの札・攻め寄せる先の一覧・号令の城の一覧は、もとは城の兵だけを出していた（葛尾城なら、千二百五十人の城が百二十人と出た） */
+const 城方の数 = (g, c) => c.local + g.generals.filter((x) => x.at === c.id && x.faction === c.faction && !x.captive).reduce((a, x) => a + (x.retinue || 0), 0);
+
 export function SiegePanel({ g, sg, onChoose }) {
   const [gate, setGate] = useState(false);
   const [kits, setKits] = useState({});
@@ -2428,7 +2432,7 @@ export function SiegePanel({ g, sg, onChoose }) {
       <div className="card">
         <div className="mn" style={{ fontSize: 21, marginBottom: 10 }}>{c.name}　包囲中（{sg.months}か月）</div>
         <div className="row"><span>攻め手（{g.factions[a.faction].name}）</span><span className="v">{fmt(a.men)}人／兵糧 {fmt(a.food)}石</span></div>
-        <div className="row"><span>守り手（{g.factions[c.faction].name}）</span><span className="v">{fmt(c.local)}人／兵糧 {fmt(c.food)}石</span></div>
+        <div className="row"><span>守り手（{g.factions[c.faction].name}）</span><span className="v">{fmt(城方の数(g, c))}人／兵糧 {fmt(c.food)}石</span></div>
         <div className="row"><span>城防／民忠／耐久</span><span className="v">{Math.round(c.def)} / {Math.round(c.min)} / {fmt(c.hp)}</span></div>
         <div className="row"><span>包囲率</span><span className="v">{sg.enc == null ? "―" : `${sg.enc}%`}
           {sg.enc != null && sg.enc < 75 ? <span style={{ color: U.dim, fontSize: 11 }}>　後詰が入り得る</span> : null}</span></div>
@@ -2655,7 +2659,7 @@ export function 攻め寄せる問い({ g, armyId, onClose, onGo, 篩 = null }) 
                   {g.factions[x.faction].name}</span>
                 <span className="num" style={{ color: U.dim, flex: 1, textAlign: "right" }}>
                   {(味方 || 間) && 援けの要る城か(g, x) ? <b style={{ color: "#B0483C" }}>【急】</b> : null}
-                  約{月}か月／城兵 {fmt(x.local)}{間 ? `（${間}）` : 味方 ? "（味方）" : ""}
+                  約{月}か月／城兵 {fmt(城方の数(g, x))}{間 ? `（${間}）` : 味方 ? "（味方）" : ""}
                 </span>
               </label>
             );
@@ -3188,7 +3192,7 @@ export function 号令の帳({ g, onSend, onClose }) {
                   <span className="mn" style={{ fontSize: 15, width: 118 }}>{c.name}</span>
                   <span style={{ color: U.dim }}>{c.kuni}</span>
                   <span className="num" style={{ color: U.dim, marginLeft: "auto" }}>
-                    城兵 {fmt(c.local)}／道のり {近}</span>
+                    城兵 {fmt(城方の数(g, c))}／道のり {近}</span>
                 </div>
               ))}
               {!選べる城.length && (

@@ -475,21 +475,34 @@ export function 軍の損を分ける(s, army, 損) {
   const 将ら = (army.gens || [])
     .map((id) => ((s || {}).generals || []).find((g) => g.id === id))
     .filter((g) => g && !g.captive);
+  const 引 = 損を配る(army, 将ら, 損, `arm-${army.id}`);
+  army.men = Math.max(0, army.local + 将ら.reduce((t, g) => t + Math.max(0, g.retinue || 0), 0));
+  return 引;
+}
+
+/* 城方の損（govern/war.js 着いた月の野戦）も、軍と同じ割で配る。城にいる将の手勢も、城の兵と並んで
+   戦っている。もとは地の兵からだけ引いていたので、手勢を抱えた城でも地の兵が先に尽き、落ちた城の
+   七割が、軍の着いたその月に落ちていた */
+export function 城の損を分ける(s, castle, 損) {
+  if (!castle || !(損 > 0)) return 0;
+  const 将ら = ((s || {}).generals || []).filter((g) => g.at === castle.id && g.faction === castle.faction && !g.captive);
+  return 損を配る(castle, 将ら, 損, `loc-${castle.id}`);
+}
+
+/* 持ち主（軍か城）の地の兵と、将ごとの手勢へ、損を頭数の割で配る。引いた人数を返す */
+function 損を配る(持ち主, 将ら, 損, 札) {
   const 直 = 将ら.reduce((t, g) => t + Math.max(0, g.retinue || 0), 0);
-  const 地 = Math.max(0, army.local || 0);
+  const 地 = Math.max(0, 持ち主.local || 0);
   const 総 = 地 + 直;
-  const 数え直す = () => {
-    army.local = Math.max(0, army.local || 0);
-    army.men = Math.max(0, army.local + 将ら.reduce((t, g) => t + Math.max(0, g.retinue || 0), 0));
-  };
-  if (総 <= 0) { army.local = 0; army.men = 0; return 0; }
+  持ち主.local = 地;
+  if (総 <= 0) return 0;
   const 引 = Math.min(Math.round(損), 総);
   let 地分 = Math.min(地, Math.round(引 * (地 / 総)));
   let 直分 = 引 - 地分;
   if (直分 > 直) { 地分 = Math.min(地, 地分 + (直分 - 直)); 直分 = 直; }
   if (地分 > 0) {
-    army.local = 地 - 地分;
-    if (army.rost && army.rost.length) rosterSync(army, "rost", army.local, `arm-${army.id}`);
+    持ち主.local = 地 - 地分;
+    if (持ち主.rost && 持ち主.rost.length) rosterSync(持ち主, "rost", 持ち主.local, 札);
   }
   if (直分 > 0) {
     let 残 = 直分;
@@ -509,6 +522,5 @@ export function 軍の損を分ける(s, army, 損) {
       if (g.rost && g.rost.length) rosterSync(g, "rost", Math.max(0, g.retinue || 0), `ret-${g.id}`);
     }
   }
-  数え直す();
   return 引;
 }

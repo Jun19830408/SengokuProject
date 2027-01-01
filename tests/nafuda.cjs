@@ -22,9 +22,14 @@
    縁は字そのものから描かれるので、ずれようがない。どちらも入れた。
 
    ここでは実際に地図を描かせ、書かれた字を一つ残らず控えて検める。
-   絵の見た目は機械には見えないが、「同じ種類の名札が、みな同じ揃えで
-   書かれているか」は見える。ずれていれば、揃えが二通りに割れる。 */
-const path = require('path');
+   絵の見た目は機械には見えないが、「名札の揃えと置き場が、食い違って
+   いないか」は見える。
+
+   いまの地図（ui/zenkoku.js 名を置く）は、城の名を、印の上・下・右・左の
+   空いた所へ置く。上と下なら中央揃え、右なら左揃え、左なら右揃えである。
+   もとは「みな同じ揃えか」を見ていたが、いまは「揃えに見合う所に置かれて
+   いるか」を見る。揃えが居座れば、置き場と食い違う。 */
+const path = require('path'), fs = require('fs'), zlib = require('zlib');
 const { JSDOM } = require('jsdom');
 const dom = new JSDOM('<!doctype html><html><body><div id="r"></div></body></html>',
   { pretendToBeVisual: true, url: 'http://localhost/' });
@@ -52,6 +57,7 @@ const ctxStub = new Proxy(台, {
         揃: t.textAlign, 下: t.textBaseline, 色: t.fillStyle, 縁: t.strokeStyle, 太: t.lineWidth });
     }
     if (p === 'fillRect') return (x, y, w, h) => 帳.push({ 手: 'fillRect', x, y, w, h, 色: t.fillStyle });
+    if (p === 'clearRect') return () => 帳.push({ 手: 'clearRect' });      // 一枚を描き始めた目印
     if (p in t) return t[p];
     return () => ({ addColorStop: () => {} });
   },
@@ -63,10 +69,15 @@ Object.defineProperty(dom.window.HTMLElement.prototype, 'clientHeight', { get() 
 dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
   return { left: 0, top: 0, width: 1200, height: 800, right: 1200, bottom: 800 };
 };
+/* 全国の地図の元と絵の札は、置き場から取り寄せる代わりに、試験に添えた写しを渡す。渡さないと「地図を待つ」眺めのままで、名が一つも書かれない */
+const 地図の元 = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'ba', 'zenkoku_moto.json.gz'))));
+global.Path2D = dom.window.Path2D = class { moveTo() {} lineTo() {} closePath() {} addPath() {} rect() {} arc() {} };
+global.Image = dom.window.Image = class { constructor() { this.width = this.height = 512; } set src(v) { setTimeout(() => this.onload && this.onload(), 1); } decode() { return Promise.resolve(); } };
+global.fetch = dom.window.fetch = async (u) => { if (!String(u).includes('moto.json')) throw new Error('試験では取り寄せない'); return { ok: true, json: async () => 地図の元 }; };
 const errs = []; console.error = (...a) => errs.push(String(a[0]).slice(0, 300));
 
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
-const { createRoot, act, App, React, CASTLES } = H;
+const { createRoot, act, App, React, CASTLES, px, py } = H;
 
 const 咎 = [];
 const 確 = (名, 可, 添 = '') => {
@@ -101,45 +112,44 @@ const openFaction = async (nm) => {
      多い。揃えが居座る不具合は、印を描いたあとの城から現れる。 */
   await openFaction('三好家');
   await click('この勢力で開始');
-  await flush();
+  for (let i = 0; i < 20; i++) await flush();      // 地図の控えは裏で少しずつ焼く。焼き上がって描き直すのを待つ
 
   確('地図が落ちずに描ける', errs.length === 0, errs[0] || '');
 
   const 城名 = new Set(CASTLES.map((c) => c.name));
-  const 字 = 帳.filter((r) => r.手 === 'fillText' || r.手 === 'strokeText');
+  /* 最後に描いた一枚だけを見る（大名を選ぶ画面や、所を合わせる前の一枚を混ぜない） */
+  const 枚 = []; for (const r of 帳) { if (r.手 === 'clearRect' || !枚.length) 枚.push([]); 枚[枚.length - 1].push(r); }
+  const 一枚 = 枚.filter((L) => L.filter((r) => 城名.has(r.文)).length >= 10).pop() || [];
+  const 字 = 一枚.filter((r) => r.手 === 'fillText' || r.手 === 'strokeText');
   const 名札 = 字.filter((r) => 城名.has(r.文));
   確('城の名が実際に書かれている', 名札.length >= 10, `${名札.length}件（書かれた字は全部で ${字.length}件）`);
 
-  // ── 一、同じ種類の名札が、みな同じ揃えで書かれる
-  const 揃 = [...new Set(名札.map((r) => `${r.揃}/${r.下}`))];
-  確('城の名は、みな同じ揃えで書かれる', 揃.length === 1,
-    揃.length === 1 ? 揃[0] : `揃えが ${揃.length}通りに割れた（${揃.join('　')}）`);
-  if (揃.length > 1) {
-    for (const v of 揃) {
-      const 例 = 名札.filter((r) => `${r.揃}/${r.下}` === v).slice(0, 4).map((r) => r.文);
-      console.log(`      ${v}：${例.join('・')}…`);
-    }
-  }
+  // ── 一、名札の揃えと置き場が食い違わない
+  const 印の所 = new Map(CASTLES.map((c) => [c.name, window.__地図.画面(px(c.lon), py(c.lat))]));
+  const 合うか = (r) => { const [x] = 印の所.get(r.文); return r.下 === 'alphabetic' && (r.揃 === 'center' ? Math.abs(r.x - x) < 1 : r.揃 === 'left' ? r.x > x + 3 : r.揃 === 'right' ? r.x < x - 3 : false); };
+  const 外れ = 名札.filter((r) => !合うか(r)), 揃 = ['center', 'left', 'right'].map((v) => `${v} ${名札.filter((r) => r.揃 === v).length}`);
+  確('城の名は、揃えに見合う所に書かれる（上と下は中央揃え・右は左揃え・左は右揃え）', 名札.length > 0 && 外れ.length === 0,
+    `${揃.join('　')}${外れ.length ? `　外れ：${外れ.slice(0, 4).map((r) => `${r.文} ${r.揃}/${r.下}`).join('・')}` : ''}`);
 
   // ── 二、名札は白帯ではなく、字と同じ字形の縁取りで読ませる
   const 縁 = 名札.filter((r) => r.手 === 'strokeText');
   const 塗 = 名札.filter((r) => r.手 === 'fillText');
   確('城の名には白い縁が添えてある', 縁.length > 0, `縁 ${縁.length}件／字 ${塗.length}件`);
   確('縁と字は、同じ所から描かれる（ずれようがない）',
-    塗.every((f) => 縁.some((k) => k.文 === f.文 && k.x === f.x && k.y === f.y)),
-    `${塗.length}件すべてに、同じ座標の縁がある`);
+    塗.every((f) => 縁.some((k) => k.文 === f.文 && k.x === f.x && k.y === f.y && k.揃 === f.揃)),
+    `${塗.length}件すべてに、同じ座標・同じ揃えの縁がある`);
   /* 名札の帯は、字を包める大きさ（幅二十以上・高さ十二〜二十四）である。
      地図の目（grid）も白い四角を塗るが、あれは一辺一、二の点にすぎない。
      大きさで見分ける。 */
-  const 白帯 = 帳.filter((r, i) => r.手 === 'fillRect'
+  const 白帯 = 一枚.filter((r, i) => r.手 === 'fillRect'
     && /255,\s*255,\s*255|#fff/i.test(String(r.色 || ''))
     && r.w >= 20 && r.h >= 12 && r.h <= 24
-    && 帳.slice(i + 1, i + 3).some((n) => (n.手 === 'fillText' || n.手 === 'strokeText') && 城名.has(n.文)));
+    && 一枚.slice(i + 1, i + 3).some((n) => (n.手 === 'fillText' || n.手 === 'strokeText') && 城名.has(n.文)));
   確('城の名の後ろに白帯を敷いていない', 白帯.length === 0, `${白帯.length}件`);
   if (白帯.length) for (const r of 白帯.slice(0, 6)) {
-    const i = 帳.indexOf(r);
+    const i = 一枚.indexOf(r);
     console.log(`      四角 色${r.色} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.w)}x${Math.round(r.h)}`
-      + ` → 次: ${帳.slice(i+1, i+3).map((n) => n.手 + (n.文 ? ':' + n.文 : '')).join(' , ')}`);
+      + ` → 次: ${一枚.slice(i+1, i+3).map((n) => n.手 + (n.文 ? ':' + n.文 : '')).join(' , ')}`);
   }
 
   // ── 三、間柄の印を書いたあと、揃えが元に戻る

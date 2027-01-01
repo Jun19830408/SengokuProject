@@ -2,7 +2,7 @@ import { captureChance, makePrisoner, takeAsPrisoner } from "../core/capture.js"
 import { canRecruit, loyaltyAfterRecruit, ruinedHouse } from "../core/house.js";
 import { marchMonthsOf, findPath, marchMonths, nodeById, roadBetween } from "../core/paths.js";
 import { minGarrison, stipendOf, 城主を据え替える, 寄騎に取れるか, 陣触れに応じる, 陣触れの届き, 国主を繕う, 旗頭を繕う } from "../core/rank.js";
-import { newRoster, rosterCut, rosterSync, rosterTake, 軍の損を分ける } from "../core/roster.js";
+import { newRoster, rosterCut, rosterSync, rosterTake, 城の損を分ける, 軍の損を分ける } from "../core/roster.js";
 import { atPeace, relOf, 主を探す, 風雲の城を取る勲功, 風雲で守られるか, 風雲の主の軍か } from "../core/state.js";
 import { clamp, fmt } from "../core/util.js";
 import { tryAmbush } from "../core/ambush.js";
@@ -1144,7 +1144,8 @@ export function resolveOffscreen(prev, armyId, castleId) {
     const 守の割 = atkWon ? 0.34 + 0.2 * r : 0.14 * r + 0.05;
     const dLoss = Math.round(dMen2 * 守の割);
     軍の損を分ける(s, army, aLoss);
-    castle.local = Math.max(0, castle.local - dLoss);
+    /* 城方の損は、城の兵と、城にいる将の手勢とで、頭数の割に負う（core/roster.js 城の損を分ける） */
+    城の損を分ける(s, castle, dLoss);
     /* 城方の後詰も同じ割で損を負う */
     let 後詰損 = 0;
     const 後詰の発った兵 = new Map(後詰ら.map((a) => [a.id, a.men]));
@@ -1176,7 +1177,8 @@ export function resolveOffscreen(prev, armyId, castleId) {
       後詰を始末する();
       army.sieging = true;
       s.sieges = [...s.sieges.filter((x) => x.castleId !== castle.id), { castleId: castle.id, armyId: army.id, months: 0, decided: null }];
-      方面の報せ(s, army, `${castle.name}を囲んだ（城兵${fmt(castle.local)}人・寄せ手${fmt(army.men)}人）。`
+      const 城方 = castle.local + dGens2.reduce((a, x) => a + Math.max(0, x.retinue || 0), 0);
+      方面の報せ(s, army, `${castle.name}を囲んだ（城兵${fmt(城方)}人・寄せ手${fmt(army.men)}人）。`
         + `兵糧が尽きるか、城兵が崩れるまで囲みを続ける。`);
     } else {
       後詰を始末する();

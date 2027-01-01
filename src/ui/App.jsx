@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect } from "react";
 import { initState } from "../core/state.js";
-import { buildTerrainCanvas } from "../core/terrainCanvas.js";
+import { 地図を取り寄せる } from "./zenkoku.js";
 import { SAVE_KEY, clearGame, loadGame, saveGame, 自動を逃がす, 記録の見出し, 記録を並べる } from "../save/save.js";
 import { DaimyoSelect } from "./DaimyoSelect.jsx";
 import { MapScreen } from "./MapScreen.jsx";
@@ -56,7 +56,7 @@ export default function App() {
   const [g, setG] = useState(null);
   const [saves, setSaves] = useState([]);
   const land = useLandscape();
-  const terrain = useMemo(() => (typeof document === "undefined" ? null : buildTerrainCanvas()), []);
+  useEffect(() => { 地図を取り寄せる(); }, []);      // 全国の地図は、題名の画面のあいだに取り寄せておく（ui/zenkoku.js）
 
   const 並べ直す = async () => setSaves(await 記録を並べる());
   useEffect(() => { 並べ直す(); }, []);
@@ -128,7 +128,7 @@ export default function App() {
     <KassenScreen land={land} onTitle={() => setScreen("title")} /></>);
   /* 風雲モード：仕える家を選ぶ。その家の本拠で、足軽として始める（hitori/fuun.js 風雲を始める） */
   if (screen === "fuun-select") return (<><style>{css}</style>
-    <DaimyoSelect 風雲 terrain={terrain} land={land} onBack={() => setScreen("title")}
+    <DaimyoSelect 風雲 land={land} onBack={() => setScreen("title")}
       onPick={(f, watch, lvl) => {
         const st = initState(f);
         st.level = lvl || "普通";
@@ -136,7 +136,7 @@ export default function App() {
         setG(st); setScreen("map");
       }} /></>);
   if (screen === "select") return (<><style>{css}</style>
-    <DaimyoSelect terrain={terrain} land={land} onBack={() => setScreen("title")}
+    <DaimyoSelect land={land} onBack={() => setScreen("title")}
       onPick={(f, watch, lvl) => {
         const st = initState(f);
         st.level = lvl || "普通";
@@ -144,7 +144,7 @@ export default function App() {
         setG(st); setScreen("map");
       }} /></>);
   return (<><style>{css}</style>
-    <MapScreen g={g} setG={setG} terrain={terrain} land={land} onSave={doSave}
+    <MapScreen g={g} setG={setG} land={land} onSave={doSave}
       saves={saves} onTitle={() => setScreen("title")} /></>);
 }
 

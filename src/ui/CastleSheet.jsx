@@ -28,6 +28,7 @@ import { 風雲の城攻めか } from "../hitori/fuun.js";
 import { is架空 } from "../core/house.js";
 import { 特殊勢力の可否 } from "../core/town.js";
 import { 家の水軍, 水軍衆の札, 衆の縁書き } from "./Suigun.jsx";
+import { 城の姿 } from "./ShiroSugata.jsx";
 import { 郡の石高ら, 城の郡ら, 郡の治め, 郡代の候補, 郡代の郡, 郡代の者, 郡代の割, 城の年貢の割 } from "../core/gun.js";
 
 /* ------------------------------------------------------------ 城詳細シート */
@@ -125,6 +126,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
      長くなるので、旗頭のことなのか、褒章関係なのかなど、トピックがわかり
      やすく工夫してほしい」であった。話の筋ごとに分ける。 */
   const [人事口, set人事口] = useState("城と知行");
+  const [姿, set姿] = useState(false);              // 城の姿と城門の画面を開いているか
   const [替え者, set替え者] = useState(null);       // 城替えで動かす者
   const [城替え探, set城替え探] = useState("");     // 城替えの行き先さがし
   const 人事の小口 = (() => {
@@ -193,6 +195,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
         left: "auto", right: 0, top: 0, bottom: 0, width: 390, maxHeight: "100%",
         borderRadius: 0, borderTop: "none", borderLeft: `1px solid ${U.line}`, boxShadow: "-6px 0 24px rgba(0,0,0,.10)",
       } : undefined}>
+      {姿 && open && <城の姿 g={g} castle={c} land={land} onClose={() => set姿(false)} />}
       <div className="sheet-h">
         <button className="btn sm" onClick={onClose}>← 戻る</button>
         <span className="mn" style={{ fontSize: 22 }}>{c.name}</span>
@@ -467,6 +470,10 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
               <span className="v">落ちたまま（城防をあと{橋の残り(c)}上げれば架け直す）</span>
             </>)}
           </div>
+          {/* 城攻めで使う城の姿と、城門ごとの数字（ui/ShiroSugata.jsx）。よその家の城は、内情が分かるあいだだけ開ける */}
+          <button className="btn" disabled={!open} style={{ width: "100%", marginTop: 10, opacity: open ? 1 : 0.55 }} onClick={() => set姿(true)}>
+            {open ? "城の姿と城門を見る" : "城の姿と城門（偵察すれば見られる）"}
+          </button>
           {!open && (
             <div style={{ fontSize: 12, color: U.dim, marginTop: 10, lineHeight: 1.6 }}>
               {見るだけ ? "内情は掴めていない。家が偵察すれば、一年のあいだ分かる。" : "内情は掴めていない。調略の「偵察」を行うか、忍びの里を味方につければ分かる。"}

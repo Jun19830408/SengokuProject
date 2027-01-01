@@ -6,6 +6,7 @@ import { FACTIONS } from "../data/factions.js";
 import { GENERALS } from "../data/generals.js";
 import { MAPH, MAPW, SEA_LABELS, px, py } from "../data/geo.js";
 import { REGIONS } from "../data/provinces.js";
+import { 地図の報せ, 地図を取り寄せる, 地図は整ったか, 地図は読めぬか, 古い下絵, 地図を待つ, 地図を描く } from "./zenkoku.js";
 /* 風雲モードで、家ごとに主人公が付く上司（若手の、一門でない将） */
 import { 風雲の上司表 } from "../hitori/fuun_joushi.js";
 
@@ -30,8 +31,12 @@ export function regionOf(fid) {
 }
 
 /* 風雲 … 風雲モードで仕える家を選ぶとき（大名としてではなく、その家の足軽として始める。見物は無い） */
+/* 大名選びの地図に渡す盤（はじめの持ち主） */
+const はじめの盤 = { castles: CASTLES.map((c) => ({ id: c.id, faction: c.faction, x: px(c.lon), y: py(c.lat) })), factions: FACTIONS };
+const 名の順 = [...CASTLES].sort((a, b) => b.koku - a.koku);
+
 export function DaimyoSelect({
- terrain, land, onBack, onPick, 風雲 = false }) {
+ land, onBack, onPick, 風雲 = false }) {
   const [level, setLevel] = useState("普通");
   const [region, setRegion] = useState("すべて");
   const [size, setSize] = useState("すべて");
@@ -40,10 +45,12 @@ export function DaimyoSelect({
   const [mv, setMv] = useState({ x: MAPW / 2, y: MAPH / 2, s: 1 });
   const drag = useRef(null);
   const cvRef = useRef(null);
+  const [地図の版, 版を進める] = useState(0);
+  useEffect(() => { 地図の報せ(() => 版を進める((n) => n + 1)); 地図を取り寄せる(); return () => 地図の報せ(null); }, []);
   // 地図の上で家々を色分けして示し、押した場所の家を選ぶ。
   useEffect(() => {
     const cv = cvRef.current;
-    if (!cv || !terrain) return;
+    if (!cv) return;
     const ctx = cv.getContext("2d");
     const W = cv.width, H = cv.height;
     ctx.clearRect(0, 0, W, H);
@@ -51,9 +58,12 @@ export function DaimyoSelect({
     const base = W / MAPW;                     // 全体が収まる倍率
     const k = base * mv.s;                     // いまの倍率
     const S = (wx, wy) => [(wx - mv.x) * k + W / 2, (wy - mv.y) * k + H / 2];
-    ctx.drawImage(terrain, 0, 0, MAPW, MAPH,
+    const 新 = 地図は整ったか(), 眺 = { x: mv.x, y: mv.y, s: k };
+    if (新) 地図を描く(ctx, 眺, W, H, 1, はじめの盤);
+    else if (!地図は読めぬか()) 地図を待つ(ctx, 眺, W, H);
+    else ctx.drawImage(古い下絵(), 0, 0, MAPW, MAPH,
       -mv.x * k + W / 2, -mv.y * k + H / 2, MAPW * k, MAPH * k);
-    // 版図を家の色で塗る（近い城の家に属するものとみなす）
+    // 版図を家の色で塗る（近い城の家に属するものとみなす。新しい地図は、郡ごとの持ち主で塗ってある）
     const cs = CASTLES.map((c) => {
       const [x, y] = S(px(c.lon), py(c.lat));
       return { x, y, col: (FACTIONS[c.faction] || {}).color || "#888",
@@ -62,7 +72,7 @@ export function DaimyoSelect({
     const cell = 6;
     const reach = 26 * (k / base);
     ctx.globalAlpha = 0.34;
-    for (let y = 0; y < H; y += cell) {
+    if (!新) for (let y = 0; y < H; y += cell) {
       for (let x = 0; x < W; x += cell) {
         let best = null, bd = 1e9;
         for (const c of cs) {
@@ -76,8 +86,8 @@ export function DaimyoSelect({
     }
     ctx.globalAlpha = 1;
     // 城。拡大すれば名も出す。
-    const big = mv.s > 1.8;
-    for (const c of CASTLES) {
+    const big = mv.s > 1.8, 置いた = [];
+    for (const c of 名の順) {
       const [x, y] = S(px(c.lon), py(c.lat));
       if (x < -30 || x > W + 30 || y < -30 || y > H + 30) continue;
       const on = open === c.faction;
@@ -91,6 +101,8 @@ export function DaimyoSelect({
         ctx.font = "600 11px 'Hiragino Sans',sans-serif";
         const nm = c.name;
         const w = ctx.measureText(nm).width;
+        if (!on && 置いた.some((q) => Math.abs(q[0] - x) < (q[1] + w) / 2 + 7 && Math.abs(q[2] - (y - r)) < 15)) continue;      // 重なる名は、寄るまで出さない（石高の多い城を先に置く）
+        置いた.push([x, w, y - r]);
         ctx.fillStyle = "rgba(255,255,255,.82)";
         ctx.fillRect(x - w / 2 - 3, y - r - 15, w + 6, 13);
         ctx.fillStyle = "#2A2A28"; ctx.fillText(nm, x - w / 2, y - r - 5);
@@ -111,14 +123,14 @@ export function DaimyoSelect({
         ctx.fillStyle = "#2A2A28"; ctx.fillText(nm, x - w / 2, y - 17);
       }
     }
-    ctx.fillStyle = "rgba(40,60,80,.5)";
+    ctx.fillStyle = 新 ? "rgba(226,240,246,.72)" : "rgba(40,60,80,.5)";
     ctx.font = `${Math.round(clamp(12 * mv.s, 11, 20))}px serif`;
     for (const q of SEA_LABELS) {
       const [x, y] = S(q.x, q.y);
       if (x < -40 || x > W + 40 || y < -20 || y > H + 20) continue;
       ctx.fillText(q.name, x - 20, y);
     }
-  }, [terrain, open, mv]);
+  }, [open, mv, 地図の版]);
 
   // 地図の操作。一本指でなぞれば動かし、二本指で拡げ縮めする。
   // 動かさずに離したときだけ、そこの大名を選ぶ。
@@ -225,7 +237,7 @@ export function DaimyoSelect({
   return (
     <div className="sp" style={{ height: "100dvh", overscrollBehavior: "none" }}>
       <div style={{ flex: 1, display: "flex", minHeight: 0, flexDirection: land ? "row" : "column" }}>
-        <div style={{ flex: 1, position: "relative", background: "#DDE4C8", overflow: "hidden",
+        <div style={{ flex: 1, position: "relative", background: 地図は読めぬか() ? "#DDE4C8" : "#4A7496", overflow: "hidden",
           touchAction: "none", overscrollBehavior: "none" }}>
           <canvas ref={cvRef} width={720} height={760}
             style={{ width: "100%", height: "100%", objectFit: "contain", cursor: "grab", touchAction: "none" }}

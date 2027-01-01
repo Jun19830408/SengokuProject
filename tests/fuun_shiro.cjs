@@ -43,6 +43,8 @@ const 確 = (名, 可, 添 = '') => { 書く(`  ${可 ? '○' : '★'} ${名}${�
 const 文 = () => document.body.textContent.replace(/\s+/g, ' ');
 const 帳 = () => document.querySelector('.sheet');
 const 釦の字 = () => [...document.querySelectorAll('.sheet button')].map((b) => b.textContent.trim());
+/* 見るだけの帳に出てよい釦は「戻る」と、城の姿と城門を見る釦（ui/ShiroSugata.jsx）の二つ。後のは自家の城か、偵察した城でだけ押せる */
+const 見る釦だけか = (押せる) => { const 字 = 釦の字(), 姿 = [...document.querySelectorAll('.sheet button')].filter((b) => /^城の姿と城門/.test(b.textContent.trim())); return 字.length === 2 && 字.some((x) => /戻る/.test(x)) && 姿.length === 1 && 姿[0].disabled === !押せる; };
 
 (async () => {
   const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 8)); }); };
@@ -59,7 +61,7 @@ const 釦の字 = () => [...document.querySelectorAll('.sheet button')].map((b) 
     const 将 = s.generals.find((x) => x.at === 城.id && x.faction === 'oda' && !x.captive);
     確('城にいる将の名が出る', !!将 && t.includes(将.name), 将 ? 将.name : 'なし');
     確('下知の欄（命令）は出ない', !t.includes('命令') && !釦.some((b) => ['内政', '軍事', '人事', '外交', '調略', '特殊勢力'].includes(b)), `釦：${釦.join('・')}`);
-    確('押せる釦は「戻る」だけ', 釦.length === 1 && /戻る/.test(釦[0]), `釦：${釦.join('・')}`);
+    確('釦は「戻る」と「城の姿と城門を見る」の二つだけ', 見る釦だけか(true), `釦：${釦.join('・')}`);
     確('「働ける者」の数は出さない', !t.includes('働ける者') && !t.includes('本月の務めは済んだ'));
     await act(async () => { root.unmount(); });
     /* 四　キャンペーンの帳は、これまでどおり */
@@ -94,7 +96,7 @@ const 釦の字 = () => [...document.querySelectorAll('.sheet button')].map((b) 
     await 押す(居);
     確('自家の城（主人公の居る城）を押すと、城の帳が開く', !!帳() && 帳().textContent.includes(居.name), 帳() ? 帳().textContent.slice(0, 30) : 'なし');
     確('帳には城の様子が出て、下知の欄は出ない', !!帳() && ['石高', '兵数', '所属武将'].every((k) => 帳().textContent.includes(k)) && !帳().textContent.includes('命令'));
-    確('押せる釦は「戻る」だけ', 釦の字().length === 1 && /戻る/.test(釦の字()[0]), 釦の字().join('・'));
+    確('釦は「戻る」と「城の姿と城門を見る」の二つだけ', 見る釦だけか(true), 釦の字().join('・'));
     await act(async () => { document.querySelector('.sheet button').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); }); await flush();
     確('「戻る」で閉じる', !帳());
     /* 別の自家の城。主人公の城から画面の内（四百歩の内）にあるものを選ぶ。無ければ、城を一つ自家へ移して確かめる */
@@ -115,12 +117,12 @@ const 釦の字 = () => [...document.querySelectorAll('.sheet button')].map((b) 
       確('よその家の城を押すと、その城の帳が開く（城と家の名が出る）', 出.includes(他.name) && 出.includes(他の家), 出.slice(0, 40) || 'なし');
       確('偵察していなければ、内情は伏せる（内情不明の札・兵力の内訳と所属武将は出ない）', 出.includes('内情不明') && 出.includes('内情は掴めていない') && !出.includes('兵力の内訳'));
       確('できない事を勧めない（調略の案内は出さない）', !出.includes('調略の「偵察」'));
-      確('下知の欄は出ず、押せる釦は「戻る」だけ', !出.includes('命令') && 釦の字().length === 1 && /戻る/.test(釦の字()[0]), 釦の字().join('・'));
+      確('下知の欄は出ず、押せる釦は「戻る」だけ（城の姿は、偵察するまで押せない）', !出.includes('命令') && 見る釦だけか(false), 釦の字().join('・'));
       /* 家が偵察していれば、キャンペーンと同じに内情が読める */
       盤 = structuredClone(盤); 盤.intel[他.id] = { y: 盤.year, m: 盤.month }; await 描く();
       const 出2 = 帳() ? 帳().textContent : '';
       確('家が偵察していれば、内情が読める', 出2.includes('偵察済み') && 出2.includes('兵力の内訳') && !出2.includes('内情は掴めていない'));
-      確('内情が読めても、下知の欄は出ない', !出2.includes('命令') && 釦の字().length === 1, 釦の字().join('・'));
+      確('内情が読めても、下知の欄は出ない（城の姿は見られるようになる）', !出2.includes('命令') && 見る釦だけか(true), 釦の字().join('・'));
       await 押す(居); 確('自家の城を押せば、その城に替わる', !!帳() && 帳().textContent.includes(居.name));
     }
     if (帳()) { await act(async () => { document.querySelector('.sheet button').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); }); await flush(); }
