@@ -923,6 +923,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     報せを待つRef.current = !月が替わる;
     setG((prev) => 月送り.時を進める(prev, g));
     if (月が替わる) setModal("report");
+    else setModal((m) => (m === "report" ? null : m));      // 前の報せを開いたまま進めても、報せの無い十日に空の窓を残さない
   };
   useEffect(() => {
     if (!報せを待つRef.current) return;

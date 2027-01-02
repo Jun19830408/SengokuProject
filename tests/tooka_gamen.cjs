@@ -122,6 +122,11 @@ const 静 = (家 = 'oda') => { const s = initState(家); s.armies = []; s.sieges
     確('支度を終えて発ったことは、十日の報せに出る', /軍勢の報せ/.test(文()) && /支度を終え/.test(文()), (文().match(/[^。]{0,24}支度を終え[^。]*。/) || ['—'])[0]);
     確('十日の報せには、領内と見通しの頁がない', !釦ら().some((b) => /^(領内|見通し)/.test(b.textContent.trim())));
     await rc('閉じる');
+    /* 前の報せを開いたまま進めても、報せの無い日に空の窓を残さない */
+    const r = 静(); r.旬 = 2; await 開く(r); await rc('次月へ'); await flush(); await flush(); for (let i = 0; i < 4; i++) if (!(await rc('断る'))) break;
+    const 月初 = /月初報告/.test(文()); await rc('10日へ'); await flush(); await flush(); for (let i = 0; i < 4; i++) if (!(await rc('断る'))) break;
+    確('月初報告を開いたまま進めても、報せの無い十日に空の窓は残らない', 月初 && (!/軍勢の報せ/.test(文()) || !/特に報せはない/.test(文())), /軍勢の報せ/.test(文()) ? '報せあり' : '窓なし');
+    await rc('閉じる');
     const q = 静(); await 開く(q); await rc('10日へ'); await flush(); await flush();
     確('報せることがなければ、窓は開かない', !/軍勢の報せ/.test(文()) && 送りの釦() === '20日へ');
 
