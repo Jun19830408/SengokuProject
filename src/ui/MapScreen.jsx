@@ -4423,7 +4423,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
                 </div>
                 <div style={{ fontSize: 12.5, lineHeight: 1.95, marginTop: 8 }}>
                   <b>{bv.castle.name}</b>へ兵を出せば、それは後詰ではなく<b>攻撃</b>です。
-                  着いた月に合戦が始まり、{f.name}とは<b>敵対</b>することになります。
+                  着いた時に合戦が始まり、{f.name}とは<b>敵対</b>することになります。
                 </div>
                 <div style={{ margin: "12px 0", padding: "10px 12px", background: "rgba(176,72,60,0.08)",
                   borderLeft: "3px solid #B0483C", fontSize: 12, lineHeight: 1.95 }}>

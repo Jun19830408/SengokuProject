@@ -796,7 +796,7 @@ export function SallyDialog({ g, castleId, foeId, onClose, onGo, 城下 }) {
         <div className="mn" style={{ fontSize: 21, marginBottom: 4 }}>{c.name}　討って出るか</div>
         <div style={{ fontSize: 12.5, color: U.dim, marginBottom: 10, lineHeight: 1.8 }}>
           {城下
-            ? <>敵の軍が城下に着き、同じ月に味方の援軍も着きました。
+            ? <>敵の軍が城下に着き、{十日刻みか(g) ? "味方の援軍も着いています" : "同じ月に味方の援軍も着きました"}。
               <b style={{ color: U.text }}>いま門を開けば、援軍とともに城下で迎え撃てます。</b><br />
               城に籠もったままでも構いませぬ。その場合、援軍だけで敵に当たります。</>
             : <>後詰が囲みの外に着きました。
