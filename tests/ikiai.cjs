@@ -173,6 +173,18 @@ function 局面(今川の兵 = 1200) {
       確('中立でも、こちらの城を攻めに来た軍とは当たる', 行き合いを拾う(s, 足).length === 1);
     }
     {
+      /* 間柄の中立な今川が、水野の刈谷城へ寄せる。水野と当家の間柄と、こちらの軍の用向きを替えて見る */
+      const 見る = (間, 余, 的) => { const s = 素(); s.relations[鍵('oda', 'imagawa')] = { trust: 40, state: '中立' };
+        s.relations[鍵('oda', 'mizuno')] = { trust: 60, state: 間, master: 間 === '従属' ? 'oda' : undefined };
+        軍(s, 'A', 'oda', 'narumi', 的, 1000, 余); 軍(s, 'B', 'imagawa', 'iwamura', 'kariya');
+        return 行き合いを拾う(s, new Map([['A', [全('narumi', 'iwamura')]], ['B', [全('iwamura', 'narumi')]]])).length; };
+      確('水野の城は刈谷城', 素().castles.find((c) => c.id === 'kariya').faction === 'mizuno');
+      確('従属の家の城へ寄せる軍とは、中立でも当たる', 見る('従属', {}, 'takato') === 1);
+      確('同盟の家の城へ寄せる軍とは、その城を援けに行く軍なら中立でも当たる', 見る('同盟', { 助勢: true, aid: 'mizuno' }, 'kariya') === 1);
+      確('同盟の家の城へ寄せる軍でも、ほかの用で行く軍とは当たらない', 見る('同盟', {}, 'takato') === 0);
+      確('約束の無い家の城へ寄せる軍とは、中立なら当たらない', 見る('中立', {}, 'takato') === 0);
+    }
+    {
       const s = 素(); 軍(s, 'A', 'oda', 'inuyama', 'iwamura'); 軍(s, 'B', 'imagawa', 'iwamura', 'narumi');
       const 足 = (b) => new Map([['A', [全('inuyama', 'iwamura')]], ['B', [b]]]);
       r = 行き合いを拾う(s, 足(全('iwamura', 'narumi')));

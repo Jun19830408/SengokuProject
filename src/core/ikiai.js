@@ -18,7 +18,7 @@
 import { ROADS } from "../data/roads.js";
 import { 重なる道 } from "../data/kasanari.js";
 import { nodeById } from "./paths.js";
-import { atPeace, relOf, 同じ旗の下, 援けに着く } from "./state.js";
+import { atPeace, relOf, 同じ旗の下, 旗の下か, 援けに着く } from "./state.js";
 
 /* 街道の番と向き。表の書きぶり（ROADS の並び）どおりに進むなら一、逆なら負の一 */
 const 道の番 = new Map();
@@ -46,16 +46,18 @@ const 重なり = (() => {
    進んだ。発 は、その軍が出た城を発つ一足の印（途中の城を通り抜けるのと見分ける） */
 export const 一足 = (u, v, 前, 後, 始, 終, 発 = false) => ({ u, v, 前, 後, 始, 終, 発 });
 
-/* 敵どうしか。約束のある家・同じ旗の下の家とは当たらない。間柄が中立のままでも、どちらかが相手の旗の下の城へ寄せているなら敵である */
+/* 敵どうしか。約束のある家・同じ旗の下の家とは当たらない。間柄が中立のままでも、次のどちらかなら敵である。
+     一、どちらかが、相手の身内（自家・臣従・従属の家）の城へ寄せている
+     二、同じ城へ、片方は寄せに、片方は援けに行く（同盟の家の求めに応じて出した加勢と、その城を攻める軍） */
 function 敵どうしか(s, a, b) {
   const fa = a.faction, fb = b.faction;
   if (fa === fb || 同じ旗の下(s, fa, fb) || atPeace(s, fa, fb) || atPeace(s, fb, fa)) return false;
   if (relOf(s, fa, fb).state === "敵対") return true;
-  const 寄せる先 = (x, 家) => {
-    const c = s.castles.find((y) => y.id === x.target);
-    return !!c && !援けに着く(s, x, c) && 同じ旗の下(s, 家, c.faction);
-  };
-  return 寄せる先(a, fb) || 寄せる先(b, fa);
+  const 身内か = (p, q) => 同じ旗の下(s, p, q) || 旗の下か(s, p, q) || 旗の下か(s, q, p);
+  const 先 = (x) => { const 城 = s.castles.find((y) => y.id === x.target); return { 城, 寄せる: !!城 && !援けに着く(s, x, 城) }; };
+  const A = 先(a), B = 先(b);
+  return (A.寄せる && 身内か(fb, A.城.faction)) || (B.寄せる && 身内か(fa, B.城.faction))
+    || (!!A.城 && A.城 === B.城 && A.寄せる !== B.寄せる);
 }
 
 /* 同じ側に立つか。同じ家・同じ旗の下のほか、同じ城を目当てに組んで出た約束のある家 */
