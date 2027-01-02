@@ -22,7 +22,7 @@ import { U, fmt, man, monthsBetween } from "../core/util.js";
 import { 入切, 音の設定, 音量, 解錠する } from "../audio/oto.js";
 import { 守りの割り付け, 割り付けの兵, 門の重み } from "../core/garrison.js";
 import { 元服の齢, 姫の役, 姫の枠, 姫の齢, 婚姻できるか, 婚姻の要る信用, 嫁がせられるか, 婚儀の礼, 使者の礼, 使える姫 } from "../core/hime.js";
-import { ARMS, MOB_POLICY, ROAD_SPEED } from "../data/roads.js";
+import { ARMS, MOB_POLICY } from "../data/roads.js";
 import { reinforceOffers, 運び賃, 遠征の兵糧, 留守の蓄え } from "../govern/war.js";
 import { canRecruit } from "../core/house.js";
 import { underMyBanner } from "../core/state.js";
@@ -108,10 +108,10 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
 
          約束のある他家（従属・同盟・不可侵）の城も、敵の城と同じ「［敵］」の札で並んでいた。救いに行く先が敵の城に
          見え、着いてからの扱いも攻めになっていたので、間柄の札で分け、危うければ自家の城と同じく先に並べる */
-      .map(({ x, m }) => {
+      .map(({ x, m, 道 }) => {
         const 味方 = underMyBanner(g, c.faction, x.faction);
         const 約束 = !味方 && atPeace(g, c.faction, x.faction) ? relOf(g, c.faction, x.faction).state : null;
-        return { x, m, 味方, 約束, 臣従: 味方 && x.faction !== c.faction,
+        return { x, m, 道, 味方, 約束, 臣従: 味方 && x.faction !== c.faction,
           peril: (味方 || !!約束) && 援けの要る城か(g, x) };
       })
       .sort((a, b) => (b.peril ? 1 : 0) - (a.peril ? 1 : 0) || a.m - b.m);
@@ -256,7 +256,9 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
      人足と馬と船を雇う費えであり、蔵の米ではなく主家の金蔵から出る。
      一城ごとには些少でも、全国から呼べば束になって効いてくる。 */
   const 賃 = (o) => 運び賃(o.指図 ? 加勢の総勢(o) : o.men, o.months + 陣中月);
-  const path = findPath(from, to);
+  /* 経路も、道中の月数と兵糧も、行き先の表と同じ道（実際に進む、通れる城だけを通る道。MapScreen 出陣の道）で出す。もとはどこを通ってもよい
+     最短の道で出していたので、鳴海から岩村へ出すのに、敵の清洲・岩倉・犬山を通る経路が見えていた。 */
+  const path = (行き先.find((o) => o.x.id === to) || {}).道 || findPath(from, to);
   /* 持たせる兵糧（GDD 7.3）。
 
      もとは一律に人数の六割であった。道の遠近を問わず同じだけしか持たないので、
@@ -297,7 +299,6 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
     + offers.filter((o) => aid[o.castleId]).reduce((a, o) => a + 賃(o), 0);
   const 手元金 = g.factions[g.player].gold;
   const 賃が足りぬ = 運び賃の総額 > 手元金;
-  const dist = path ? path.slice(1).reduce((a, n, i) => { const r = roadBetween(path[i], n); return a + (r ? r[2] / ROAD_SPEED[r[3]] : 10); }, 0) : 0;
   /* 約束を交わした相手の城を狙っていないか。
      進発を押したあとにも問いを出すが、押す前からここに出しておく。
      押してはじめて知らされるのでは、遅い。 */
@@ -372,7 +373,7 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
                 {nodeById(n).name}
               </span>
             );
-          }) : "経路なし"}　／　所要 約{Math.max(1, Math.ceil(dist / 300))}か月
+          }) : "経路なし"}　／　所要 約{道月}か月
         </div>
         {/* 海路を渡るなら、そう告げる（GDD 10章）。
 

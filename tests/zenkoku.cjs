@@ -21,7 +21,7 @@ const 数 = { 写す: 0, 引く: 0 }, 筆 = () => new Proxy({}, { set: () => tru
 dom.window.HTMLCanvasElement.prototype.getContext = function () { return this.__筆 || (this.__筆 = 筆()); };
 global.Path2D = dom.window.Path2D = class { moveTo() {} lineTo() {} closePath() {} addPath() {} rect() {} arc() {} };
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
-const { 地図を取り寄せる, 地図の報せ, 地図は整ったか, 地図は読めぬか, 地図を描く, 名を置く, 町の所ら, 印は, 城の丸, 道の上, 行く手, 地図の焼き: 焼き, CASTLES, TOWNS, ROADS, GUN, px, py, nodeById, initState } = H;
+const { 地図を取り寄せる, 地図の報せ, 地図は整ったか, 地図は読めぬか, 地図を描く, 名を置く, 町の所ら, 印は, 城の丸, 道の上, 行く手, 引く区間, 地図の焼き: 焼き, CASTLES, TOWNS, ROADS, GUN, px, py, nodeById, initState } = H;
 
 const 咎 = [];
 const 確 = (名, 可, 添 = '') => { console.log(`  ${可 ? '○' : '★'} ${名}${添 ? '　' + 添 : ''}`); if (!可) 咎.push(名); };
@@ -52,6 +52,17 @@ const 輪の内 = (r, x, y) => { let 内 = false; for (let i = 0, j = r.length -
   console.log('── 三　道');
   const 有 = new Map(元.道.flatMap((r) => [[r[1] + '>' + r[2], r], [r[2] + '>' + r[1], r]])); const 欠 = ROADS.filter((r) => !有.has((r.a ?? r[0]) + '>' + (r.b ?? r[1]))); 確(`街道の帳の道（${ROADS.length}本）がすべて地図にある`, 欠.length === 0, 欠.slice(0, 5).map((r) => JSON.stringify(r)).join(' '));
   let 遠 = 0, 飛 = 0, 遠名 = ''; for (const r of 元.道) { const n = r.length, a = 印は(nodeById(r[1])), b = 印は(nodeById(r[2])); const d = Math.max(Math.hypot(r[3] - a.x, r[4] - a.y), Math.hypot(r[n - 2] - b.x, r[n - 1] - b.y)); if (d > 遠) { 遠 = d; 遠名 = r[1] + '>' + r[2]; } for (let i = 3; i + 3 < n; i += 2) 飛 = Math.max(飛, r[0] === 3 ? 0 : Math.hypot(r[i + 2] - r[i], r[i + 3] - r[i + 1])); }
+  {      // 同じ筋を通る道は一本だけ引く。破線どうしが重なって引かれると、互いのすき間を埋めて実線に見える
+    const 道ら = 元.道.map((r) => ({ 種: r[0], ps: r.slice(3), 名: r[1] + '―' + r[2] })), 出 = 引く区間(道ら), 鍵 = (p, i) => [p[i] + '/' + p[i + 1], p[i + 2] + '/' + p[i + 3]].sort().join(','), 全 = new Set(), 引いた = new Map(), 升 = new Map(), 重 = new Map(); let 重複 = 0, 破 = 0;
+    for (const r of 道ら) for (let i = 0; i + 3 < r.ps.length; i += 2) 全.add(鍵(r.ps, i));
+    for (const 種 of [0, 1, 2, 3]) 道ら.forEach((r, n) => { if (r.種 !== 種) return; for (const [a, b] of 出[n]) for (let i = a; i < b; i++) {
+      const k = 鍵(r.ps, i * 2); if (引いた.has(k)) 重複++; 引いた.set(k, r.名); const [ax, ay, bx, by] = r.ps.slice(i * 2, i * 2 + 4), L = Math.hypot(bx - ax, by - ay), 数 = Math.max(1, Math.ceil(L / .25)), ux = (bx - ax) / (L || 1), uy = (by - ay) / (L || 1);
+      if (種) for (let q = 0; q < 数; q++) { const x = ax + (bx - ax) * (q + .5) / 数, y = ay + (by - ay) * (q + .5) / 数; 破 += L / 数; for (const s of 升.get(Math.floor(x / 4) + ',' + Math.floor(y / 4)) || []) { if (s[4] === r.名) continue; const t = Math.max(0, Math.min(s[7], (x - s[0]) * s[5] + (y - s[1]) * s[6])); if (Math.hypot(s[0] + s[5] * t - x, s[1] + s[6] * t - y) < .05 && Math.abs(ux * s[6] - uy * s[5]) < .2) { const m = r.名 + ' と ' + s[4]; 重.set(m, (重.get(m) || 0) + L / 数); break; } } }
+      if (種) { const s = [ax, ay, bx, by, r.名, ux, uy, L]; for (let gx = Math.floor((Math.min(ax, bx) - .1) / 4); gx <= Math.floor((Math.max(ax, bx) + .1) / 4); gx++) for (let gy = Math.floor((Math.min(ay, by) - .1) / 4); gy <= Math.floor((Math.max(ay, by) + .1) / 4); gy++) { const k2 = gx + ',' + gy; if (!升.has(k2)) 升.set(k2, []); 升.get(k2).push(s); } }
+    } });
+    const 長 = [...重].sort((a, b) => b[1] - a[1]), 計 = 長.reduce((a, q) => a + q[1], 0) * .54; 確('道の線分は、どれも一度だけ引かれる（欠けも、重ねて引く所も無い）', !重複 && 引いた.size === 全.size, `線分 ${全.size}・重ねて引いた ${重複}・欠け ${全.size - 引いた.size}`);
+    確('破線の道どうしが重なって、実線に見える所が無い（一組で三キロまで・合わせて破線の道の百分の一まで）', 計 < 破 * .54 * .01 && (!長.length || 長[0][1] * .54 < 3), `合わせて ${計.toFixed(0)}km／破線の道 ${(破 * .54).toFixed(0)}km　いちばん長い組 ${長.length ? 長[0][0] + ' ' + (長[0][1] * .54).toFixed(1) + 'km' : '無し'}`);
+  }
   確('道の両端は、城の印に届く（ずれ二歩の内）', 遠 <= 2, `いちばん遠い端 ${遠.toFixed(2)}（${遠名}）`);
 
   console.log('── 四　届かないとき・届いたとき');

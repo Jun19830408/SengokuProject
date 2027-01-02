@@ -147,9 +147,9 @@ const rc = async (t) => { const el = btn(t); if (!el) return false; await click(
         滑.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
       });
       await flush();
-      確('選んだ兵の数が画面に反映される', /連れて行く地域家臣団/.test(card.textContent)
-        && !/0 \/ /.test(card.textContent.match(/連れて行く地域家臣団[^人]*人/)?.[0] || '0 / '),
-        (card.textContent.match(/連れて行く地域家臣団[^人]*人/) || [''])[0].replace(/\s+/g, ' '));
+      /* 選んだ数を、数として読む。もとは「0 / 」が含まれるかで見ていたので、六千人（6,000 / 6,000）をゼロ人と読み違えた */
+      const 数 = card.textContent.match(/連れて行く地域家臣団\s*([\d,]+)\s*\/\s*([\d,]+)\s*人/) || [];
+      確('選んだ兵の数が画面に反映される', !!数[1] && 数[1] !== '0' && 数[1] === 数[2], (数[0] || '').replace(/\s+/g, ' '));
     }
   }
   const 送 = [...card.querySelectorAll('button')].find((b) => /人を差し向ける|使者を送る/.test(b.textContent));

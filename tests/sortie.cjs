@@ -3,6 +3,8 @@
 // 一、味方の城を目標に選べること（城から城へ武将と兵を移す、基本の操作）
 // 二、囲まれた味方の城を選べば、囲みを解くための野戦になると分かること
 //
+// 三、行き先の表の月数・経路・所要が、どれも実際に進む道（通れる城だけを通る道）で出ること
+//
 // 画面を延々と押して所定の局面へ持っていくのは当てにならないので、
 // 盤を直に組み立て、記録として仕込んでから「続きから」で開く。
 const path = require('path');
@@ -41,7 +43,7 @@ Math.random = function () {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 dom.window.Math.random = Math.random;
-const { createRoot, act, App, React, initState, findPath } = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
+const { createRoot, act, App, React, initState, findPath, relOf } = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
 
 /* ------------------------------------------- 盤をこしらえる
    自家の城を二つ選び、片方を「囲まれた城」にする。
@@ -139,6 +141,22 @@ const rc = async (t) => { const el = btn(t); if (!el) return false; await click(
     await flush();
     const 進発 = [...document.querySelectorAll('button')].find((b) => /人で進発/.test(b.textContent));
     確('味方の城を選んでも進発できる', !!進発 && !進発.disabled, 進発 ? 進発.textContent.trim() : 'なし');
+  }
+
+  /* 表の月数・経路・所要の三つは、どれも実際に進む道で出す。経路だけが、どこを通ってもよい最短の道で出ていて、鳴海から岩村へ
+     出すのに敵の清洲・岩倉・犬山を通る経路が見え、所要も表と違う数え方（一月三百km）だった。 */
+  {
+    const 城 = new Map(s.castles.map((c) => [c.name, c])), 咎ら = []; let 数 = 0, 険 = 0;
+    const 通れる = (c) => c.faction === s.player || ['同盟', '従属', '臣従'].includes(relOf(s, s.player, c.faction).state);
+    for (const o of 選択肢) {
+      await act(async () => { sel.value = o.v; sel.dispatchEvent(new dom.window.Event('change', { bubbles: true })); }); await flush();
+      const m = document.querySelector('.modal').textContent.match(/経路：(.+?)　／　所要 約(\d+)か月/), 表 = o.t.match(/約(\d+)か月/);
+      if (!m || !表) { 咎ら.push(o.t + '：経路か月数が出ない'); continue; } 数++;
+      const 名ら = m[1].split(/ → | ⇒（海路）⇒ /), 間 = 名ら.slice(1, -1).map((n) => 城.get(n)).filter(Boolean); if (名ら.length > 2) 険++;
+      if (m[2] !== 表[1]) 咎ら.push(`${o.t}：所要 約${m[2]}か月`);
+      if (!/［味方］|［臣従］|【急】/.test(o.t)) for (const c of 間) if (!通れる(c)) 咎ら.push(`${o.t}：${c.name}（${s.factions[c.faction].name}）を通る経路が出る`);
+    }
+    確('経路は通れる城だけを通り、所要は表の月数と同じ', 数 > 3 && !咎ら.length, `${数}件（ほかの城を経るもの${険}件）${咎ら.slice(0, 4).join('／')}`);
   }
 
   /* ここからが肝心。選べるだけでは足りぬ。

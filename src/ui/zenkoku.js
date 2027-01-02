@@ -44,6 +44,7 @@ function 取りに行く(度) {
   fetch(置場() + "moto.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => {
     for (const k of [2, 4]) for (const [i, j] of d.札[k]) 元.札[k].add(i * 1000 + j);
     元.境 = d.境.map((r) => 線にする(r, 2)); 元.道 = d.道.map((r) => ({ 種: r[0], 端: [r[1], r[2]], ...線にする([0, 0, ...r.slice(3)], 2) })); 元.無郡 = d.無郡; 元.川名 = d.川名 || [];
+    引く区間(元.道).forEach((v, n) => { const r = 元.道[n], p = r.ps; r.路 = new Path2D(); for (const [a, b] of v) { r.路.moveTo(p[a * 2], p[a * 2 + 1]); for (let i = a + 1; i <= b; i++) r.路.lineTo(p[i * 2], p[i * 2 + 1]); } });
     元.湖ら = (d.湖 || []).map((r) => { const l = 線にする([0, 0, ...r], 2); l.路.closePath(); return l; });
     輪にする(); 元.状 = 2; 知らせる();
   }).catch(() => { if (元.状 !== 2) { if (元.状 !== -1) { 元.状 = -1; 知らせる(); } if (度 < 20) setTimeout(() => 取りに行く(度 + 1), 30000); } });
@@ -53,6 +54,17 @@ function 線にする(r, k) {
   for (let i = 0; i < ps.length; i += 2) { x0 = Math.min(x0, ps[i]); x1 = Math.max(x1, ps[i]); y0 = Math.min(y0, ps[i + 1]); y1 = Math.max(y1, ps[i + 1]); }
   const 路 = new Path2D(); 路.moveTo(ps[0], ps[1]); for (let i = 2; i < ps.length; i += 2) 路.lineTo(ps[i], ps[i + 1]);
   return { 左: r[0], 右: r[1], ps, x0, y0, x1, y1, 路 };
+}
+/* 道どうしが同じ筋を通る区間は、格の高い道（街道・山道・難所・海路の順）の一本だけを引く。破線の道が二本重なると、互いのすき間を埋め合って、実線（街道）に見えた。
+   線の元は、同じ筋を通る道に同じ点を持たせてある（tools/zenkoku/e7h_awaseru.py 点をそろえる）ので、線分の両端の点で見分ける。返すのは、道ごとの、引く点の番（始めと終わり）の並び */
+export function 引く区間(道ら) {
+  const 済 = new Set(), 出 = 道ら.map(() => []), 鍵 = (p, i) => Math.round(p[i] * 10) * 100000 + Math.round(p[i + 1] * 10);
+  for (const 種 of [0, 1, 2, 3]) 道ら.forEach((r, n) => {
+    if (r.種 !== 種) return; const p = r.ps, 末 = p.length / 2 - 1; let 始 = -1;
+    for (let i = 0; i < 末; i++) { const a = 鍵(p, i * 2), b = 鍵(p, i * 2 + 2), k = a < b ? a + "," + b : b + "," + a; if (済.has(k)) { if (始 >= 0) 出[n].push([始, i]); 始 = -1; } else { 済.add(k); if (始 < 0) 始 = i; } }
+    if (始 >= 0) 出[n].push([始, 末]);
+  });
+  return 出;
 }
 /* 郡ごとの囲みの輪。線の端どうしを結ぶ。郡を左に見る向きに揃える（隣り合う郡を一つの塗りに重ねたとき、継ぎ目が出ない） */
 function 輪にする() {
