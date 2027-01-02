@@ -66,9 +66,18 @@ console.log('── 三　采配の出陣（月送りを五年）');
   const 見た = new Set((s.armies || []).map((a) => a.id));
   const 発 = [];
   let 幾手の月 = 0;
+  /* 兵の数は、軍を立てた（支度を始めた）その刻みで控える。ひと月は三つの刻みで進むので、月の終わりに見たのでは、
+     支度を終えて着き、もう一戦して減っていることがある（城兵の一.九倍で立てた奇襲の軍が、一.〇倍に見えていた） */
+  const 控える = () => {
+    for (const a of s.armies || []) {
+      if (見た.has(a.id)) continue;
+      見た.add(a.id);
+      if (a.要り != null) 発.push({ ...a, 月: `${s.year}-${s.month}` });
+    }
+  };
   for (let i = 0; i < 60; i++) {
     if (s.warSettle) { const w = s.warSettle; try { H.滅んだ家を始末する(s, w.faction, w.winner, w.castleId); } catch (e) { /* 進む */ } s.warSettle = null; }
-    s = H.advanceMonth(s);
+    do { s = H.時を進める(s); 控える(); } while (H.時.いまの旬(s) !== 0 && !(s.clashes || []).length && !s.seaCall);
     for (let q = 0; q < 60 && (s.clashes || []).length; q++) s = H.resolveClashOffscreen(s);
     for (let q = 0; q < 120 && (s.pendingArrivals || []).length; q++) {
       const id = s.pendingArrivals[0];
@@ -83,11 +92,7 @@ console.log('── 三　采配の出陣（月送りを五年）');
       手.get(a.faction).add(a.target);
     }
     if ([...手.values()].some((t) => t.size >= 2)) 幾手の月++;
-    for (const a of s.armies || []) {
-      if (見た.has(a.id)) continue;
-      見た.add(a.id);
-      if (a.要り != null) 発.push({ ...a, 月: `${s.year}-${s.month}` });
-    }
+    控える();
   }
   const 常 = 発.filter((a) => !a.先手 && !a.奇襲 && !a.本隊);
   const 足りぬ = 常.filter((a) => a.men < a.要り);
