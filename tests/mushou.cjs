@@ -103,18 +103,17 @@ const 文 = () => document.body.textContent;
   await rc('閉じる'); await flush();
 
   /* ------------------------------ 二、城攻めの前に門の備えを問う
-     寄せ手が攻めかかるかは向こうの判断（三度に一度）。ここでは必ず攻めかからせる。 */
+     寄せ手が攻めかかってくるのは、三.五倍以上で囲んで二月めから（core/kakomi.js 強攻に出るか）。着いたばかりの
+     二倍の寄せ手なので、こちらから討って出て、城の盤を開く。 */
   const 元 = Math.random;
-  let 一度目 = true;
   let 種 = 91;
   Math.random = () => {
-    if (一度目) { 一度目 = false; return 0.01; }   // 「攻めかかる」を引かせる
     種 |= 0; 種 = (種 + 0x6D2B79F5) | 0;
     let t = Math.imul(種 ^ (種 >>> 15), 1 | 種);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const 出た = await rc('籠城して待つ');
+  const 出た = await rc('討って出る');
   await flush(); await flush();
   Math.random = 元;
   確('城方の備えを選べる', 出た, '');

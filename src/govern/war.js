@@ -16,9 +16,9 @@ import { rosterArms } from "../core/roster.js";
 import { holdsProvince } from "../core/province.js";
 import { underMyBanner, 同じ旗の下, 援けに着く, 本拠を追う, 奪われた本領を繕う, 軍の道, 通れる城 } from "../core/state.js";
 import { 難を逃れる } from "../core/capture.js";
-import { 城の保ち } from "../core/kakomi.js";
+import { 城の保ち, 城の兵, 寄せ手の総勢, 籠るか } from "../core/kakomi.js";
 import { 郡代を据える, 郡代を整える } from "../core/gun.js";
-import { 城方の後詰ら, 野戦の後の後詰 } from "../core/engun.js";
+import { 囲みの加勢か, 城方の後詰ら, 寄せ手に並ぶ軍ら, 野戦の後の後詰 } from "../core/engun.js";
 
 // ------------------------------------------------ 援軍（GDD 7.3 / 7.4）
 // 各城・各勢力は「守備最低数・距離・従属度」から派遣・減員・遅参・拒否を判断する。
@@ -993,7 +993,9 @@ export function 着いた味方を束ねる(s, army, castle) {
    一　囲みの帳に名の無い「囲み中」の軍は、同じ家が囲んでいればそこへ合流し、
        誰も囲んでいなければ囲みを立て直す。城がもう味方のものなら在陣に戻す。
    二　同じ家が囲んでいる城の前に着いた軍は、囲んでいる軍に合流する。
-       後詰（relief）と在陣の軍は別の用であるから加えない。 */
+       後詰（relief）と在陣の軍は別の用であるから加えない。
+   三　頼まれて来た他家の軍と、同じ旗の下の家の軍は、合流せずに囲みに並ぶ（core/engun.js 囲みの加勢か。
+       キャンペーンだけ）。囲みが終わるか兵糧が尽きれば、自領へ帰る。 */
 export function 囲みに加わる(s) {
   const 加わった = [];
   const 束ねる = (host, x) => {
@@ -1023,6 +1025,8 @@ export function 囲みに加わる(s) {
     const c = s.castles.find((y) => y.id === x.at);
     if (!c) continue;
     if (c.faction === x.faction || 同じ旗の下(s, x.faction, c.faction)) { 在陣させる(s, x, c); continue; }
+    if (囲みの加勢か(s, x, c)) { if ((x.food || 0) <= 0) 加勢を帰す(s, x, c, "兵糧が尽きたので"); continue; }
+    if (!s.風雲 && x.aid && x.aid !== x.faction) { 加勢を帰す(s, x, c, "囲みが終わったので"); continue; }
     const sg = s.sieges.find((y) => y.castleId === c.id);
     const host = sg && s.armies.find((h) => h.id === sg.armyId);
     if (host && host.faction === x.faction) { 束ねる(host, x); continue; }
@@ -1034,6 +1038,11 @@ export function 囲みに加わる(s) {
     const host = s.armies.find((h) => h.id === sg.armyId);
     if (!host) continue;
     for (const x of [...s.armies]) {
+      if (x !== host && x.faction !== host.faction && !x.sieging && !戦役の軍.has(x.id)) {
+        const c = x.at === sg.castleId && (!x.target || x.target === sg.castleId) && s.castles.find((y) => y.id === sg.castleId);
+        if (c && 囲みの加勢か(s, x, c)) 囲みに並ぶ(s, x, c);
+        continue;
+      }
       if (x === host || x.faction !== host.faction || x.at !== sg.castleId) continue;
       if ((x.path && x.path.length > 1) || x.sieging || x.在陣 || x.relief || 戦役の軍.has(x.id)) continue;
       if (x.target && x.target !== sg.castleId) continue;
@@ -1048,6 +1057,64 @@ export function 囲みに加わる(s) {
     if (q.host.faction === s.player) s.monthEvents = [...(s.monthEvents || []), q.文];
   }
   return 加わった;
+}
+
+/* 囲みの加勢（core/engun.js 囲みの加勢か）が並ぶ・帰る。どちらも戦国記に残し、遊ぶ側の軍の囲みなら月の報せにも載せる */
+function 囲みに並ぶ(s, x, castle) {
+  const sg = (s.sieges || []).find((y) => y.castleId === castle.id);
+  const 主 = sg && s.armies.find((y) => y.id === sg.armyId);
+  x.sieging = true;
+  s.pendingArrivals = (s.pendingArrivals || []).filter((id) => id !== x.id);
+  const 文 = `${castle.name}を囲む${((主 && s.factions[主.faction]) || {}).name || ""}の軍に、${s.factions[x.faction].name}の加勢${fmt(x.men)}人が並んだ。`;
+  s.chronicle.push({ y: s.year, m: s.month, text: 文 });
+  if (主 && 主.faction === s.player && !s.autoPlay) 報せに足す(s, [文]);
+}
+function 加勢を帰す(s, x, castle, 訳) {
+  const 兵 = Math.max(0, x.men || 0), 帰 = withdrawArmy(s, x);
+  const 文 = `${castle.name}を囲んでいた${s.factions[x.faction].name}の加勢${fmt(兵)}人は、${訳}${帰 ? 帰.name : "自領"}へ引き揚げた。`;
+  s.chronicle.push({ y: s.year, m: s.month, text: 文 });
+  if ((x.aid === s.player || x.faction === s.player) && !s.autoPlay) 報せに足す(s, [文]);
+}
+
+/* 籠った城を囲む（GDD 9.2。core/kakomi.js 籠るか）。城下の野戦は起きず、寄せ手はそのまま囲みに入る。同じ月に着いた
+   味方の軍も囲みに並ぶ。攻めかかるのは次の月から（month.js 囲みの進み）。返すのは戦国記に残した文 */
+export function 籠る城を囲む(s, army, castle) {
+  const 守 = 城の兵(s, castle), 総勢 = 寄せ手の総勢(s, castle, army), 並ぶ = 寄せ手に並ぶ軍ら(s, castle, army);
+  army.sieging = true;
+  s.sieges = [...(s.sieges || []).filter((x) => x.castleId !== castle.id),
+    { castleId: castle.id, armyId: army.id, months: 0, decided: null }];
+  for (const a of 並ぶ) if (a.faction !== army.faction) a.sieging = true;
+  const 待つ = new Set([army.id, ...並ぶ.filter((a) => a.faction !== army.faction).map((a) => a.id)]);
+  s.pendingArrivals = (s.pendingArrivals || []).filter((id) => !待つ.has(id));
+  const 文 = `${castle.name}の${s.factions[castle.faction].name}勢${fmt(守)}人は、${fmt(総勢)}人の寄せ手を見て打って出ず、`
+    + `門を閉ざして籠った。${s.factions[army.faction].name}の軍がこれを囲んだ。`;
+  s.chronicle.push({ y: s.year, m: s.month, text: 文 });
+  方面の報せ(s, army, `${castle.name}へ寄せた。城方${fmt(守)}人は打って出ずに籠ったので、これを囲んだ（寄せ手${fmt(総勢)}人）。`
+    + `城兵の三.五倍が揃えば攻めかかり、それまでは兵糧が尽きるのを待つ。`);
+  return 文;
+}
+
+/* 陣触れの軍で、籠った城を囲む（ui/MapScreen.jsx 陣触れの「攻めかかる」。キャンペーンだけ）。着陣した自家の軍は主の軍に
+   束ね、他家の加勢は囲みに並ぶ。まだ道中の軍は、着いた月に囲みに加わる（上の 囲みに加わる）。軍議はここで終わる */
+export function 陣触れの軍で囲む(s, camp, army, castle) {
+  for (const id of camp.arrived || []) { const a = s.armies.find((x) => x.id === id); if (a) a.sieging = false; }
+  着いた味方を束ねる(s, army, castle);
+  const 文 = 籠る城を囲む(s, army, castle);
+  s.campaigns = (s.campaigns || []).filter((x) => x.id !== camp.id);
+  return 文;
+}
+
+/* 遊ぶ側の城で、打って出ずに籠る（ui/Shutsujin.jsx の「城に籠る」。キャンペーンだけ）。城の下に陣を張る自軍と、同じ月に
+   着いた自軍の援軍は、城へ入って共に籠る。一時のことなので、将の本領は移さない（城に合流する は移す）。寄せ手は
+   そのまま囲みに入る。返すのは月の報せに載せる文 */
+export function 城に籠る(s, 寄せ手, castle) {
+  for (const a of 城方の後詰ら(s, castle, 寄せ手)) {
+    if (a.faction !== castle.faction) continue;
+    const 本領 = new Map((a.gens || []).map((id) => [id, (s.generals.find((x) => x.id === id) || {}).本領]));
+    城に合流する(s, a, castle);
+    for (const [id, 元] of 本領) { const x = s.generals.find((q) => q.id === id); if (x) x.本領 = 元; }
+  }
+  return 籠る城を囲む(s, 寄せ手, castle);
 }
 
 export function resolveOffscreen(prev, armyId, castleId) {
@@ -1067,6 +1134,18 @@ export function resolveOffscreen(prev, armyId, castleId) {
       const t = 味方の城へ着く(s, army, castle);
       城主の札を繕う(t);
       return t;
+    }
+
+    /* 頼まれて来た他家の軍（aid の印。キャンペーンだけ）。頼んだ家がもう囲んでいる城なら、戦わずに囲みに並ぶ。頼んだ家の
+       本隊が同じ月に着いていて、まだ裁かれていなければ、本隊を先に裁く。もとは別々に城へ当たり、後から着いた加勢が
+       城下で勝つと、頼んだ家の囲みを自分の囲みに書き換えていた */
+    if (!s.風雲) {
+      if (囲みの加勢か(s, army, castle)) { 囲みに並ぶ(s, army, castle); return s; }
+      if (army.aid && army.aid !== army.faction && s.armies.some((x) => x.id !== army.id && x.faction === army.aid
+        && x.at === castle.id && x.target === castle.id && s.pendingArrivals.includes(x.id))) {
+        s.pendingArrivals = [...s.pendingArrivals.filter((id) => id !== army.id), army.id];
+        return s;
+      }
     }
 
     const aGens = army.gens.map((id) => s.generals.find((x) => x.id === id)).filter(Boolean);
@@ -1127,6 +1206,12 @@ export function resolveOffscreen(prev, armyId, castleId) {
     /* 城方の後詰（core/engun.js 城方の後詰ら）。城の下に陣を張る味方の軍と、同じ月に着いた後詰も
        城の兵と並んで戦う。城の防備の利は城の兵だけのもので、後詰は野の軍として数える */
     const 後詰ら = 城方の後詰ら(s, castle, army);
+    /* 劣勢の城方は打って出ずに籠る（core/kakomi.js 籠るか。キャンペーンだけ）。野戦は起きず、そのまま囲みに入る */
+    if (籠るか(s, castle, army)) {
+      籠る城を囲む(s, army, castle);
+      城主の札を繕う(s);
+      return s;
+    }
     const 後詰の力 = 後詰ら.reduce((t, a) => {
       const ag = (a.gens || []).map((id) => s.generals.find((x) => x.id === id)).filter(Boolean);
       return t + a.men * (0.85 + (a.localTrain || 60) / 250) * (1 + lead(ag) / 300);

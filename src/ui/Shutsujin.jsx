@@ -45,8 +45,8 @@ const 持ち場を解く = (c) => { if (c && c.手離れ) { c.持ち場 = null; 
 const 委ねる歩幅 = (b) => (b.corps.length > 40 ? 0.25 : b.corps.length > 24 ? 0.12 : b.map ? 0.1 : 0.05);
 const 見込みの回数 = 5;
 
-/* g … 武将の帳（献言する将を選ぶ） */
-export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null, g = null }) {
+/* g … 武将の帳（献言する将を選ぶ）　onKomoru … 遊ぶ側の城に寄せられた野戦で、打って出ずに籠る（籠れない戦では null） */
+export function 出陣前の問い({ ctx, onSelf, onDelegate, onKomoru = null, 出典 = null, g = null }) {
   const b = ctx.b;
   const [見, set見] = useState(null);          // { 済, 負, 分, 囲, 我残, 敵残, 我, 敵, 回 }　我・敵 … たずねたときの兵　回 … たずねた回
   const 回Ref = useRef(0), [手] = useState(() => 献じ手を選ぶ(b, g));
@@ -215,6 +215,12 @@ export function 出陣前の問い({ ctx, onSelf, onDelegate, 出典 = null, g =
           <span className="mn" style={{ fontSize: 15 }}>{委ね中 != null ? "委ねている…" : "諸将に委ねる"}</span>
           <span style={{ fontSize: 11, color: U.dim, marginLeft: 8 }}>{委ね中 ? `（${委ね中}）` : 委ね中 == null ? "（決着まで進む）" : ""}</span>
         </button>
+        {onKomoru && (
+          <button className="btn 城に籠る" style={{ width: "100%", marginTop: 6, padding: "11px 12px" }} onClick={onKomoru} disabled={委ね中 != null}>
+            <span className="mn" style={{ fontSize: 15 }}>城に籠る</span>
+            <span style={{ fontSize: 11, color: U.dim, marginLeft: 8 }}>（野戦をせず、囲みを受けて援軍を待つ）</span>
+          </button>
+        )}
         {/* 実際の標高から起こした戦場の、元のデータの出典（使う条件として示す） */}
         {出典 && <div className="戦場の出典" style={{ fontSize: 10, color: U.dim, lineHeight: 1.6, marginTop: 10, paddingTop: 8, borderTop: `1px solid ${U.line2}` }}>戦場の地形　{出典}</div>}
       </div>

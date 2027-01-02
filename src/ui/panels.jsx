@@ -7,7 +7,7 @@ import { isNameless } from "../core/house.js";
 import { canAttack, findPath, marchMonths, nodeById, roadBetween } from "../core/paths.js";
 import { foodDays, minGarrison, rankName, 出征の余地, 出征の限り, 出征の割, 出征中の兵, 家の総兵, 身分の位, 総大将を定める, 大将を先頭に, 陣触れの届き, 寄騎たち, 旗頭たち, 旗頭の枠, 旗頭の受け持ち, 国の旗頭, 国主たち, 国主の枠 } from "../core/rank.js";
 import { canSee, forecast, relOf, 出征の元 } from "../core/state.js";
-import { 軍の中身, 城の保ち } from "../core/kakomi.js";
+import { 軍の中身, 城の保ち, 城の兵, 城を押す比, 数で押せるか } from "../core/kakomi.js";
 import { 付城の手間, 付城の進み, 付城の限り, 付城の普請高, 付城を築けるか } from "../core/tsukejiro.js";
 import { 橋の残り } from "../core/hashi.js";
 import { 落とせる橋 } from "../data/otosu.js";
@@ -38,7 +38,7 @@ import { 渡海の見込み } from "./Suigun.jsx";
 import { findPathVia, marchMonthsOf } from "../core/paths.js";
 import { 城の郡ら, 郡の石高ら, 郡の治め, 郡代の候補, 郡代の郡, 郡代の割 } from "../core/gun.js";
 import { 城の寄親 } from "../core/inin.js";
-import { 寄せる軍ら, 援けの要る城か } from "../core/engun.js";
+import { 囲みの加勢ら, 寄せる軍ら, 援けの要る城か } from "../core/engun.js";
 
 
 /* 篩 … 行き先を絞る（無ければこれまでどおり）。必ず … 外せない将の id（風雲モードの家老：主人公は自ら出る。ui/MapScreen.jsx） */
@@ -2402,6 +2402,7 @@ export function CampaignPanel({ g, camp, onAct }) {
         <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.7, margin: "12px 0" }}>
           待てば{fmt(lateMen)}人が加わるが、城方は毎月備えを固め、こちらは兵糧を減らす。
           先に攻めかかれば数は劣るが、備えの薄いうちに当たれる。決めるのは総大将である。
+          {!g.風雲 && <><br />城方の倍以上で寄せ、城の下に城方の援軍もいなければ、城方は打って出ずに籠る。野戦は起きず、そのまま囲みに入る。</>}
         </div>
         <div className="g3">
           <button className="btn dark" onClick={() => onAct(camp, "攻")} disabled={!arrived.length}>
@@ -2428,12 +2429,17 @@ export function SiegePanel({ g, sg, onChoose }) {
   if (!c || !a) return null;
   const mine = a.faction === g.player;
   const gateOK = a.men >= 540;
+  /* 囲みに並ぶ加勢と、城を押す比（core/kakomi.js。キャンペーンだけ）。采配の寄せ手は、この比が三.五倍以上のときに攻めかかる */
+  const 加勢 = 囲みの加勢ら(g, c), 比 = 城を押す比(g, [a, ...加勢], 城の兵(g, c)), 押せる = 数で押せるか(比, !!c.出城);
   return (
     <div className="modal" onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>
       <div className="card">
         <div className="mn" style={{ fontSize: 21, marginBottom: 10 }}>{c.name}　包囲中（{sg.months}か月）</div>
         <div className="row"><span>攻め手（{g.factions[a.faction].name}）</span><span className="v">{fmt(a.men)}人／兵糧 {fmt(a.food)}石</span></div>
+        {加勢.map((x) => <div className="row" key={x.id}><span>加勢（{g.factions[x.faction].name}）</span><span className="v">{fmt(x.men)}人／兵糧 {fmt(x.food)}石</span></div>)}
         <div className="row"><span>守り手（{g.factions[c.faction].name}）</span><span className="v">{fmt(城方の数(g, c))}人／兵糧 {fmt(c.food)}石</span></div>
+        {!g.風雲 && <div className="row"><span>攻め手の押す力</span><span className="v" style={押せる && !mine ? { color: "#B0483C" } : undefined}>
+          守り手の{(比 * (c.出城 ? 0.8 : 1)).toFixed(1)}倍<span style={{ color: U.dim, fontSize: 11 }}>　将の器量{c.出城 ? "と出城" : ""}込み</span></span></div>}
         <div className="row"><span>城防／民忠／耐久</span><span className="v">{Math.round(c.def)} / {Math.round(c.min)} / {fmt(c.hp)}</span></div>
         <div className="row"><span>包囲率</span><span className="v">{sg.enc == null ? "―" : `${sg.enc}%`}
           {sg.enc != null && sg.enc < 75 ? <span style={{ color: U.dim, fontSize: 11 }}>　後詰が入り得る</span> : null}</span></div>
@@ -2514,6 +2520,13 @@ export function SiegePanel({ g, sg, onChoose }) {
                 （寄せ手は夜のうちに仮橋を架け直すことがある）。
                 落とした橋は戦のあとも落ちたままで、城防を上げ直すまで架からない（討って出るときもこちらの足が鈍る）。
                 <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => onChoose("落橋")}>橋を落とす</button>
+              </div>
+            )}
+            {!g.風雲 && (
+              <div style={{ fontSize: 11.5, color: U.dim, marginBottom: 8, lineHeight: 1.7 }}>
+                寄せ手が攻めかかってくるのは、押す力が三.五倍以上のときで、囲んで二月めから月に一度まで。
+                {押せる ? <b style={{ color: "#B0483C" }}>{(sg.months || 0) >= 1 ? "この月に攻めかかってくる。" : "次の月に攻めかかってくる。"}</b>
+                  : "いまは三.五倍に届かず、囲んで兵糧が尽きるのを待っている。"}
               </div>
             )}
             <div className="g2">

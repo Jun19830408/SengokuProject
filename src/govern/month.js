@@ -1,5 +1,5 @@
 import { ambushChance } from "../core/ambush.js";
-import { 城を押す比, 数で押せるか, 強攻の見込み, 囲みの食い, 蔵の限り } from "../core/kakomi.js";
+import { 城を押す比, 強攻に出るか, 強攻の見込み, 囲みの食い, 攻めに積む糧, 蔵の限り } from "../core/kakomi.js";
 import { 売値 } from "../data/market.js";
 import { 自立に入る城, 自立する } from "../core/jiritsu.js";
 import { 城の上がり, 大身の割, 蔵の目減り } from "../core/keizai.js";
@@ -28,7 +28,7 @@ import { MARCH_PER_MONTH, MOB_POLICY, ROAD_SPEED } from "../data/roads.js";
 import { reviewAim } from "./ai.js";
 import { 外交の采配, 調略の采配, 特殊勢力の采配, 旗頭の調略 } from "./aiDiplo.js";
 import { checkUnified } from "./unify.js";
-import { 援軍の求めを立てる, 援けの要る城か } from "../core/engun.js";
+import { 囲みの加勢ら, 援軍の求めを立てる, 援けの要る城か } from "../core/engun.js";
 import { 囲みに加わる, 後続を引き揚げる, 攻めを控えるか, 集結を待つか, 側の名, 道を検め直す, resolveClash, restoreStrays, sackCastle, withdrawArmy, 将の無い軍を解く, 盤の乱れを繕う, 城なき家を片づける, 城に合流する, 軍を解く, 将を除く, 旗頭の陣を払う } from "./war.js";
 import { 旗の下を狙う戦役を落とす } from "../core/state.js";
 import { houseAlive } from "../core/state.js";
@@ -126,7 +126,8 @@ export function 近隣から兵を寄せる(s, fid, 発つ城, 軍, { 道, 限�
     const tk = rosterTake(x.rost || newRoster(x.local, `loc-${x.id}`), 地);
     x.rost = tk.rest;
     x.local -= 地;
-    const 糧 = Math.max(0, Math.min(Math.round(x.food), Math.round((地 + (将 ? 将.retinue : 0)) * 0.6)));
+    /* 攻めの軍に加わる兵は、半年分の兵糧を持って来る（core/kakomi.js 攻めに積む糧）。後詰に加わる兵はもとのまま */
+    const 糧 = Math.max(0, Math.min(Math.round(x.food), Math.round((地 + (将 ? 将.retinue : 0)) * (軍.relief ? 0.6 : 攻めに積む糧(s)))));
     x.food = Math.max(0, x.food - 糧);
     /* どの城から何人来たかを控える。解くときはその割で返す（GDD 7.3）。
        控えねば、寄せ集めた兵がことごとく本隊の出陣元に入り、呼ばれた城が
@@ -1423,7 +1424,20 @@ export function advanceMonth(prev, g) {
            防御側で城攻めをしなければならない。これも旗頭が対応するように」であった。 */
         const 守りを任せた囲み = cs.faction === s.player && !!守りを旗頭に任せるか(s, cs, bes);
         if (!s.autoPlay && !旗頭に任せた囲み && !守りを任せた囲み
-          && (bes.faction === s.player || cs.faction === s.player)) continue;
+          && (bes.faction === s.player || cs.faction === s.player)) {
+          /* 遊ぶ人が自ら守る城を囲む敵も、兵糧が尽きれば囲みを解く（キャンペーンだけ。采配どうしの囲みの、下の決まりと同じ）。
+             もとはここで素通りしていたので、兵糧が尽きても囲んだまま動かなかった */
+          if (!s.風雲 && bes.faction !== s.player && !((bes.food || 0) > 0)) {
+            const 兵 = bes.men;
+            withdrawArmy(s, bes);
+            s.sieges = s.sieges.filter((x) => x !== sg2);
+            const 文 = `${s.factions[bes.faction].name}の軍${fmt(兵)}人は兵糧が尽き、${cs.name}の囲みを解いて引き揚げた。`;
+            s.chronicle.push({ y: s.year, m: s.month, text: 文 });
+            events.push(文);
+            for (const 文2 of 後続を引き揚げる(s, bes, cs.id, "の囲みを解いた")) events.push(文2);
+          }
+          continue;
+        }
         /* 風雲：主人公の軍の囲みと、主人公の籠る城の囲みは、遊ぶ人が囲みの帳で一月ずつ決める（ui/MapScreen.jsx。
            キャンペーンで遊ぶ側の囲みを月送りが捌かないのと同じ）。主人公が留守の城は、これまでどおり月送りが捌く */
         if (s.風雲 && (風雲の主の軍か(s, bes) || 風雲の主の籠る城か(s, cs))) continue;
@@ -1454,19 +1468,22 @@ export function advanceMonth(prev, g) {
         }
         const dg2 = s.generals.filter((x) => x.at === cs.id && x.faction === cs.faction && !x.captive);
         const dMen2 = cs.local + dg2.reduce((a, x) => a + x.retinue, 0);
+        /* 囲みに並ぶ他家の加勢（core/engun.js。キャンペーンだけ）。囲む軍と同じだけ食い、強攻にも加わって同じ割で損を負う */
+        const 加勢 = 囲みの加勢ら(s, cs), 寄せ手の兵 = 加勢.reduce((t, a) => t + a.men, bes.men);
         /* 預けた城が囲まれていることは、毎月知らせる。任せたからといって
            黙っていては、気づいたときには落ちている。 */
         if (守りを任せた囲み) {
           const 守旗0 = 守りの寄親(s, cs);
           events.push(`【方面軍】${cs.name}が${s.factions[bes.faction].name}に囲まれている`
             + `（${守旗0 ? 守旗0.name : "方面軍"}の受け持ち・囲み${sg2.months}ヶ月`
-            + `／城方${fmt(dMen2)}人・寄せ手${fmt(bes.men)}人）。`);
+            + `／城方${fmt(dMen2)}人・寄せ手${fmt(寄せ手の兵)}人）。`);
         }
         // 兵糧を削り、頃合いを見て攻めかかる。付城があれば兵糧の入る道が細り、減りが速い
         /* 囲みの食い（core/kakomi.js）。采配どうしの囲みの締めは六割とみて、付城の締めを足す */
         cs.food = Math.max(0, cs.food - 囲みの食い(cs, 0.6 + 付城の締め(sg2)));
         cs.min = Math.max(0, cs.min - 5);
         bes.food -= Math.round(bes.men * 0.09);
+        for (const a of 加勢) a.food = Math.max(0, (a.food || 0) - Math.round(a.men * 0.09));
         /* 城が開くのは兵糧が尽きたときだけ（民心では開かない。ui/MapScreen.jsx 兵糧攻めのひと月） */
         if (cs.food <= 0) {
           const 守旗 = 守りを任せた囲み ? 守りの寄親(s, cs) : null;
@@ -1495,8 +1512,9 @@ export function advanceMonth(prev, g) {
           }
           continue;
         }
-        /* 数で押せるなら強攻する（城方の二.七倍を超えたとき）。落ちるかどうかは、盤の上の城攻めと
-           同じ見込みで決める（core/kakomi.js 強攻の見込み）。もとは一.六倍で攻めかかり、そのたびに
+        /* 数で押せるなら強攻する（城方の三.五倍以上。core/kakomi.js 強攻に出るか）。月に一度だけ尋ねるので、同じ城への
+           強攻は月に一度までになる。落ちるかどうかは、盤の上の城攻めと同じ見込みで決める（同じ 強攻の見込み）。
+           もとは二.七倍を超えれば月に四割五分の目で、さらに前は一.六倍で攻めかかっていた。一.六倍のころは、そのたびに
            城兵を四割ずつ削って、百五十を割れば落としていた――一.六倍の寄せ手が、数か月のうちに
            どの城も落とせた。損は、落とせば寄せ手が一割から一割八分、しくじれば一割五分から二割三分
            （見込みが低いほど重い）。城方は、しくじらせても一割五分を失う。出城は寄せ手に横矢を浴びせる */
@@ -1504,21 +1522,24 @@ export function advanceMonth(prev, g) {
            しくじったときの損は、もとは二割から三割であったが、一割五分から二割三分に改めた
            （engine.js 日の引き際――上田合戦の徳川勢（七千余とされる）の討たれた者は、真田信幸の書状に
            千三百余、『三河物語』では三百ほどとする解説もある。この盤では、強攻に敗れた寄せ手は囲みに移る） */
-        const 押す比 = 城を押す比(s, [bes], dMen2);
+        const 押す比 = 城を押す比(s, [bes, ...加勢], dMen2);
         /* 風雲モード：主人公の上司が寄せ手にいるか、囲まれた城に籠っている強攻は、ここで裁かずに積み、
            地図画面が城の盤を開いて主人公を足軽として出す（ui/MapScreen.jsx 風雲の城攻め）。攻めかかる目安は
            二倍のまま（core/kakomi.js 盤で戦う強攻の比） */
         const 盤で戦う = !!s.風雲 && 風雲の城攻めか(s, bes, cs);
-        if (数で押せるか(押す比, !!cs.出城, 盤で戦う) && Math.random() < 0.45) {
+        if (強攻に出るか(s, 押す比, !!cs.出城, 盤で戦う)) {
           if (盤で戦う) {
             s.風雲の城攻め = [...(s.風雲の城攻め || []), { castleId: cs.id, armyId: bes.id }];
             continue;
           }
           const 見込 = 強攻の見込み(押す比, !!cs.出城);
           const 落ちる = Math.random() < 見込;
-          const aL = Math.round(bes.men * ((落ちる ? 0.10 : 0.15) + 0.08 * (1 - 見込)) * (cs.出城 ? 1.2 : 1));
+          const 損の割 = (兵) => Math.round(兵 * ((落ちる ? 0.10 : 0.15) + 0.08 * (1 - 見込)) * (cs.出城 ? 1.2 : 1));
+          const 主の損 = 損の割(bes.men);
           const dL = Math.round(cs.local * (落ちる ? 0.6 : 0.15));
-          軍の損を分ける(s, bes, aL);
+          軍の損を分ける(s, bes, 主の損);
+          let aL = 主の損;
+          for (const a of 加勢) { const 損 = 損の割(a.men); aL += 損; 軍の損を分ける(s, a, 損); }
           cs.local = Math.max(0, cs.local - dL);
           const 文 = `${s.factions[bes.faction].name}が${cs.name}へ攻めかかった`
             + `（攻${fmt(aL)}人・守${fmt(dL)}人を失う）。`;
@@ -2158,9 +2179,10 @@ export function advanceMonth(prev, g) {
              かつては欲しいだけ引いていたので、城の兵糧が負に落ちた（巡検が
              鳥羽城で −491 石を拾った）。蔵にない米は持ち出せない。
              足りなければ、持てるだけ持って出る。 */
-          const 欲 = Math.round(send * 0.6);
-          const 糧 = Math.max(0, Math.min(Math.round(c.food), 欲));
-          if (糧 < 欲 * 0.35) continue;               // 兵糧の当てが無ければ、この城からは出さない
+          /* 攻めの軍には半年分を積む（core/kakomi.js 攻めに積む糧）。出すか出さないかの目安は、もとの量のまま
+             （一人あたり〇.六石の三割五分） */
+          const 糧 = Math.max(0, Math.min(Math.round(c.food), Math.round(send * 攻めに積む糧(s))));
+          if (糧 < Math.round(send * 0.6) * 0.35) continue;   // 兵糧の当てが無ければ、この城からは出さない
           c.local -= localSend;
           const tkA = rosterTake(c.rost || newRoster(c.local + localSend, `loc-${c.id}`), localSend);
           c.rost = tkA.rest;
@@ -2659,7 +2681,10 @@ export function advanceMonth(prev, g) {
                   要る: 望む兵, 選べる: (x) => 受けの城.has(x.id) })
                 : [];
               if (在.men >= 要る兵) {
-                const 積 = Math.max(0, Math.min(Math.round(陣城.food), Math.round(在.men * 0.6)));
+                /* 在陣の軍が次の城へ向かうときも、合わせて半年分になるまで積む（core/kakomi.js 攻めに積む糧。もとの
+                   〇.六石を下回らせない） */
+                const 積 = Math.max(0, Math.min(Math.round(陣城.food),
+                  Math.max(Math.round(在.men * 0.6), Math.round(在.men * 攻めに積む糧(s) - (在.food || 0)))));
                 陣城.food = Math.max(0, 陣城.food - 積);
                 在.food = (在.food || 0) + 積;
                 在.在陣 = null; 在.在陣待ち = 0; 在.target = 的.id; 在.path = 道; 在.prog = 0;
@@ -2711,14 +2736,17 @@ export function advanceMonth(prev, g) {
           c2.local -= loc3;
           const tk3 = rosterTake(c2.rost || newRoster(c2.local + loc3, `loc-${c2.id}`), loc3);
           c2.rost = tk3.rest;
+          /* 攻めの軍には、蔵にあるだけ半年分までを積む（core/kakomi.js 攻めに積む糧）。蔵が乏しくても、もとの〇.六石は持たせる */
+          const 糧3 = Math.max(Math.round(send3 * 0.6), Math.min(Math.round(c2.food || 0), Math.round(send3 * 攻めに積む糧(s))));
           const 軍2 = {
             id: 軍の名(s, "h"), faction: s.player, from: c2.id, gens: take3.map((x) => x.id),
             local: loc3, localTrain: c2.localTrain, rost: tk3.taken,
             men: loc3 + take3.reduce((a, x) => a + x.retinue, 0), at: c2.id,
-            path: 道, prog: 0, food: Math.round(send3 * 0.6), target: 的.id, 旗頭: 旗.id,
+            path: 道, prog: 0, food: 糧3, target: 的.id, 旗頭: 旗.id,
           };
           for (const t3 of take3) t3.at = null;
-          c2.food = Math.max(0, c2.food - Math.round(send3 * 0.6));
+          const 蔵3 = c2.food;
+          c2.food = Math.max(0, c2.food - 糧3);
           /* 方面軍も、別の敵と境を接する城からは根こそぎ引かない（GDD 6.4）。
              受け持ちの守りを空けて出れば、留守を突かれる。 */
           const 旗の境 = (x) => (s.castles || []).some((y) => {
@@ -2741,7 +2769,7 @@ export function advanceMonth(prev, g) {
             && 軍2.men >= Math.max(旗の底, 見2.野の敵 * 見2.野, 見2.守 * 1.5);
           if ((軍2.men < 要る兵 && !先手) || 軍2.men < 旗の底) {
             c2.local += loc3; c2.rost = [...(c2.rost || []), ...tk3.taken];
-            c2.food += Math.round(send3 * 0.6);
+            c2.food = s.風雲 ? c2.food + 糧3 : 蔵3;
             for (const t3 of take3) t3.at = c2.id;
             寄せを返す(寄);
             continue;

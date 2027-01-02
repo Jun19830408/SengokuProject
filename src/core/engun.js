@@ -43,6 +43,34 @@ export function 城方の後詰ら(s, castle, 寄せ手) {
     && (a.在陣 === castle.id || a.relief === castle.id || a.target === castle.id));
 }
 
+/* 寄せ手の側に立つ、ほかの軍（GDD 7.4）。
+
+   囲みの加勢 … キャンペーンだけ。城方が籠れば城下の野戦が起きないので、頼まれて来た他家の軍（aid の印）にも戦う場が
+   無い。もとのように野戦の後で帰していては、来ただけで帰ることになる。そこで、囲みが続くあいだは城の前に並ばせる。
+   囲みの帳に載るのは一軍だけで、加勢は「囲み中」の印だけを負う。包囲率と、強攻の比と、強攻の盤に数える。囲みが
+   終わるか、兵糧が尽きれば自領へ帰る（govern/war.js 囲みに加わる）。囲む軍と同じ旗の下の家の軍が、同じ城の前に
+   いるときも同じに数える */
+const 着いている = (a, castle) => !!a && !a.dead && (a.men || 0) > 0 && a.at === castle.id && (!a.path || a.path.length <= 1);
+const 寄せ手に付く家か = (s, 寄家, a) => a.faction !== 寄家 && (a.aid === 寄家 || 同じ旗の下(s, 寄家, a.faction));
+export function 囲む軍は(s, castle) {
+  const sg = s && castle && (s.sieges || []).find((x) => x.castleId === castle.id);
+  return sg ? (s.armies || []).find((x) => x.id === sg.armyId) || null : null;
+}
+export function 囲みの加勢か(s, a, castle) {
+  if (!s || s.風雲 || !castle || !着いている(a, castle) || a.在陣 || a.relief) return false;
+  const 主 = 囲む軍は(s, castle);
+  return !!主 && 主.id !== a.id && !同じ旗の下(s, 主.faction, castle.faction) && 寄せ手に付く家か(s, 主.faction, a);
+}
+/* いま囲みに並んでいる加勢の軍 */
+export const 囲みの加勢ら = (s, castle) =>
+  (!s || s.風雲 || !castle ? [] : (s.armies || []).filter((a) => a && a.sieging && 囲みの加勢か(s, a, castle)));
+/* 寄せ手と同じ城を的として、もう城の前に着いている味方の軍（同じ家の軍と、頼まれて来た他家の軍）。城方が籠るかどうかは、
+   これも合わせた総勢で見る（core/kakomi.js 籠るか） */
+export const 寄せ手に並ぶ軍ら = (s, castle, 寄せ手) =>
+  (!s || !castle || !寄せ手 ? [] : (s.armies || []).filter((a) => 着いている(a, castle) && a.id !== 寄せ手.id
+    && a.target === castle.id && !a.在陣 && !a.relief
+    && (a.faction === 寄せ手.faction || 寄せ手に付く家か(s, 寄せ手.faction, a))));
+
 /* 城下の野戦のあと、城方に立った後詰の軍の身の振り（GDD 9.2）。
      城方が勝った（寄せ手が退いた）… 城の下に陣を張ったまま残る（次の寄せにも立つ）
      城方が敗れて城が囲まれた     … 兵が三百を超え、発ったときの三割を保っていれば、城の下に
