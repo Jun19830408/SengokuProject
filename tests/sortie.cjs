@@ -205,6 +205,8 @@ const rc = async (t) => { const el = btn(t); if (!el) return false; await click(
         break;
       }
       await flush(); await flush();
+      /* 従属の家からの援軍の求めは、ここでは断る。答えるまで、着いた軍の報せの窓は開かない（窓を重ねない） */
+      if (await rc('断る')) { await flush(); await flush(); }
       const t = document.body.textContent;
       if (/攻めかかる/.test(t)) { 軍議 = true; break; }
       /* 味方の城へ着いた軍は、城に入らず城の下に陣を張る（GDD 6.4）。
