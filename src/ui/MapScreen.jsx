@@ -3978,9 +3978,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         <div className="card" style={{ maxWidth: 460 }}>
           <div className="mn" style={{ fontSize: 21, marginBottom: 4 }}>記録所</div>
           <div style={{ fontSize: 11.5, color: U.dim, marginBottom: 10, lineHeight: 1.8 }}>
-            いまの盤は{g.year}年{g.month}月（{g.factions[g.player].name}／
+            いまの盤は{日付(g)}（{g.factions[g.player].name}／
             {g.castles.filter((c) => c.faction === g.player).length}城）。収める枠を選んでください。<br />
-            「自動」は月が替わるたびに上書きされます。取っておきたい盤は一〜五へ。
+            「自動」は{十日刻みか(g) ? "十日ごと" : "月を送るたび"}に上書きされます。取っておきたい盤は一〜五へ。
             {/* いま動いている版を、いつでも見られる所に出す（GDD 15.3）。
 
                 配り直しても、開いたままの画面は古い仕掛けのまま動き続ける。
@@ -4003,7 +4003,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
                   ? <>
                       <b className="mn">{h.家}</b>
                       <span className="num" style={{ color: U.dim, marginLeft: 6 }}>
-                        {h.年}年{h.月}月／{h.城数}城・{h.万石}万石{h.風雲 ? `／風雲・${h.風雲}` : h.見物 ? "／見物" : ""}
+                        <span style={{ whiteSpace: "nowrap" }}>{h.日付}／</span><span style={{ whiteSpace: "nowrap" }}>{h.城数}城・{h.万石}万石</span>{h.風雲 ? `／風雲・${h.風雲}` : h.見物 ? "／見物" : ""}
                       </span>
                       <span style={{ color: "#B0483C", marginLeft: 6, fontSize: 11 }}>上書き</span>
                     </>

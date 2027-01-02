@@ -113,6 +113,23 @@ const 静 = (家 = 'oda') => { const s = initState(家); s.armies = []; s.sieges
       && 空(列[2]).endsWith(`${s.month}月20日・次月へ`) && 空(列[3]).endsWith(`${s.month + 1}月1日・10日へ`), 列.join('　'));
     const f = 静(); 風雲を始める(f); f.風雲.知らせ = []; await 開く(f);
     確('風雲モードは、日を出さず、ひと月ずつ送る', !!btn('月を送る') && 送りの釦() === '—' && !/\d+年 ?\d+月 ?\d+日/.test(文()), (btn('月を送る') || {}).textContent || '釦なし');
+
+    /* 記録の枠にも日を出す。キャンペーンは十日ごとに収まるので、年月だけでは、同じ月の三つを見分けられない */
+    const k = 静(); k.旬 = 1; await 開く(k);
+    const 日付 = `${k.year}年${k.month}月10日`;
+    await rc('記録'); await flush();
+    const 窓 = ((document.querySelector('.modal .card') || {}).textContent || '').replace(/\s+/g, '');
+    確('記録の窓に、いまの盤と枠の中身が日まで出る', 窓.includes(`いまの盤は${日付}（`) && 窓.includes(`${日付}／`), 窓.slice(0, 40));
+    await rc('閉じる'); await rc('タイトル'); await flush(); await flush();
+    const 題 = 文().replace(/ /g, '');
+    確('題の「続きから」と記録の札にも、日まで出る', 題.includes(`続きから（自動・${日付}・`) && 題.includes(`${日付}／`), (題.match(/続きから[^）]*）/) || [''])[0]);
+    const fk = 静(); 風雲を始める(fk); fk.風雲.知らせ = [];
+    蔵.clear(); 蔵.set('sengoku:save1', JSON.stringify({ v: 1, at: Date.now(), state: fk }));
+    await 新しく(React.createElement(App)); await flush(); await flush();
+    const 風 = 文().replace(/ /g, '');
+    確('風雲モードの記録は、年月のまま', 風.includes(`続きから（自動・${fk.year}年${fk.month}月・`) && !/\d+年\d+月\d+日/.test(風), (風.match(/続きから[^）]*）/) || [''])[0]);
+    確('書き出す控えの名にも、キャンペーンは日を入れる', H.控えの名({ year: 1546, month: 4, 旬: 2 }, '織田家') === '戦国_1546年04月20日_織田家.json'
+      && H.控えの名({ year: 1546, month: 4, 風雲: {} }, '織田家') === '戦国_1546年04月_織田家.json', H.控えの名({ year: 1546, month: 4, 旬: 2 }, '織田家'));
   }
 
   console.log('── 二　十日と二十日の報せ');

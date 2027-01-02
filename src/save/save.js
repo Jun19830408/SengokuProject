@@ -4,6 +4,7 @@ import { GENERALS } from "../data/generals.js";
 import { 置き場 } from "./store.js";
 import { 圧す, 解す } from "./pack.js";
 import { FACTIONS } from "../data/factions.js";
+import { いまの旬, 十日刻みか, 旬の日, 日付 } from "../core/toki.js";
 
 /* ==========================================================================
    記録（セーブ）
@@ -243,7 +244,7 @@ export async function 自動を逃がす() {
   return { 空きなし: true, d };
 }
 
-// 記録の見出し。年月・家・石高・城数を一行にまとめる。
+// 記録の見出し。年月（キャンペーンは日も。十日ごとに収まるので、日が無いと同じ月の三つを取り違える）・家・石高・城数を一行にまとめる。
 export function 記録の見出し(d, FACTIONS) {
   if (!d || !d.state) return null;
   const st = d.state;
@@ -251,7 +252,7 @@ export function 記録の見出し(d, FACTIONS) {
   const 城 = (st.castles || []).filter((c) => c.faction === st.player);
   const koku = 城.reduce((a, c) => a + (c.koku || 0), 0);
   return {
-    年: st.year, 月: st.month, 家: f.name || "―", 色: f.color || "#8A8478",
+    年: st.year, 月: st.month, 日付: 日付(st), 家: f.name || "―", 色: f.color || "#8A8478",
     城数: 城.length, 万石: Math.round(koku / 10000),
     at: d.at || 0, 見物: !!st.autoPlay,
     /* 風雲モードの記録なら、主人公の身分（討ち死にしていれば「討死」）。風雲も見物と同じに諸家をAIに任せるので、見物とは分けて出す */
@@ -265,10 +266,11 @@ export function 記録の見出し(d, FACTIONS) {
    ブラウザの側には無い。控えをファイルとして手元に取っておくほかない。
    iPhone なら「ファイル」に収まり、iCloud を通じて他の端末へも移せる。 */
 
-// 控えの名。年月と家名を入れておけば、いつのものか一目で分かる。
+// 控えの名。年月（キャンペーンは日も）と家名を入れておけば、いつのものか一目で分かる。
 export function 控えの名(state, 家名) {
   const y = state.year, m = state.month;
-  return `戦国_${y}年${String(m).padStart(2, "0")}月_${家名 || "無名"}.json`;
+  const 日 = 十日刻みか(state) ? `${String(旬の日[いまの旬(state)]).padStart(2, "0")}日` : "";
+  return `戦国_${y}年${String(m).padStart(2, "0")}月${日}_${家名 || "無名"}.json`;
 }
 
 // 控えを書き出す（ブラウザに落とさせる）

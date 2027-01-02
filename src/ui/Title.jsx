@@ -5,6 +5,7 @@ import { 音の欄 } from "./panels.jsx";
 import { U } from "../core/util.js";
 import { FACTIONS } from "../data/factions.js";
 import { 記録の見出し } from "../save/save.js";
+import { 日付 } from "../core/toki.js";
 
 /* 記録の一行。年月・家・石高・城数と、いつ収めたかを並べる。
    空いている枠も「空き」として出す。どこが空いているか見えないと、
@@ -26,13 +27,13 @@ function 記録の札({ 枠, onLoad, onErase }) {
             onClick={() => onLoad(枠.key)}>
             <b className="mn" style={{ fontSize: 14 }}>{h.家}</b>
             <span className="num" style={{ color: U.dim, marginLeft: 7 }}>
-              {h.年}年{h.月}月／{h.城数}城・{h.万石}万石{h.風雲 ? `／風雲・${h.風雲}` : h.見物 ? "／見物" : ""}
+              <span style={{ whiteSpace: "nowrap" }}>{h.日付}／</span><span style={{ whiteSpace: "nowrap" }}>{h.城数}城・{h.万石}万石</span>{h.風雲 ? `／風雲・${h.風雲}` : h.見物 ? "／見物" : ""}
             </span>
             {日時 && <span style={{ color: U.dim, fontSize: 10.5, marginLeft: 7 }}>{日時}</span>}
           </button>
           <button className="btn" style={{ padding: "6px 8px", fontSize: 11 }}
             title="この枠の記録を消す"
-            onClick={() => { if (window.confirm(`${枠.名}（${h.家}・${h.年}年${h.月}月）を消します。よろしいですか。`)) onErase(枠.key); }}>消</button>
+            onClick={() => { if (window.confirm(`${枠.名}（${h.家}・${h.日付}）を消します。よろしいですか。`)) onErase(枠.key); }}>消</button>
         </>
       ) : (
         <span style={{ flex: 1, fontSize: 12, color: U.dim, padding: "7px 0" }}>空き</span>
@@ -67,7 +68,7 @@ export function Title({ saves, onStart, onLoad, onErase, onExport, onImport, onK
         <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 9, width: 360, maxWidth: "92vw" }}>
           {最新 && (
             <button className="btn dark" style={{ padding: "13px" }} onClick={() => onLoad(最新.key)}>
-              続きから（{最新.名}・{最新.d.state.year}年{最新.d.state.month}月・
+              続きから（{最新.名}・{日付(最新.d.state)}・
               {(FACTIONS[最新.d.state.player] || {}).name}{最新.d.state.風雲 ? "・風雲" : ""}）
             </button>
           )}
@@ -106,7 +107,7 @@ export function Title({ saves, onStart, onLoad, onErase, onExport, onImport, onK
             ))}
           </div>
           <div style={{ fontSize: 10.5, color: U.dim, lineHeight: 1.7, textAlign: "left" }}>
-            「自動」は月が替わるたびに勝手に上書きされます。取っておきたい盤は、
+            「自動」は、月を送るたび（キャンペーンは十日ごと）に勝手に上書きされます。取っておきたい盤は、
             遊びの中の「記録」から一〜五のどれかへ収めてください。
           </div>
 
