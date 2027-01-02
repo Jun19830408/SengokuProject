@@ -49,6 +49,7 @@ const 元のerror = console.error;
 console.error = (...a) => errs.push(String(a[0]).slice(0, 160));
 w.addEventListener('error', (e) => errs.push('窓の例外: ' + (e.message || '')));
 
+const { ひと月 } = require('./okuri.cjs');
 const 待つ = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const 押す = async (文言) => {
   const el = [...w.document.querySelectorAll('button,.mbtn')].find((b) => b.textContent.trim().includes(文言));
@@ -95,7 +96,7 @@ const 家を開く = async (名) => {
   const 帯 = () => (w.document.querySelector('.bar') || { textContent: '' }).textContent;
   const 年月 = () => { const x = 帯().match(/(\d{4})年\s*(\d{1,2})月/); return x ? `${x[1]}-${x[2]}` : null; };
   const 前 = 年月();
-  const 進めた = await 押す('次月へ');
+  const 進めた = await ひと月(押す, async () => { await 待つ(120); await 押す('閉じる'); });
   確かめる('月を進められる', 進めた);
   await 待つ(120);
   確かめる(`月がひとつ進む（${前} → ${年月()}）`, !!前 && !!年月() && 前 !== 年月());

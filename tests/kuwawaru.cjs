@@ -48,6 +48,7 @@ dom.window.Math.random = Math.random;
 
 const H = require(path.join(__dirname, '..', 'build', 'harness.cjs'));
 const { createRoot, act, App, React, initState, 軍の道, 解す } = H;
+const { 字ら } = require('./okuri.cjs');
 
 const 盤を立てる = (型) => {
   const s = initState('oda');
@@ -112,14 +113,14 @@ const 走らせる = async (s, 月数) => {
   await act(async () => { root.render(React.createElement(App)); }); await flush(); await flush();
   await rc('続きから'); await flush(); await flush();
   let 送った = 0, 詰まり = false, 戦 = false, 待ち = 0;
-  for (let step = 0; step < 80 && 送った < 月数; step++) {
+  for (let step = 0; step < 240 && 送った < 月数; step++) {
     if (btn('自ら采を執る') || btn('合戦開始') || btn('籠もったまま')) 戦 = true;
     if (await rc('籠もったまま') || await rc('正面から当たる') || await rc('自ら采を執る') || await rc('合戦開始') || await rc('委ねて結果を見る')
       || await rc('戦場を離れる') || await rc('陣へ戻る') || await rc('承知') || await rc('閉じる')) continue;
     if (btn('兵糧攻め')) { await rc('兵糧攻め'); continue; }
     if (btn('籠城して待つ')) { await rc('籠城して待つ'); continue; }
-    const 次 = btns().find((b) => b.textContent.includes('次月へ'));
-    if (次 && !次.disabled) { await click(次); await flush(); await flush(); 送った++; continue; }
+    const 次 = btns().find((b) => 字ら.includes(b.textContent.trim()));
+    if (次 && !次.disabled) { if (次.textContent.trim() === 字ら[2]) 送った++; await click(次); await flush(); await flush(); continue; }
     /* 委ねた戦は二十四ミリ秒ずつ刻んで解く。その合間に当たったら、決着まで待つ（「委ねている…」のあいだは、押すものが無いのが正しい） */
     if (btns().some((x) => x.textContent.includes('委ねている…')) && 待ち < 4000) { 待ち++; step--; await flush(); continue; }
     詰まり = true; break;
@@ -154,7 +155,7 @@ const 勝つまで = async (型, 月数) => {
     const { st, 詰まり } = await 走らせる(s, 3);
     const 囲む = st.armies.filter((a) => a.faction === st.player && a.at === 的.id && a.sieging);
     const 帳に無い = 囲む.filter((a) => !st.sieges.some((x) => x.armyId === a.id));
-    確('画面が詰まらない（次月へか囲みの帳が押せる）', !詰まり);
+    確('画面が詰まらない（月を送る釦か囲みの帳が押せる）', !詰まり);
     確('取り残された「囲み中」の軍が無い', 帳に無い.length === 0, 帳に無い.map((a) => a.id).join('・') || 'なし');
     確('二つの軍は一つに束ねられた', st.armies.filter((a) => ['先', '後'].includes(a.id)).length <= 1,
       st.armies.filter((a) => ['先', '後'].includes(a.id)).map((a) => `${a.id}${a.men}`).join('・'));

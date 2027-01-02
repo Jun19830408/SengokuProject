@@ -3,7 +3,7 @@
    遊ぶ側の申し出は「イ（後詰）とハ（囲みの輪）は入れたい」であった。案の中身は
    「今月着く後詰は、城攻めの何日目・何刻に、来た方角の盤の端から現れる。城方は
    呼応して打って出る」である。確かめること。
-     一、選び方 … 囲まれた城を救いに向かう軍のうち、ひと月の道のりの内にいる者だけが
+     一、選び方 … 囲まれた城を救いに向かう軍のうち、次に送るまでの道のり（キャンペーンは十日、風雲はひと月）の内にいる者だけが
                   盤に来る。寄せ手の身内・集結待ち・遠い軍・救いに来たのでない軍は来ない。
                   着く日と刻は残りの道のりの割で決まり、来る方は寄せ手の来た向きとの差で決まる
      二、現れ方 … 着く刻（城に着く刻）から、盤の端から城までの道のりのぶん早く、来た方の
@@ -31,9 +31,10 @@ fs.writeFileSync(entry,
 + 'export { FIELD, terrainAt, passable, fieldScale, setFieldKind } from "../src/battle/field.js";\n'
 + 'export { 持ち場を並べる } from "../src/battle/defense.js";\n'
 + 'export { 守りの割り付け } from "../src/core/garrison.js";\n'
-+ 'export { 盤に来る後詰, 残りの道のり, ひと月の道のり, 着く日と刻, 方の名 } from "../src/core/gotsume.js";\n'
++ 'export { 盤に来る後詰, 着く日と刻, 方の名 } from "../src/core/gotsume.js";\n'
++ 'export { 刻みの足 } from "../src/core/toki.js";\n'
 + 'export { initState } from "../src/core/state.js";\n'
-+ 'export { findPath, nodeById, roadBetween } from "../src/core/paths.js";\n');
++ 'export { findPath, nodeById, roadBetween, 残りの道のり } from "../src/core/paths.js";\n');
 const out = path.join(ROOT, 'build', 'gozume-ban.cjs');
 esbuild.buildSync({ entryPoints: [entry], bundle: true, format: 'cjs', outfile: out,
   loader: { '.jsx': 'jsx' }, logLevel: 'error' });
@@ -74,11 +75,12 @@ console.log('── 一　盤に来る後詰の選び方');
   s.armies = [寄せ手];
   const 選 = (a) => { s.armies = [寄せ手, a]; return A.盤に来る後詰(s, 的, 寄せ手); };
   const r0 = 後詰();
-  const 月 = A.ひと月の道のり(r0), 残 = A.残りの道のり(r0);
+  const 月 = A.刻みの足(s, r0), 残 = A.残りの道のり(r0);
   const 近い = 残 <= 月;
   const x0 = 選(r0);
-  確('ひと月の道のりの内にいる後詰は盤に来る（遠ければ来ない）', 近い ? x0.length === 1 : x0.length === 0,
-    `残り${Math.round(残)}／ひと月${月}（区間${区間}）`);
+  確('十日の道のりの内にいる後詰は盤に来る（遠ければ来ない）', 近い ? x0.length === 1 : x0.length === 0,
+    `残り${Math.round(残)}／十日${月}（区間${区間}）`);
+  確('風雲モードは、ひと月の道のりで測る（十日の倍）', A.刻みの足({ 風雲: {} }, r0) === 月 * 2, `ひと月${A.刻みの足({ 風雲: {} }, r0)}`);
   // 進みを変えて、着く日を三通りに
   const 日ら = [];
   for (const 割 of [0.15, 0.5, 0.9]) {
@@ -98,8 +100,8 @@ console.log('── 一　盤に来る後詰の選び方');
   確('寄せ手の身内は来ない', 選(後詰({ faction: 敵.faction })).length === 0);
   確('集結を待っている軍は来ない', 選(後詰({ 待ち合わせ: 的.id })).length === 0);
   確('道を進んでいない軍（もう着いた軍）は来ない', 選(後詰({ path: [的.id], at: 的.id })).length === 0);
-  const 遠 = 後詰({ path: [...道.slice(0, 1), ...道], food: 0 });   // 兵糧が尽きればひと月の道のりは半ば
-  確('兵糧の尽きた軍は、ひと月に半ばしか進めない', A.ひと月の道のり(遠) === 月 / 2);
+  const 遠 = 後詰({ path: [...道.slice(0, 1), ...道], food: 0 });   // 兵糧が尽きれば道のりは半ば
+  確('兵糧の尽きた軍は、同じ日数で半ばしか進めない', A.刻みの足(s, 遠) === 月 / 2);
   // 来る方。寄せ手と同じ宿を通って来れば寄せ手の背（盤の南）、逆なら北
   const 同じ方 = 選(後詰({ path: [敵.id, 的.id], prog: 0.95 }));
   確('寄せ手と同じ方から来る後詰は、盤の南（寄せ手の背）から現れる',

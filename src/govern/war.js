@@ -1,6 +1,8 @@
 import { captureChance, makePrisoner, takeAsPrisoner } from "../core/capture.js";
 import { canRecruit, loyaltyAfterRecruit, ruinedHouse } from "../core/house.js";
-import { marchMonthsOf, findPath, findPathVia, marchMonths, nodeById } from "../core/paths.js";
+import { findPath, findPathVia, marchMonths, nodeById } from "../core/paths.js";
+import { marchMonthsOf } from "../core/paths.js";
+import { 出す見込み, 十日刻みか, 城にいる軍か, 月の刻み, 着くまでの刻み } from "../core/toki.js";
 import { minGarrison, stipendOf, 城主を据え替える, 寄騎に取れるか, 陣触れに応じる, 陣触れの届き, 国主を繕う, 旗頭を繕う } from "../core/rank.js";
 import { newRoster, rosterCut, rosterSync, rosterTake, 城の損を分ける, 軍の損を分ける } from "../core/roster.js";
 import { atPeace, relOf, 主を探す, 風雲の城を取る勲功, 風雲で守られるか, 風雲の主の軍か } from "../core/state.js";
@@ -65,8 +67,9 @@ export const 陣中の月数 = (men, 糧, months) => {
    その軍だけで戦うか、集結を待つかを選択できるようにしたい」であった。
 
    待つと決めた軍には待ち合わせの印（待ち合わせ＝救う城）を立てる。印を持つ軍は、
-   仲間のうちいちばん遅い者に歩を合わせる――早く着く軍が足を止めて待つ。同じ月に
-   着けば、着いた先で一手に束ねられる（着いた味方を束ねる）。
+   仲間のうちいちばん遅い者に歩を合わせる――早く着く軍が足を止めて待つ。同じ月送りで
+   着けば、着いた先で一手に束ねられる（着いた味方を束ねる）。遅い早いは、支度の残りと
+   道の残りを合わせた刻みの数で比べる（core/toki.js 着くまでの刻み。キャンペーンは十日ごと）。
 
    ただし待ちきれぬときがある。救う城が揃うより先に落ちると見れば、待たずに進む。
    来ぬ者を半年も待つこともしない。 */
@@ -79,19 +82,19 @@ const 差し手 = (x) => (x.aid != null ? x.aid : x.faction);
 export function 集結を待つか(s, a) {
   if (!a || !a.待ち合わせ || a.dead) return false;
   if (!a.path || a.path.length <= 1) return false;          // もう着いている
-  const 残 = (x) => Math.max(0, marchMonthsOf(x.path || []) || 0);
+  const 残 = (x) => (十日刻みか(s) ? 着くまでの刻み(s, x) : Math.max(0, marchMonthsOf(x.path || []) || 0));
   const 仲間 = (s.armies || []).filter((x) => x !== a && !x.dead
     && x.待ち合わせ === a.待ち合わせ && 差し手(x) === 差し手(a)
-    && (x.path || []).length > 1);
+    && (x.path || []).length > 1 && !x.待つ);               // 下知で足を止めている軍（govern/gunrei.js）には合わせない
   if (!仲間.length) return false;                           // 待つ相手がいない
   const 我 = 残(a);
   const 最遅 = Math.max(我, ...仲間.map(残));
   if (我 >= 最遅) return false;                             // いちばん遅いのは自分である
-  if ((a.待ち月 || 0) >= 6) return false;                   // 待ちは半年まで
+  if ((a.待ち月 || 0) >= 6 * 月の刻み(s)) return false;     // 待ちは半年まで（待ち月は、待った刻みの数）
   /* 救う城が、揃うより先に落ちると見れば待たない。 */
   const 的 = (s.castles || []).find((c) => c.id === a.待ち合わせ);
   if (的 && (s.sieges || []).some((x) => x.castleId === 的.id)) {
-    if (城の保ち(s, 的).月 <= 最遅) return false;
+    if (城の保ち(s, 的).刻 <= 最遅) return false;
   }
   return true;
 }
@@ -182,6 +185,8 @@ export function reinforceOffers(g, from, target, 大将) {
     const men = Math.min(Math.floor(avail * ratio), 出せる兵糧);
     out.push({
       castleId: c.id, name: c.name, faction: c.faction, kind, men, legs, chance, 指図, months,
+      /* いつ着くか（キャンペーン。十日の支度を含む）。風雲モードは月の数で見せるので無い（ui/panels.jsx 着きの書き） */
+      到着: 十日刻みか(g) ? `${(出す見込み(g, 軍の道(g, c.faction, c.id, target) || path, c.faction) || {}).着く}に着く` : null,
       // 指図の通る城では、こちらが将と兵を選ぶ。そのための素材も添える。
       gens: 指図 ? gens.map((x) => ({ id: x.id, name: x.name, age: x.age, lead: x.lead, valor: x.valor, wit: x.wit,
         // 率いられる兵の限りは身分では置かない。手勢は知行なりである（GDD 6.4）
@@ -1123,6 +1128,8 @@ export function resolveOffscreen(prev, armyId, castleId) {
     const castle = s.castles.find((x) => x.id === castleId);
     s.pendingArrivals = (s.pendingArrivals || []).slice(1);
     if (!army || !castle) return s;
+    /* 月送りの外で着いた敵（街道の戦に勝って着いた軍など）にも、支度中の軍は出るのをやめて城を守る */
+    報せに足す(s, 支度を解いて守る(s, [army]));
     着いた味方を束ねる(s, army, castle);
 
     /* 味方の城に着いた軍は、味方と戦わない。
@@ -1277,6 +1284,41 @@ export function resolveOffscreen(prev, armyId, castleId) {
 }
 
 
+/* 敵が着いた城で、まだ支度をしていた軍の始末（キャンペーン。core/toki.js 支度）。
+
+   支度のあいだ、軍はまだ城にいる。そこへ敵が着けば、出陣は取りやめて城を守る。
+     ・その城の兵だけの軍 … 城の兵に戻る
+     ・ほかの城の兵も集めていた軍と、よその家の軍 … 城の下に陣を張り、城方の後詰に立つ（core/engun.js 城方の後詰ら）
+   寄せ手とも約束のある家の軍は、手を出さない（支度を続ける）。返すのは、遊ぶ側に見せる報せ */
+export function 支度を解く軍ら(s, 敵) {
+  const 城 = 敵 && !敵.dead && s.castles.find((x) => x.id === 敵.at);
+  if (!城 || 敵.target !== 城.id || (敵.path || []).length > 1 || 同じ旗の下(s, 敵.faction, 城.faction) || 援けに着く(s, 敵, 城)) return [];
+  return s.armies.filter((a) => 城にいる軍か(a) && a.at === 城.id && a.id !== 敵.id && (同じ旗の下(s, a.faction, 城.faction)
+    || (atPeace(s, a.faction, 城.faction) && !atPeace(s, a.faction, 敵.faction))));
+}
+export function 支度を解いて守る(s, 着いた = []) {
+  const 文ら = [];
+  for (const 敵 of 着いた) {
+    const 城 = 敵 && s.castles.find((x) => x.id === 敵.at);
+    for (const a of 支度を解く軍ら(s, 敵)) {
+      const 的 = s.castles.find((x) => x.id === a.target), 兵 = a.men;
+      const 陣 = a.faction !== 城.faction || a.from !== 城.id || (a.出どころ || []).some((q) => q.from !== 城.id);
+      if (陣) {
+        const 米 = a.food; a.food = 0; 支度の費えを返す(s, a); a.food = 米;
+        在陣させる(s, a, 城); a.relief = null;
+        s.campaigns = (s.campaigns || []).map((c) => ({ ...c,
+          armies: (c.armies || []).filter((id) => id !== a.id), arrived: (c.arrived || []).filter((id) => id !== a.id),
+        })).filter((c) => c.armies.length);
+      } else withdrawArmy(s, a);
+      if (s.autoPlay || !同じ旗の下(s, s.player, a.faction)) continue;
+      文ら.push(`${城.name}に${s.factions[敵.faction].name}の軍が着いたので、${的 ? `${的.name}へ発つ支度をしていた` : "支度中の"}`
+        + `${a.faction === s.player ? "" : `${s.factions[a.faction].name}の`}軍${fmt(兵)}人は出陣を取りやめ、`
+        + `${陣 ? "城の下に陣を張った" : "城に戻った"}。`);
+    }
+  }
+  return 文ら;
+}
+
 /* ================================================== 行軍の道を検め直す（GDD 7.1）
 
    兵を出すときは、通ってよい城（自家・旗の下・借りた道）だけを通る道を採る（core/state.js 軍の道）。ところが道のりは
@@ -1317,13 +1359,14 @@ export function 道を検め直す(s) {
       : 寄せる道(s, a.faction, from, a.target, 軍の道(s, a.faction, from, a.target)));
     const 次 = a.prog > 0 && a.path[1] !== 塞[0] ? a.path[1] : null;
     const 先 = 次 ? 引く(次) : null;
-    const 道 = 先 && 先[1] !== a.path[0] ? [a.path[0], ...先] : 引く(a.path[0]);
+    /* 道の半ばで引き返した軍（govern/gunrei.js）は、いまの区間の始まりが、行けなかった敵の城のことがある。そこへは戻さない */
+    const 道 = 先 && 先[1] !== a.path[0] ? [a.path[0], ...先] : a.折り返し && !可(a.path[0]) ? null : 引く(a.path[0]);
     const 塞いだ = `${家名((城(塞[0]) || {}).faction)}の${名(塞[0])}`;
     const 見せる = 遊ぶ側 || (!s.autoPlay && 同じ旗の下(s, s.player, (城(a.target) || {}).faction));
     const 書く = (文) => { s.chronicle.push({ y: s.year, m: s.month, text: 文 }); if (見せる) 報せ.push(文); };
     if (道) {
-      if (!(先 && 道[1] === a.path[1])) a.prog = 0;
-      a.path = 道; a.at = 道[0]; a.seaDone = false;
+      if (!(先 && 道[1] === a.path[1])) { a.prog = 0; a.at = 道[0]; }
+      a.path = 道; a.seaDone = false;
       if (遊ぶ側) 書く(`${名(a.target)}へ向かう${家名(a.faction)}の軍は、行く手を${塞いだ}に塞がれ、別の道へ回った。`);
       continue;
     }
@@ -1405,6 +1448,28 @@ export function homeFor(s, army) {
    軍を解けば、攻めた将が全員その城に住み着く――在陣を入れる前と同じことに
    なってしまう。武将は本領に根付くのだから、帰る先は本領である。 */
 export function 軍を解く(s, army) { return withdrawArmy(s, army); }
+
+/* まだ城を出ていない軍（キャンペーンの支度中。core/toki.js）が出陣をやめるときは、積んだ米はいる城の蔵へ、先に払った
+   運び賃（軍.運び賃）は遊ぶ人の金蔵へ、そのまま戻る */
+function 支度の費えを返す(s, a) {
+  if (!城にいる軍か(a)) return;
+  const 居 = s.castles.find((x) => x.id === a.at);
+  if (居 && 同じ旗の下(s, a.faction, 居.faction)) { 居.food = (居.food || 0) + Math.max(0, Math.round(a.food || 0)); a.food = 0; }
+  const 家 = s.factions[s.player];
+  if (a.運び賃 > 0 && 家) 家.gold = Math.round((家.gold + a.運び賃) * 100) / 100;
+  delete a.運び賃; delete a.支度;
+}
+
+/* 支度中の軍の出陣を取りやめる（キャンペーン）。出た城の兵なら、兵も将も米も城へ戻す。よその城から来て陣を張っていた軍
+   （出陣元が、いまいる城ではない軍）は、陣に戻る。返すのは { 陣: 陣に戻ったか, 城 } */
+export function 出陣を取りやめる(s, a) {
+  const 居 = s.castles.find((x) => x.id === a.at);
+  if (!居 || a.from === 居.id || !(同じ旗の下(s, a.faction, 居.faction) || atPeace(s, a.faction, 居.faction))) return { 陣: false, 城: withdrawArmy(s, a) };
+  const 米 = a.food;                                       // 陣を張っていた軍の米は、もとから軍の積み荷である
+  a.food = 0; 支度の費えを返す(s, a); a.food = 米;
+  在陣させる(s, a, 居); a.relief = null;
+  return { 陣: true, 城: 居 };
+}
 
 /* 月の報せに足す（月送りの外、着陣の始末のなかで起きたこと） */
 function 報せに足す(s, 文ら) {
@@ -1494,6 +1559,7 @@ export function 旗頭の陣を払う(s, 旗頭id) {
 
 export function withdrawArmy(s, army) {
   const home = homeFor(s, army);
+  支度の費えを返す(s, army);
   /* 寄せ集めた兵は、来た城へ返す（GDD 7.3）。
 
      出どころの控えがあれば、その割で分けて返す。控えが無ければ、これまでどおり

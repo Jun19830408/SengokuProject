@@ -28,7 +28,7 @@ fs.writeFileSync(entry,
 + 'export { 持ち場を並べる } from "../src/battle/defense.js";\n'
 + 'export { 出城の手間, 出城の進み, 出城の普請高 } from "../src/core/demaru.js";\n'
 + 'export { 橋を落としたままにする, 橋の残り, 橋の普請を見る, 橋を架け直す幅 } from "../src/core/hashi.js";\n'
-+ 'export { 付城の普請, 付城を築けるか, 付城の締め, 付城の限り, 付城の手間 } from "../src/core/tsukejiro.js";\n'
++ 'export { 付城の普請, 付城を築けるか, 付城の締め, 付城の限り, 付城の手間, 付城の進み } from "../src/core/tsukejiro.js";\n'
 + 'export { initState } from "../src/core/state.js";\n'
 + 'export { runCommand } from "../src/govern/commands.js";\n');
 const out = path.join(ROOT, 'build', 'tsukejiro.cjs');
@@ -75,12 +75,13 @@ Math.random = function () {
 
 /* ---------------------------------------------- 二、付城の普請（囲み） */
 {
-  const s = { factions: { a: { gold: 5000 } }, generals: [{ id: 'k1', gov: 70 }, { id: 'k2', gov: 50 }] };
+  /* 風雲モードは月ごとの下知なので、一度にひと月ぶん進む */
+  const s = { 風雲: {}, factions: { a: { gold: 5000 } }, generals: [{ id: 'k1', gov: 70 }, { id: 'k2', gov: 50 }] };
   const army = { faction: 'a', men: 8000, gens: ['k1', 'k2'] };
   const sg = { castleId: 'x', armyId: 'y', months: 2 };
   const r1 = A.付城の普請(s, sg, army);
   確('付城の普請は囲む軍の将の政務で進む', r1.ok && r1.後 === Math.round(34 + 70 / 3), `一度に${r1.後}`);
-  確('付城の普請の金は軍の大きさなり', 5000 - s.factions.a.gold === A.付城の手間(army), `${A.付城の手間(army)}貫`);
+  確('付城の普請の金は軍の大きさなり', 5000 - s.factions.a.gold === A.付城の手間(s, army), `${A.付城の手間(s, army)}貫`);
   A.付城の普請(s, sg, army);
   確('二度で一つ成る', (sg.付城 || 0) === 1, `付城 ${sg.付城 || 0}`);
   確('ひとつにつき包囲率が十二上がる', Math.abs(A.付城の締め(sg) - 0.12) < 1e-9);
@@ -88,6 +89,14 @@ Math.random = function () {
   const r5 = A.付城の普請(s, sg, army);
   確('付城は二つまで', sg.付城 === A.付城の限り && !r5.ok, r5.why || '');
   確('二つで包囲率二十四', Math.abs(A.付城の締め(sg) - 0.24) < 1e-9);
+  {
+    /* キャンペーンは十日ごとの下知なので、一度の金も進みも三分の一。一つ成るまでの月数と金は変わらない */
+    const 十 = { factions: { a: { gold: 5000 } }, generals: s.generals }, 囲 = { castleId: 'x', armyId: 'y', months: 0 };
+    let 度 = 0;
+    while (!(囲.付城 > 0) && 度 < 20) { A.付城の普請(十, 囲, army); 度++; }
+    確('キャンペーンは十日ごとに三分の一ずつ進み、六度（二か月）で一つ成る', 度 === 6, `${度}度・一度に${A.付城の進み(十, army)}`);
+    確('一つ成るまでの金も、月ごとの二度ぶんと変わらない', Math.abs(5000 - 十.factions.a.gold - A.付城の手間(s, army) * 2) <= 6, `${5000 - 十.factions.a.gold}貫`);
+  }
   const 貧 = { factions: { a: { gold: 10 } }, generals: [] };
   確('金が無ければ築けない', !A.付城を築けるか(貧, { 付城: 0 }, army).ok);
 }

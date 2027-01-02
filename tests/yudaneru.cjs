@@ -122,9 +122,9 @@ const fmtN = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
      ここを見ずに「問いが閉じた」だけで済ませると、押しても何も起きぬ釦を
      通してしまう。
 
-     記録は月送りのときに書かれるので、一月送ってから読む。送らねば、
+     記録は月送りのときに（キャンペーンは十日ごとに）書かれるので、一度送ってから読む。送らねば、
      落城より前の記録を読んで「主が変わっていない」と咎めることになる。 */
-  await rc('次月へ'); await flush(); await flush(); await flush();
+  await require('./okuri.cjs').送る(rc); await flush(); await flush(); await flush();
   for (let i = 0; i < 12 && !蔵.get('sengoku:save1'); i++) await flush();
   const 記 = 蔵.get('sengoku:save1');
   if (!記) { 確('記録が残っている', false); }

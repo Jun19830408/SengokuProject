@@ -40,7 +40,7 @@ export { 特殊勢力の可否, drawTownMark, 町の様子, 町の印の位置 }
 export { FACTIONS } from "../src/data/factions.js";
 export { CASTLES } from "../src/data/castles.js";
 export { px, py } from "../src/data/geo.js";
-export { roadBetween, marchMonths, marchMonthsOf, findPathVia, nodeById } from "../src/core/paths.js";
+export { roadBetween, marchMonths, marchMonthsOf, findPathVia, nodeById, 道のりの尺, 残りの道のり } from "../src/core/paths.js";
 export { ROADS, MARCH_PER_MONTH, ROAD_SPEED } from "../src/data/roads.js";
 export { findPath } from "../src/core/paths.js";
 export { 街道の性格 } from "../src/core/senjo.js";
@@ -49,7 +49,7 @@ export { seedOf, 野の型, 陣の帯 } from "../src/battle/field.js";
 export { 城の改名, 改まった名, 武将の改名, 改まった名乗り } from "../src/data/kaimei.js";
 export { forecast, 援けに着く, migrateSave, atPeace, relOf, 軍の道, 本拠を追う, 奪われた本領を繕う, 旗の下を検め直す, 城主の札を据える, 二重の城主を解く, 城の名を改める, 武将の名を改める, 裏切りの出陣か } from "../src/core/state.js";
 export { 臣従の主, 許しの要る主, 許されているか, 攻められるか, 許しを与える, 許しを解く, 容認するか, 済んだ許しを片づける } from "../src/core/yurushi.js";
-export { 囲みの様子, 囲んでいる様子, 城の保ち, 寄せ手の保ち, 城の兵, 迫る軍, 民の離れ, 城に在る軍, 軍の中身, 強攻の見込み, 強攻の比, 盤で戦う強攻の比, 数で押せるか, 強攻に出るか, 籠るか, 籠れるか, 寄せ手の総勢, 攻めに積む糧, 城を押す比, 囲みの食い, 蔵の限り, 籠る民の割, 蓄えの割, 蔵の下限 } from "../src/core/kakomi.js";
+export { 支度が知れるか, 支度のさなかか, 支度の軍ら, 囲みの様子, 囲んでいる様子, 城の保ち, 寄せ手の保ち, 城の兵, 迫る軍, 民の離れ, 城に在る軍, 軍の中身, 強攻の見込み, 強攻の比, 盤で戦う強攻の比, 数で押せるか, 強攻に出るか, 籠るか, 籠れるか, 寄せ手の総勢, 攻めに積む糧, 城を押す比, 囲みの食い, 蔵の限り, 籠る民の割, 蓄えの割, 蔵の下限 } from "../src/core/kakomi.js";
 export { 守りの寄親, 守りを旗頭に任せるか, 城の寄親, 差配を預けた城, 大名が直に見る城, 預け高, 預けの段, 預けの率, 城の実入り, 旗頭の狙い, 旗頭に許す, 自ら采配するか, 旗頭は許されているか, 旗頭の済んだ許しを片づける, 旗頭の預け高, 旗頭に任せきりか, 旗頭に断る, 旗頭は断られたか, 旗頭の古い断りを片づける, 断りの直後か } from "../src/core/inin.js";
 export { 旗頭の調略 } from "../src/govern/aiDiplo.js";
 export { 移封の間合い, 拒む信用, 拒む減り, 家の城ら, 石高 as 城らの石高, 渡せる城ら, 移封できるか, 移封できる家ら, 移封の見立て, 移封する,
@@ -59,7 +59,10 @@ export { 遠征の兵糧, 陣中の月数, 陣中の食い扶持, 集結を待�
 export { ROAD_ADJ } from "../src/core/paths.js";
 export { resolveOffscreen, resolveClashOffscreen, reinforceOffers, 運び賃, 運び賃を払う, sackCastle, 城を委ねる, 委ねる差配, 軍を解く, withdrawArmy, homeFor, 城に合流する, 在陣させる, 盤の乱れを繕う, restoreStrays, 滅んだ家を始末する, 城なき家を片づける, 将を除く, 着いた味方を束ねる, 籠る城を囲む, 陣触れの軍で囲む, 城に籠る, 旗頭の陣を払う, 方面の報せ } from "../src/govern/war.js";
 export { 圧す, 解す } from "../src/save/pack.js";
-export { advanceMonth, 出征の見立て, 攻めに要る兵, 近隣から兵を寄せる, 寄せを返す, 寄せられる見込み, 風雲の主家の上司, 主家の腰の倍, 主家の好機の余裕, 主家の好機の腰, 好機の余裕, 好機の腰, 城を救う援軍を出す, 城が危ういか, 援軍の望み, 二陣の見込み } from "../src/govern/month.js";
+export * as 時 from "../src/core/toki.js";
+export * as 軍令 from "../src/govern/gunrei.js";
+export { 出陣を取りやめる, 支度を解いて守る, 支度を解く軍ら } from "../src/govern/war.js";
+export { 時を進める, advanceMonth, 出征の見立て, 攻めに要る兵, 近隣から兵を寄せる, 寄せを返す, 寄せられる見込み, 風雲の主家の上司, 主家の腰の倍, 主家の好機の余裕, 主家の好機の腰, 好機の余裕, 好機の腰, 城を救う援軍を出す, 城が危ういか, 援軍の望み, 二陣の見込み } from "../src/govern/month.js";
 export { 囲みの加勢か, 囲みの加勢ら, 寄せ手に並ぶ軍ら, 城方の後詰ら, 野戦の後の後詰, 寄せる軍ら, 援けの要る城か, 城下で迎え撃つ援軍, 他家の城に留まるか, 援軍の求めを立てる } from "../src/core/engun.js";
 export { 後続を引き揚げる, 他家の城に兵を渡す, 攻めを控えるか, 攻めを控える月 } from "../src/govern/war.js";
 /* 街道での行き合いと、行軍の道の検め直し（試し：tests/ikiai.cjs） */

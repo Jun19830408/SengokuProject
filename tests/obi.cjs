@@ -100,7 +100,8 @@ const 確 = (名, 可, 添 = '') => { 書く(`  ${可 ? '○' : '★'} ${名}${�
   確('見出しを一字に縮めると「石…万 兵… 金…（月の出入り） N城」になる', /^石[\d.]+万兵[\d,]+金[\d,]+\([+−][\d,]+\)\d+城/.test(短), 短.slice(0, 40));
   確('月の出入りは、長い形（月＋N）と短い形（+N）の二つを持つ', !!行('下').querySelector('.tsuki .naga') && !!行('下').querySelector('.tsuki .mijika'));
   const 釦 = [...帯().querySelectorAll('button')].map((b) => b.textContent.trim());
-  確('「記録」と「次月へ」の釦は、帯の中身の外（右端に留める。もとのまま）', 釦.some((t) => /^記録/.test(t)) && 釦.includes('次月へ') && !中.querySelector('button'), 釦.join('・'));
+  確('「記録」と、月を送る釦は、帯の中身の外（右端に留める。もとのまま）', 釦.some((t) => /^記録/.test(t)) && 釦.includes('10日へ') && !中.querySelector('button'), 釦.join('・'));
+  確('キャンペーンの年月には、日まで出る（一日・十日・二十日と進む）', 上の字.includes(`${盤.year}年${盤.month}月1日`), 上の字);
 
   書く('── 二　一行に収まる幅では、もとの一行のまま');
   確('広い画面（中身の幅千）：二行にしない・縮めない', !帯().classList.contains('ni') && !帯().classList.contains('tsume') && !行('上').style.transform && !行('下').style.transform, 様());

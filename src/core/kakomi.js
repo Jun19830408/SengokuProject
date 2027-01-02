@@ -29,9 +29,10 @@
                      キャンペーンだけ） */
 import { minGarrison } from "./rank.js";
 import { 付城の締め } from "./tsukejiro.js";
+import { 強攻の間があいたか, 支度中か, 十日刻みか, 先の日付, 間の書き, 月の刻み, 月の旬数, 着くまでの刻み, 囲みの長さ, 攻めかかる日 } from "./toki.js";
 import { 将の利 } from "./shussei.js";
 import { 風雲の主の軍か, 風雲の主の籠る城か } from "./state.js";
-import { 囲みの加勢ら, 囲む軍は, 城方の後詰ら, 寄せ手に並ぶ軍ら } from "./engun.js";
+import { 囲みの加勢ら, 囲む軍は, 城方の後詰ら, 寄せ手に並ぶ軍ら, 敵の兵が分かるか } from "./engun.js";
 import { 同じ旗の下 } from "./state.js";
 import { MOB_POLICY } from "../data/roads.js";
 
@@ -51,7 +52,8 @@ import { MOB_POLICY } from "../data/roads.js";
 
    采配が攻めかかるのは、その比が三.五倍以上のときに限る（下の 数で押せるか・強攻に出るか）。遊ぶ側の申し出は
    「AI(自軍、他国含めて)の基本戦略は包囲とし、城兵の3.5倍以上の兵で攻めた場合のみ強攻するというのはどうでしょうか？」
-   であった。三.五倍の見込みは九割余り。足りているあいだは賽を振らずに攻めかかる（同じ城には月に一度まで）。
+   であった。三.五倍の見込みは九割余り。足りているあいだは賽を振らずに攻めかかる（同じ城には月に一度まで。
+   前の強攻から三十日をあける。core/toki.js 強攻の間があいたか）。
    それより少なければ囲んで待つ。囲みのあいだに城兵が減るか加勢が着いて三.五倍に届けば、強攻に移る。
    もとは二.七倍を超えれば月に四割五分の目で攻めかかっており、見込みは二割からであった（さらに前は二倍）。
    風雲モードは、主人公が物頭になったあとの仕組みを決めるまで、もとの決まり（二.七倍・四割五分）のままにする。
@@ -66,9 +68,11 @@ const 押しの比 = (比, 出城) => (比 || 0) * (出城 ? 0.8 : 1);
 export const 数で押せるか = (比, 出城 = false, 盤で戦う = false, 風雲 = false) =>
   (盤で戦う ? (比 || 0) > 盤で戦う強攻の比
     : 風雲 ? 押しの比(比, 出城) > 風雲の強攻の比 : 押しの比(比, 出城) >= 強攻の比);
-/* 囲んでいる寄せ手（采配）が、この月に攻めかかるか。月に一度だけ尋ねる */
-export const 強攻に出るか = (s, 比, 出城 = false, 盤で戦う = false) =>
-  数で押せるか(比, 出城, 盤で戦う, !!(s && s.風雲)) && (!(s && s.風雲) || Math.random() < 風雲の強攻の目);
+/* 囲んでいる寄せ手（采配）が、いま攻めかかるか。囲み を渡せば、前の強攻からの間も見る（キャンペーンは十日ごとに尋ね、
+   三十日あいていなければ攻めかからない。風雲モードは月に一度だけ尋ねる） */
+export const 強攻に出るか = (s, 比, 出城 = false, 盤で戦う = false, 囲み = null) =>
+  数で押せるか(比, 出城, 盤で戦う, !!(s && s.風雲)) && 強攻の間があいたか(s, 囲み)
+  && (!(s && s.風雲) || Math.random() < 風雲の強攻の目);
 export function 強攻の見込み(比, 出城 = false) {
   return 0.96 / (1 + Math.exp(-6 * (押しの比(比, 出城) - 2.915)));
 }
@@ -163,10 +167,11 @@ export const 城を押す比 = (s, 軍ら, 守兵) => {
 };
 
 /* 城が持ちこたえる月数。兵糧が尽きるまで（民心では城は開かない）。
-   民心 … 民心が二十五を割るまでの月数（見せるためだけに残す。城の開く月には数えない） */
+   民心 … 民心が二十五を割るまでの月数（見せるためだけに残す。城の開く月には数えない）
+   刻   … 同じことを、月送りの刻みの数で数えたもの（キャンペーンは十日ごと、風雲モードは月ごと） */
 export const 民の離れ = 6.2;                      // 囲みで五、封鎖で一.二
 export function 城の保ち(s, c) {
-  if (!c) return { 兵糧: 0, 民心: 0, 月: 0, 食: 1, 訳: "—" };
+  if (!c) return { 兵糧: 0, 民心: 0, 月: 0, 刻: 0, 食: 1, 訳: "—" };
   const 上 = ((MOB_POLICY || {})[(((s || {}).factions || {})[c.faction] || {}).mobilization]
     || {}).upkeep;
   const 封 = Math.round(城の兵(s, c) * 0.08 * (上 == null ? 1 : 上));   // 封鎖されても扶持は要る
@@ -179,7 +184,8 @@ export function 城の保ち(s, c) {
   const 兵糧 = Math.max(0, Math.ceil(Math.max(0, c.food || 0) / 食));
   const min = c.min == null ? 100 : c.min;
   const 民心 = min < 25 ? 0 : Math.floor((min - 25) / 民の離れ) + 1;
-  return { 兵糧, 民心, 月: 兵糧, 食, 訳: "兵糧が尽きる" };
+  const 刻 = Math.max(0, Math.ceil(Math.max(0, c.food || 0) / Math.max(1, 食 / 月の刻み(s))));
+  return { 兵糧, 民心, 月: 兵糧, 刻, 食, 訳: "兵糧が尽きる" };
 }
 
 /* 寄せ手が囲みを続けられる月数。兵糧が尽きれば陣を払う。
@@ -189,16 +195,48 @@ export function 寄せ手の保ち(a) {
   const 食 = Math.max(1, Math.round(軍の兵(a) * 0.09) * 2);
   return Math.max(0, Math.floor(Math.max(0, a.food || 0) / 食));
 }
+/* 同じことを、月送りの刻みの数で数えたもの */
+export function 寄せ手の刻み(s, a) {
+  if (!a) return 0;
+  return Math.max(0, Math.floor(Math.max(0, a.food || 0) / Math.max(1, 軍の兵(a) * 0.09 * 2 / 月の刻み(s))));
+}
+
+/* 出陣の支度をしている軍のことが、遊ぶ人に知れているか（キャンペーン。core/toki.js）。支度は城の内でするので、外からは
+   見えない。知れるのは、自家と旗の下の家の軍と、急報の届いた軍（core/engun.js 急報の文）だけである。偵察の済んだ城なら、
+   支度のさなかかどうかだけが分かる（下の 支度のさなかか） */
+export const 支度が知れるか = (s, a) => !支度中か(a) || 同じ旗の下(s, s.player, a.faction) || !!a.急報;
+/* その城で、出陣の支度をしている軍があるか（城の家の軍と、その旗の下の家の軍） */
+export const 支度のさなかか = (s, c) => 支度の軍ら(s, c).length > 0;
+export const 支度の軍ら = (s, c) => (s.armies || []).filter((a) => 支度中か(a) && a.at === c.id && 同じ旗の下(s, a.faction, c.faction));
+
+/* 遊ぶ人に知れていない、支度のさなかの軍。まだ城の内にいるので、偵察した城では、その兵も将も城の数に入れて見せる
+   （もとの数から急に減らして見せると、いくさの支度の大きさまで知れてしまう） */
+export const 伏せた支度ら = (s, c) => (十日刻みか(s) ? 支度の軍ら(s, c).filter((a) => !支度が知れるか(s, a)) : []);
+/* 画面に出す城の兵の数。城の兵（地域家臣団）と、城にいる将の手勢。囲みの札・攻め寄せる先の一覧・号令の城の一覧に使う
+   （城の帳の「兵数」・全国マップの城の数と同じ数え方） */
+export const 見せる城兵 = (s, c) => (c.local || 0)
+  + (s.generals || []).filter((x) => x.at === c.id && x.faction === c.faction && !x.captive).reduce((t, x) => t + (x.retinue || 0), 0)
+  + 伏せた支度ら(s, c).reduce((t, a) => t + 軍の兵(a), 0);
+
+/* その軍が着くまで。キャンペーンは刻みの数と日付、風雲モードは月の数で見せる（月数 は marchMonthsOf を渡す） */
+const 着くまで = (s, a, 月数) => {
+  const 刻 = 着くまでの刻み(s, a), 十日 = 十日刻みか(s);
+  const 月 = 十日 ? Math.max(1, Math.ceil(刻 / 月の旬数)) : Math.max(1, (月数 ? 月数(a.path || []) : 0) || 1);
+  return { 刻, 月, 支度中: 支度中か(a), 着: 十日 ? `${先の日付(s, 刻)}に着く` : `あと${月}ヶ月で着く` };
+};
+const 近い順 = (s) => (x, y) => (十日刻みか(s) ? x.刻 - y.刻 : x.月 - y.月);
+/* 兵糧の続く間の書き。キャンペーンは「2か月20日」、風雲モードは「2ヶ月」 */
+const 間 = (s, 刻, 月) => (十日刻みか(s) ? 間の書き(s, 刻) : `${月}ヶ月`);
 
 /* その城へ向かっている他家の軍（まだ着いていないもの）。
    月数は道のりから出す（marchMonthsOf を渡す）。 */
 export function 迫る軍(s, c, { 月数, 味方か } = {}) {
   if (!c) return [];
   return (s.armies || []).filter((a) => a.target === c.id && a.at !== c.id
-    && a.faction !== c.faction && !(味方か && 味方か(s, a.faction, c.faction)))
+    && a.faction !== c.faction && !(味方か && 味方か(s, a.faction, c.faction)) && 支度が知れるか(s, a))
     .map((a) => ({ 軍: a, 家: (s.factions || {})[a.faction] || {}, 兵: 軍の兵(a),
-      月: Math.max(1, (月数 ? 月数(a.path || []) : 0) || 1) }))
-    .sort((x, y) => x.月 - y.月);
+      兵は知れるか: 敵の兵が分かるか(s, a) || 同じ旗の下(s, s.player, a.faction), ...着くまで(s, a, 月数) }))
+    .sort(近い順(s));
 }
 
 /* 風雲モードで、主人公の軍の囲みと、主人公の籠る城の囲みは、遊ぶ人が囲みの帳で一月ずつ決める（govern/month.js） */
@@ -225,18 +263,19 @@ export function 囲みの様子(s, c, { 守りの寄親, 守りを旗頭に任�
   const 後 = sg && sg.relief ? (s.armies || []).find((a) => a.id === sg.relief) : null;
   /* 救いに向かっている味方。囲みの札が無くても、的がこの城なら後詰である。 */
   const 後詰ら = (s.armies || []).filter((a) => a.faction === c.faction
-    && (a.relief === c.id || (a.target === c.id && a.at !== c.id)))
-    .map((a) => ({ 軍: a, 兵: 軍の兵(a), 月: Math.max(1, (月数 ? 月数(a.path || []) : 0) || 1) }))
-    .sort((x, y) => x.月 - y.月);
+    && (a.relief === c.id || (a.target === c.id && a.at !== c.id)) && 支度が知れるか(s, a))
+    .map((a) => ({ 軍: a, 兵: 軍の兵(a), ...着くまで(s, a, 月数) }))
+    .sort(近い順(s));
   return {
     囲まれている: !!sg,
     囲み: sg || null,
     月数: sg ? (sg.months || 0) : 0,
+    長さ: sg ? (十日刻みか(s) ? 囲みの長さ(s, sg) : `${sg.months || 0}ヶ月`) : "",
     寄せ手: 寄 ? {
       軍: 寄, 家: (s.factions || {})[寄.faction] || {}, 兵: 軍の兵(寄),
       加勢: 加勢.map((a) => ({ 軍: a, 家: (s.factions || {})[a.faction] || {}, 兵: 軍の兵(a) })),
       大将: (s.generals || []).find((x) => x.id === (寄.gens || [])[0]) || null,
-      保ち: 寄せ手の保ち(寄),
+      保ち: 寄せ手の保ち(寄), 保ちの間: 間(s, 寄せ手の刻み(s, 寄), 寄せ手の保ち(寄)),
       /* 強攻の目。城方の三.五倍以上なら攻めかかる（上の 数で押せるか。風雲モードは二.七倍を超えれば、月に四割五分の目）。
          月の目 … その強攻を月送りが捌く囲みか。遊ぶ人が自ら守る城では、囲みの帳で「守る」と決めた月に、同じ三.五倍の
          決まりで攻めかかってくる（ui/MapScreen.jsx。風雲モードは三度に一度ほど） */
@@ -244,10 +283,11 @@ export function 囲みの様子(s, c, { 守りの寄親, 守りを旗頭に任�
       強攻: 数で押せるか(押す比, !!c.出城, 盤, !!s.風雲), 盤で戦う: 盤,
       強攻の見込み: 強攻の見込み(押す比, !!c.出城),
       月の目: !自決 && (!!s.autoPlay || c.faction !== s.player || !!(守りを旗頭に任せるか && 守りを旗頭に任せるか(s, c, 寄))),
+      攻める日: 攻めかかる日(s, sg),
       囲み: sg && sg.enc != null ? sg.enc : 60,
     } : null,
     城方: { 兵: 守兵, 要る: minGarrison(c), 兵糧: Math.max(0, Math.round(c.food || 0)),
-      民: c.min == null ? 100 : Math.round(c.min), ...保 },
+      民: c.min == null ? 100 : Math.round(c.min), ...保, 間: 間(s, 保.刻, 保.月) },
     後詰ら, 後詰: 後 || null,
     迫る: 迫,
     守りの寄親: 守りの寄親 ? 守りの寄親(s, c) : null,
@@ -275,19 +315,20 @@ export function 囲んでいる様子(s, c, fid, { 月数, 見える, 盤で戦�
   const 加勢 = sg ? 囲みの加勢ら(s, c) : [];
   const 押す比 = 城を押す比(s, [...(月の目 ? [囲む軍] : 我), ...加勢], 守兵);
   return {
-    囲んでいる: !!sg, 月数: sg ? (sg.months || 0) : 0,
+    囲んでいる: !!sg, 月数: sg ? (sg.months || 0) : 0, 長さ: sg ? (十日刻みか(s) ? 囲みの長さ(s, sg) : `${sg.months || 0}ヶ月`) : "",
     我が軍: 我, 兵, 兵糧: 糧,
     加勢: 加勢.map((a) => ({ 軍: a, 家: (s.factions || {})[a.faction] || {}, 兵: 軍の兵(a) })),
     保ち: Math.max(0, Math.floor(糧 / Math.max(1, Math.round(兵 * 0.09) * 2))),
+    保ちの間: 間(s, Math.floor(糧 / Math.max(1, 兵 * 0.09 * 2 / 月の刻み(s))), Math.max(0, Math.floor(糧 / Math.max(1, Math.round(兵 * 0.09) * 2)))),
     比: 押す比 * (c.出城 ? 0.8 : 1), 強攻: 数で押せるか(押す比, !!c.出城, 盤, !!s.風雲), 盤で戦う: 盤,
-    強攻の見込み: 強攻の見込み(押す比, !!c.出城), 月の目,
+    強攻の見込み: 強攻の見込み(押す比, !!c.出城), 月の目, 攻める日: sg ? 攻めかかる日(s, sg) : "",
     見えている: 開,
     城方: 開 ? { 兵: 守兵, 兵糧: Math.max(0, Math.round(c.food || 0)),
-      民: c.min == null ? 100 : Math.round(c.min), ...保 } : null,
+      民: c.min == null ? 100 : Math.round(c.min), ...保, 間: 間(s, 保.刻, 保.月) } : null,
     /* 城を救いに来る他家の軍（後詰）。見えていなければ数えない。 */
-    後詰ら: 開 ? (s.armies || []).filter((a) => a.faction === c.faction && a.target === c.id && a.at !== c.id)
-      .map((a) => ({ 軍: a, 兵: 軍の兵(a), 月: Math.max(1, (月数 ? 月数(a.path || []) : 0) || 1) }))
-      .sort((x, y) => x.月 - y.月) : [],
+    後詰ら: 開 ? (s.armies || []).filter((a) => a.faction === c.faction && a.target === c.id && a.at !== c.id && 支度が知れるか(s, a))
+      .map((a) => ({ 軍: a, 兵: 軍の兵(a), ...着くまで(s, a, 月数) }))
+      .sort(近い順(s)) : [],
   };
 }
 
@@ -300,16 +341,18 @@ export function 囲んでいる様子(s, c, fid, { 月数, 見える, 盤で戦�
    あった。
 
    用（何のためにそこに居るか）を添えて返す。囲んでいる寄せ手は囲みの札が
-   受け持つので、ここでは除く。 */
+   受け持つので、ここでは除く。出陣の支度をしている軍は、遊ぶ人に知れているものだけを出す（上の 支度が知れるか）。 */
 export function 城に在る軍(s, c, { 味方か } = {}) {
   if (!c) return [];
   const 囲 = (s.sieges || []).find((x) => x.castleId === c.id);
   return (s.armies || [])
-    .filter((a) => (a.在陣 === c.id || a.at === c.id) && !(囲 && a.id === 囲.armyId))
+    .filter((a) => (a.在陣 === c.id || a.at === c.id) && !(囲 && a.id === 囲.armyId) && 支度が知れるか(s, a)
+      && !(十日刻みか(s) && (a.path || []).length > 1 && a.prog > 0))         // もう道に出た軍
     .map((a) => {
       const 味方 = a.faction === c.faction
         || (味方か ? 味方か(s, a.faction, c.faction) : false);
-      const 用 = a.在陣 === c.id ? (a.faction === c.faction ? "在陣" : "城下に陣")
+      const 用 = 支度中か(a) ? "支度中"
+        : a.在陣 === c.id ? (a.faction === c.faction ? "在陣" : "城下に陣")
         : a.relief === c.id ? "後詰"
         : a.助勢 ? "援軍"
         : a.sieging ? "囲み"
@@ -323,6 +366,7 @@ export function 城に在る軍(s, c, { 味方か } = {}) {
            囲みの扶持が重なるので、寄せ手の保ち のほうで数える。 */
         月: Math.floor(Math.max(0, a.food || 0) / Math.max(1, Math.round(軍の兵(a) * 0.09))),
         旗頭: a.旗頭 ? (s.generals || []).find((x) => x.id === a.旗頭) || null : null,
+        発つ: 支度中か(a) ? 先の日付(s, a.支度) : "", 行き先: ((s.castles || []).find((x) => x.id === a.target) || {}).name || "",
       };
     })
     .sort((x, y) => (y.味方 ? 1 : 0) - (x.味方 ? 1 : 0) || y.兵 - x.兵);
@@ -346,13 +390,17 @@ export function 軍の中身(s, a, { 月数 } = {}) {
     /* 兵糧の保ちと、着くまでの月数は別のものである。同じ名で持っていたので
        後の「月」が前を塗り潰し、帳には行程の月数しか出ていなかった。 */
     糧月: Math.floor(Math.max(0, a.food || 0) / Math.max(1, Math.round(軍の兵(a) * 0.09))),
+    糧の間: 間(s, Math.floor(Math.max(0, a.food || 0) / Math.max(1, 軍の兵(a) * 0.09 / 月の刻み(s))), Math.floor(Math.max(0, a.food || 0) / Math.max(1, Math.round(軍の兵(a) * 0.09)))),
+    囲めば: 間(s, Math.floor(Math.max(0, a.food || 0) / Math.max(1, 軍の兵(a) * 0.09 * 2 / 月の刻み(s))),
+      Math.floor(Math.floor(Math.max(0, a.food || 0) / Math.max(1, Math.round(軍の兵(a) * 0.09))) / 2)),
     出どころ: (s.castles || []).find((c) => c.id === a.from) || null,
     行き先: (s.castles || []).find((c) => c.id === a.target) || null,
     いま: (s.castles || []).find((c) => c.id === a.at) || null,
     月: a.target && 道.length > 1 ? Math.max(1, (月数 ? 月数(道) : 0) || 1) : 0,
+    着: a.target && 道.length > 1 ? 着くまで(s, a, 月数).着 : "", 支度中: 支度中か(a), 発つ: 支度中か(a) ? 先の日付(s, a.支度) : "",
     在陣: a.在陣 ? (s.castles || []).find((c) => c.id === a.在陣) || null : null,
     旗頭: a.旗頭 ? (s.generals || []).find((x) => x.id === a.旗頭) || null : null,
-    用: a.relief ? "後詰" : a.助勢 ? "援軍" : a.sieging ? "囲み"
+    用: 支度中か(a) ? "支度中" : a.帰陣 ? "帰陣" : a.relief ? "後詰" : a.助勢 ? "援軍" : a.sieging ? "囲み"
       : a.在陣 ? "在陣" : a.target ? "進軍" : "待機",
   };
 }

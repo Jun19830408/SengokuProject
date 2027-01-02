@@ -1,5 +1,5 @@
-import { findPath, nodeById, roadBetween, 蝦夷の重み } from "./paths.js";
-import { MARCH_PER_MONTH, ROAD_SPEED } from "../data/roads.js";
+import { findPath, nodeById, 残りの道のり } from "./paths.js";
+import { 刻みの足, 支度中か } from "./toki.js";
 import { 同じ旗の下 } from "./state.js";
 
 /* ==========================================================================
@@ -12,9 +12,9 @@ import { 同じ旗の下 } from "./state.js";
      選ぶ軍 … 囲まれた城を救いに向かっている軍。後詰の印（relief）のある軍か、
               城の身内（自家と旗の下の家）がその城を目指している軍。寄せ手の身内は除く。
               集結を待っている軍（待ち合わせ）は足を止めているので、間に合わない
-     近さ   … 残りの道のりが、ひと月の行軍（兵糧が尽きていれば半ば。govern/month.js の
-              行軍と同じ数え方）の内にあるもの。それより遠い軍はこの城攻めには間に合わず、
-              これまでどおり月送りで着いて、囲みを衝く野戦になる
+     近さ   … 残りの道のりが、月送り一度の行軍（キャンペーンは十日、風雲モードはひと月。兵糧が
+              尽きていれば半ば。core/toki.js 刻みの足）の内にあるもの。それより遠い軍と、まだ支度の
+              さなかの軍はこの城攻めには間に合わず、月送りで着いて、囲みを衝く野戦になる
      着く刻 … 残りの道のりの割（〇〜一）を城攻めの三日に割り当てる。
               〇.三ならおよそ一日目の終わり、〇.九なら三日目の昼すぎ。
               城が先に落ちるか、寄せ手が陣を払えば、後詰はこの盤には間に合わない
@@ -22,21 +22,6 @@ import { 同じ旗の下 } from "./state.js";
               来た向きを南に据えるので、後詰の向きも同じだけ回して盤の端に置く。
               寄せ手と同じ方から来れば、寄せ手の背を衝く形になる
    ========================================================================== */
-
-/* 残りの道のり（月送りの行軍と同じ尺）。いまの区間は進んだぶんを引く */
-export function 残りの道のり(a) {
-  const p = (a && a.path) || [];
-  let d = 0;
-  for (let i = 0; i + 1 < p.length; i++) {
-    const r = roadBetween(p[i], p[i + 1]);
-    const need = (r ? r[2] : 10) / ROAD_SPEED[r ? r[3] : "街道"] * 蝦夷の重み(a.faction, p[i], p[i + 1]);
-    d += i === 0 ? need * (1 - (a.prog || 0)) : need;
-  }
-  return d;
-}
-
-/* ひと月に進める道のり（govern/month.js の行軍と同じ。兵糧が尽きていれば半ば） */
-export const ひと月の道のり = (a) => MARCH_PER_MONTH * ((a && a.food > 0) ? 1 : 0.5);
 
 /* 地図の上の向き（城から点へ）。点が見つからなければ null */
 function 向き(城id, 点id) {
@@ -74,13 +59,13 @@ export function 盤に来る後詰(s, castle, 寄せ手, 日数 = 3) {
   for (const a of s.armies || []) {
     if (!a || a.id === 寄せ手.id || a.dead || !(a.men > 0)) continue;
     if (!a.path || a.path.length < 2 || a.path[a.path.length - 1] !== castle.id) continue;   // まだ道中で、この城を目指している
-    if (a.sieging || a.待ち合わせ) continue;
+    if (a.sieging || a.待ち合わせ || 支度中か(a)) continue;
     const 救う = a.relief === castle.id || (a.target === castle.id && 同じ旗の下(s, a.faction, castle.faction));
     if (!救う) continue;
     if (a.faction === 寄せ手.faction || 同じ旗の下(s, a.faction, 寄せ手.faction)) continue;
-    const 残 = 残りの道のり(a), 月 = ひと月の道のり(a);
-    if (!(月 > 0) || 残 > 月) continue;
-    const 割 = 残 / 月;
+    const 残 = 残りの道のり(a), 足 = 刻みの足(s, a);
+    if (残 > 足) continue;
+    const 割 = 残 / 足;
     const 前 = a.path[a.path.length - 2];
     const 後角 = 向き(castle.id, 前);
     /* 盤の南（π/2）が寄せ手の向き。後詰の向きを、寄せ手の向きとの差だけ回す。

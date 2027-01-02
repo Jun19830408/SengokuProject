@@ -38,6 +38,7 @@ const led=()=>{const e=document.querySelector('.led');return e?e.textContent.rep
     await flush();
     return true;
   };
+const 月を送る=async()=>{ await require('./okuri.cjs').ひと月(rc, ()=>rc('閉じる')); await rc('評定を開く'); };
 (async()=>{
   await act(async()=>{root.render(React.createElement(App));});await flush();
   await rc('キャンペーンモード'); await openFaction('織田家'); await rc('この勢力で開始');
@@ -63,7 +64,7 @@ const led=()=>{const e=document.querySelector('.led');return e?e.textContent.rep
   const sh=document.querySelector('.sheet');
   console.log("敵城の表示:", sh?sh.textContent.replace(/\s+/g,' ').slice(0,90):"（城を選べず・盤が広がったため）");
   // 月送りで調略が解決するか
-  for(let i=0;i<3;i++){ await rc('次月へ'); await rc('評定を開く'); }
+  for(let i=0;i<3;i++){ await 月を送る(); }
   console.log("戦国記:", (await rc('戦国記'))?document.querySelector('.card').textContent.replace(/\s+/g,' ').slice(0,120):"★");
   await rc('閉じる');
   console.log("\n=== 合戦（拡大縮小・分遣） ===");
@@ -82,12 +83,12 @@ const led=()=>{const e=document.querySelector('.led');return e?e.textContent.rep
   console.log("援軍の申し出:", offs.slice(0,3).join(" ／ ")||"★なし");
   const cb=[...document.querySelectorAll('.modal input[type=checkbox]')].filter(x=>!x.disabled);
   if(cb.length){ await act(async()=>{cb[0].click();}); await flush(); }
-  await rc('人で進発'); await rc('次月へ'); await rc('評定を開く');
+  await rc('人で進発'); await 月を送る();
   if(/軍議/.test(document.body.textContent)){ console.log("軍議:", await rc('攻めかかる')?"攻めかかった":"★不可"); }
   console.log("合戦画面:", /合戦開始/.test(document.body.textContent));
   console.log("拡大ボタン:", await rc('拡大')?"効いた":"★なし", "／縮小:", await rc('縮小')?"効いた":"★なし",
               "／全体:", await rc('全体')?"効いた":"★なし");
-  console.log("戦略画面の帯が消えているか:", /次月へ/.test(document.body.textContent)?"★残っている":"消えた");
+  console.log("戦略画面の帯が消えているか:", require('./okuri.cjs').送りの字(document.body.textContent)?"★残っている":"消えた");
   console.log("速度段階:", [...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(t=>['一時停止','微速','低速','通常'].includes(t)).join("/"));
   await rc('合戦開始');
   // 隊を選んで分遣

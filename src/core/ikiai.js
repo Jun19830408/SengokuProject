@@ -89,6 +89,24 @@ function 一足の行き合い(p, q) {
   return 良;
 }
 
+/* 道の上で足を止めている軍（govern/gunrei.js 待たせる。前と後が同じ一足）の所を、相手の一足が通るか。通れば、その刻を返す。
+   城や町の所（割が〇）で待つ軍には、そこへ着く一足も、そこを発つ一足も当たる。どちらも待っていれば当たらない */
+const 止まっている = (w) => w.前 === w.後;
+function 待つ所を通るか(待, 行) {
+  if (止まっている(行)) return null;
+  if (待.前 === 0 && 行.u === 待.u && 行.前 === 0) return { 刻: 行.始, 間: 0 };
+  if (待.前 === 0 && 行.v === 待.u && 行.後 >= 1) return { 刻: 行.終, 間: 0 };
+  const 甲 = 道の番.get(`${行.u}|${行.v}`), 乙 = 道の番.get(`${待.u}|${待.v}`);
+  if (!甲 || !乙) return null;
+  const [a0, a1] = 甲[1] > 0 ? [行.前, 行.後] : [1 - 行.前, 1 - 行.後], y = 乙[1] > 0 ? 待.前 : 1 - 待.前;
+  for (const [s0, s1, t0, t1] of (甲[0] === 乙[0] ? [[0, 1, 0, 1]] : 重なり.get(鍵(甲[0], 乙[0])) || [])) {
+    if (y < Math.min(t0, t1) || y > Math.max(t0, t1)) continue;
+    const x = s0 + (y - t0) / (t1 - t0) * (s1 - s0);                       // 待つ所を、行く軍の街道の割に直す
+    if (x >= Math.min(a0, a1) && x <= Math.max(a0, a1)) return { 刻: 行.始 + (x - a0) / (a1 - a0) * (行.終 - 行.始), 間: 0 };
+  }
+  return null;
+}
+
 const 地名 = (id) => { const n = nodeById(id); return n ? n.name : ""; };
 
 /* この月に行き合う戦を、早い順に拾う。足取り は軍の id から一足の控えの並びを引く表（月送りの行軍が書いたもの）。
@@ -108,16 +126,17 @@ export function 行き合いを拾う(s, 足取り) {
     let 良 = null;
     for (const p of A.足) for (const q of B.足) {
       if ((海か(p) || 海か(q)) && !互いに) continue;                     // 海の上は船戦（naval.js）。互いに攻め合う軍だけは、これまでどおり
-      const r = 一足の行き合い(p, q);
-      if (r && (!良 || r.間 < 良.r.間 || (r.間 === 良.r.間 && r.刻 < 良.r.刻))) 良 = { p, q, r };
+      const 待 = 止まっている(p) ? p : 止まっている(q) ? q : null;
+      const r = 待 ? 待つ所を通るか(待, 待 === p ? q : p) : 一足の行き合い(p, q);
+      if (r && (!良 || r.間 < 良.r.間 || (r.間 === 良.r.間 && r.刻 < 良.r.刻))) 良 = { p, q, r, 待 };
     }
-    if (良) 記す(A.a, B.a, 良.p, 良.q, 良.r);
+    if (良) 記す(A.a, B.a, 良.p, 良.q, 良.r, 良.待 && 良.待.前 === 0 && s.castles.some((c) => c.id === 良.待.u) ? 良.待.u : null);
   }
   /* 敵が寄せている城・囲んでいる城を、途中で通り抜ける軍 */
   for (const { a, 足 } of 行) {
     for (const 出足 of 足) {
       const v = 出足.u;
-      if (出足.前 > 0 || 出足.発) continue;                              // 途中の城を通り抜ける所だけを見る
+      if (出足.前 > 0 || 出足.発 || 止まっている(出足)) continue;         // 途中の城を通り抜ける所だけを見る
       const 城 = s.castles.find((c) => c.id === v);
       if (!城) continue;
       for (const b of s.armies) {

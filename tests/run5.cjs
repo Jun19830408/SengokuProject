@@ -38,12 +38,13 @@ const pump=async(n)=>{for(let i=0;i<n;i++){T+=33; const q=[...rafMap.entries()];
   await act(async()=>{root.render(React.createElement(App));}); await flush();
   await click('キャンペーンモード'); await openFaction('織田家'); await click('この勢力で開始');
   let battles=0, sieges=0, promos=0;
-  for(let m=0;m<24;m++){
+  const { 送る } = require('./okuri.cjs');
+  for(let m=0;m<72;m++){                                   // 十日ずつ、二十四か月ぶん
     /* 合戦に入る前に、自ら采を執るか諸将に委ねるかを問われる（GDD 8.5）。
-       問いが出ているあいだは次月へ進めないので、先に畳む。 */
+       問いが出ているあいだは月を送れないので、先に畳む。 */
     await click('自ら采を執る');
-    if(!(await click('次月へ'))) { console.log(`  ${m}月目: 次月へ不可`); break; }
-    await click('評定を開く');
+    if(!(await 送る(click))) { console.log(`  ${m}手目: 月を送れない`); break; }
+    if(!(await click('評定を開く'))) await click('閉じる');
     // 合戦
     await click('自ら采を執る');
     if(/合戦開始/.test(document.body.textContent)){
@@ -51,7 +52,7 @@ const pump=async(n)=>{for(let i=0;i<n;i++){T+=33; const q=[...rafMap.entries()];
       await click('合戦開始');
       let n=0; while(!/戦場を離れる/.test(document.body.textContent) && n<400){ await pump(30); n++; }
       const res=document.body.textContent.match(/(勝利|敗北)/);
-      console.log(`  ${m+1}月目 合戦 → ${res?res[0]:"未決着"}`);
+      console.log(`  ${m+1}手目 合戦 → ${res?res[0]:"未決着"}`);
       await click('戦場を離れる');
     }
     if(/名乗らせる/.test(document.body.textContent)){ promos++; await click('と名乗らせる'); }

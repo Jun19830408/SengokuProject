@@ -2231,14 +2231,14 @@ export function BattleScreen({ ctx, land, onEnd }) {
               <span style={{ color: U.dim, marginLeft: 8 }}>（城攻めは{日の名(b.日数 || 3)}まで）</span><br />
               破れた門 {破れ}／{門.length}。夜のうちに両軍とも士気が戻り、疲れが抜け、崩れた隊も列に戻ります。城方は破れていない門の傷みを六割ほど繕います
               （破れた門は破れたまま、兵も減ったまま）。翌日の強攻なら、朝に両軍とも布陣を整え直し、寄せ手ははじめの陣から攻め直します。
-              兵糧攻めに移れば合戦を終え、この月は囲みを続けます（ひと月の兵糧攻めの結果は政務の画面で報せます）。
+              兵糧攻めに移れば合戦を終え、{ctx.十日刻み ? "この十日は囲みを続けます（十日" : "この月は囲みを続けます（ひと月"}の兵糧攻めの結果は政務の画面で報せます）。
               {RIVER.落ちた橋 ? "城の前の落ちた橋には、寄せ手が夜のうちに仮橋を架けます。" : ""}
               {糧我 != null && <><br />兵糧　味方 あと{糧我}日{糧彼 != null && 寄せ手 ? "" : ""}{!寄せ手 && 糧彼 != null ? `　寄せ手 あと${糧彼}日` : ""}</>}
             </div>
             {寄せ手 ? (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button className="btn dark" onClick={朝を迎える}>{日の名((b.日 || 1) + 1)}の強攻に移る（はじめの陣から攻め直す）</button>
-                <button className="btn" onClick={() => { 兵糧攻めに移る(b); force((n) => (n + 1) % 1000); }}>兵糧攻めに移る（合戦を終え、この月は囲む）</button>
+                <button className="btn" onClick={() => { 兵糧攻めに移る(b); force((n) => (n + 1) % 1000); }}>兵糧攻めに移る（合戦を終え、この{ctx.十日刻み ? "十日" : "月"}は囲む）</button>
               </div>
             ) : (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -2263,7 +2263,7 @@ export function BattleScreen({ ctx, land, onEnd }) {
             {b.result === "P" ? "勝利" : b.result === "日没" ? "日没・両軍撤収" : b.兵糧攻めへ && b.attacker === "P" ? "兵糧攻めへ" : b.orderly ? "撤退" : "敗北"}
           </span>
           <span style={{ fontSize: 12, color: U.dim, flex: 1 }}>
-            {b.兵糧攻めへ && <>{b.attacker === "P" ? "強攻を打ち切り、兵糧攻めに移った（この月は囲みを続け、結果は政務の画面で報せる）。" : "寄せ手は強攻を打ち切り、兵糧攻めに移った。"}<br /></>}
+            {b.兵糧攻めへ && <>{b.attacker === "P" ? `強攻を打ち切り、兵糧攻めに移った（この${ctx.十日刻み ? "十日" : "月"}は囲みを続け、結果は政務の画面で報せる）。` : "寄せ手は強攻を打ち切り、兵糧攻めに移った。"}<br /></>}
             損害　直属 {fmt(b.corps.filter((c) => c.side === "P").reduce((a, c) => a + c.loss["直属"], 0))}人／
             地域 {fmt(b.corps.filter((c) => c.side === "P").reduce((a, c) => a + c.loss["地域"], 0))}人
           </span>

@@ -35,7 +35,8 @@ export function 家の水軍({ g, 家 }) {
 }
 
 /* 水軍衆ひとつの札。船の数・いまの縁・誘いの進み・誘う下知。
-     下知 … { 誘う(町, 将), やめる(町), 替える(町, 将), 引き止める(町, 家) } */
+     下知 … { 誘う(町, 将), やめる(町), 替える(町, 将), 引き止める(町, 家) }。月の初めでなければ null（キャンペーンの十日と二十日。
+     読むだけで、釦は押せない） */
 export function 水軍衆の札({ g, t, 下知 }) {
   const [使者, set使者] = useState("");
   const 我 = g.player, 格 = 衆の格(t.id), 主 = 衆の主(g, t), 誘ら = 誘いの様子(g, t.id);
@@ -70,7 +71,7 @@ export function 水軍衆の札({ g, t, 下知 }) {
           <b style={{ color: 赤 }}>{q.家名}が合力を誘っている</b>　<span className="num">進み {q.割}／100</span>
           {隣 && (
             <div>
-              <button className="btn sm" disabled={金 < 誘い.引き止めの値 || q.止 === g.year * 12 + g.month}
+              <button className="btn sm" disabled={!下知 || 金 < 誘い.引き止めの値 || q.止 === g.year * 12 + g.month}
                 onClick={() => 下知.引き止める(t.id, q.fid)}>引き止める（{誘い.引き止めの値}貫）</button>
               <span style={{ fontSize: 11, color: U.dim }}>　進みを{誘い.引き止めの効き}戻す。月に一度</span>
             </div>
@@ -83,9 +84,9 @@ export function 水軍衆の札({ g, t, 下知 }) {
             {見 ? `・あと約${Math.max(1, Math.ceil((100 - 我の誘い.進み) / 見.月に))}か月・月に${見.月々}貫` : ""}</span>
           <div style={{ display: "flex", gap: 6, marginTop: 4, alignItems: "center" }}>
             {選び}
-            <button className="btn sm" disabled={!選んだ || 選んだ.id === 我の誘い.genId}
+            <button className="btn sm" disabled={!下知 || !選んだ || 選んだ.id === 我の誘い.genId}
               onClick={() => 下知.替える(t.id, 選んだ.id)}>使者を替える</button>
-            <button className="btn sm" onClick={() => 下知.やめる(t.id)}>取りやめる</button>
+            <button className="btn sm" disabled={!下知} onClick={() => 下知.やめる(t.id)}>取りやめる</button>
           </div>
         </div>
       )}
@@ -98,7 +99,7 @@ export function 水軍衆の札({ g, t, 下知 }) {
           </div>
           <div style={{ display: "flex", gap: 6, marginTop: 4, alignItems: "center" }}>
             {選び}
-            <button className="btn sm" disabled={!選んだ || !!(g.orders || {})[選んだ.id] || 金 < 誘い.支度}
+            <button className="btn sm" disabled={!下知 || !選んだ || !!(g.orders || {})[選んだ.id] || 金 < 誘い.支度}
               onClick={() => 下知.誘う(t.id, 選んだ.id)}>誘う（{誘い.支度}貫）</button>
           </div>
           {見 && (

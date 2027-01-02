@@ -38,10 +38,11 @@ const rc=async(t)=>{const el=[...document.querySelectorAll('button,.mbtn')].find
     await flush();
     return true;
   };
+const 月を送る=async()=>{ await require('./okuri.cjs').ひと月(rc, ()=>rc('閉じる')); await rc('評定を開く'); };
 (async()=>{
   await act(async()=>{root.render(React.createElement(App));});await flush();
   await rc('キャンペーンモード'); await openFaction('織田家'); await rc('この勢力で開始');
-  for(let i=0;i<3;i++){ await rc('次月へ'); await rc('評定を開く'); }
+  for(let i=0;i<3;i++){ await 月を送る(); }
   console.log("自動保存:", store.has('sengoku:save1')?"あり":"★なし");
   /* 記録所（GDD 15.3）。五つの枠へ収められること。 */
   let 咎=0; const 確=(n,ok,t='')=>{console.log(`  ${ok?'○':'★'} ${n}${t?'　'+t:''}`);if(!ok)咎++;};
@@ -96,7 +97,7 @@ const rc=async(t)=>{const el=[...document.querySelectorAll('button,.mbtn')].find
   }
   // 新しい家で始めて月を送り、自動が上書きされても、逃がした枠は残る
   await openFaction('武田家'); await rc('この勢力で開始');
-  await rc('次月へ'); await rc('評定を開く');
+  await 月を送る();
   const 自動後 = 解(store.get('sengoku:save1')).state;
   確('自動の枠は新しい盤で上書きされる', 自動後.player === 'takeda', 自動後.player);
   if (逃.length) {

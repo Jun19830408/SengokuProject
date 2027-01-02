@@ -214,6 +214,12 @@ function 局面(今川の兵 = 1200) {
   /* ================================================================ 四 */
   console.log('■ 四、ご指摘の局面（今川は岩村城から鳴海城へ、織田は四つの城から岩村城へ。同じ月）');
   {
+    /* キャンペーンは十日ずつ進むので、行き合ったときは、勝つ側の軍もまだ道の途中にいる。着くまで送る（途中でほかの行き合いが起きたら、解いて進む） */
+    const 着くまで = (s, id) => { let t = s;
+      for (let k = 0; k < 8 && !(t.pendingArrivals || []).includes(id) && t.armies.some((a) => a.id === id); k++) t = (t.clashes || []).length ? resolveClashOffscreen(t) : H.時を進める(t, t);
+      return t; };
+    /* 着いて城攻めの番に並んだか、まだ道の上にいて岩村城へ向かっているか */
+    const 進む = (s, id) => (s.pendingArrivals || []).includes(id) || s.armies.some((a) => a.id === id && a.target === 'iwamura' && a.path.length > 1);
     let t = advanceMonth(局面());
     const 織田の兵 = (s) => s.armies.filter((a) => /^O\d/.test(a.id)).reduce((n, a) => n + a.men, 0);
     確('岩村城の手前で行き合い、野戦になる', t.clashes.length === 1 && t.clashes[0].aId === 'O1' && t.clashes[0].bId === 'I1' && !t.pendingArrivals.includes('O1') && !t.pendingArrivals.includes('I1'),
@@ -225,14 +231,19 @@ function 局面(今川の兵 = 1200) {
     t.armies.push(続);
     let u = resolveClashOffscreen(t);
     const 記 = u.chronicle.slice(t.chronicle.length).map((c) => c.text);
-    確('兵の多い織田が勝ち、岩村城の城攻めへ進む', u.pendingArrivals[0] === 'O1' && u.armies.some((a) => a.id === 'O1' && a.at === 'iwamura' && a.target === 'iwamura'), 記.join('／'));
+    const 着 = 着くまで(u, 'O1');
+    確('兵の多い織田が勝ち、岩村城へ道を進め、着けば城攻めに移る', 進む(u, 'O1') && 着.pendingArrivals.includes('O1') && 着.armies.some((a) => a.id === 'O1' && a.at === 'iwamura' && a.target === 'iwamura'),
+      `${記.join('／')}　着いたのは${H.時.日付(着)}`);
     確('負けた今川の軍は退き、後に続く軍も引き揚げる', !u.armies.some((a) => ['I1', 'I2'].includes(a.id)));
     確('勝った側も損を出す（兵が減る）', 織田の兵(u) < 前, `${前}人 → ${織田の兵(u)}人`);
 
+    /* 織田の四軍のうち、行き合った所まで来ていたものが立つ。まだ来ていない軍は、道に残って遊ぶ人の下知を待つ */
     const s2 = 局面(9000); t = advanceMonth(s2); u = resolveClashOffscreen(t);
-    確('今川が勝てば、今川が鳴海城の城攻めへ進み、織田の四軍は退く', u.pendingArrivals[0] === 'I1' && !u.armies.some((a) => /^O\d/.test(a.id)),
-      u.chronicle.slice(t.chronicle.length).map((c) => c.text).join('／'));
-    確('退いた織田の兵は、出た四つの城へ戻る', ['kiyosu', 'inuyama', 'shobata', 'iwakura'].every((id) => u.castles.find((c) => c.id === id).local > t.castles.find((c) => c.id === id).local));
+    const 立った = 行き合う軍ら(t, t.clashes[0])[0], 今着 = 着くまで(u, 'I1');
+    確('今川が勝てば、今川が鳴海城へ道を進め、着けば城攻めに移る。戦った織田の軍は退く', 立った.length >= 3 && !u.armies.some((a) => 立った.some((b) => b.id === a.id))
+      && 今着.pendingArrivals.includes('I1') && 今着.armies.some((a) => a.id === 'I1' && a.at === 'narumi'),
+      `${u.chronicle.slice(t.chronicle.length).map((c) => c.text).join('／')}　着いたのは${H.時.日付(今着)}`);
+    確('退いた織田の兵は、それぞれ出た城へ戻る', 立った.every((a) => u.castles.find((c) => c.id === a.from).local > t.castles.find((c) => c.id === a.from).local), 立った.map((a) => 名(a.from)).join('・'));
 
     /* 合流しない軍（別々に出した軍・約束のある他家の加勢）も、同じ敵に当たるなら一つの戦に立つ */
     const s3 = 盤(); s3.relations[鍵('oda', 'saito')] = { trust: 80, state: '同盟' };
@@ -242,11 +253,11 @@ function 局面(今川の兵 = 1200) {
     const cl = t.clashes[0] || {}, [甲, 乙] = 行き合う軍ら(t, { 甲: [], 乙: [], ...cl });
     確('別々に出した軍と、同盟の家の加勢も、みな同じ戦に立つ', t.clashes.length === 1 && 甲.length === 3 && 乙.length === 1, `${甲.map((a) => a.id)} 対 ${乙.map((a) => a.id)}`);
     u = resolveClashOffscreen(t);
-    確('勝てば、着いた三軍がみな岩村城へ進む', ['O1', 'O2', 'S1'].every((id) => u.pendingArrivals.includes(id)), (u.pendingArrivals || []).join('・'));
+    確('勝てば、三軍ともみな岩村城へ進む', ['O1', 'O2', 'S1'].every((id) => 進む(u, id)), `もう着いた軍 ${(u.pendingArrivals || []).join('・')}`);
     確('戦国記には、ともに戦った家の名が並ぶ', u.chronicle.some((c) => /織田家・斎藤家と今川家の軍が行き合い、野戦となった。織田家・斎藤家が勝ち/.test(c.text)));
     /* 先の行き合いで片方が退いていれば、次の野戦は起こらず、残った側が進む */
     t.armies = t.armies.filter((a) => a.id !== 'I1'); u = resolveClashOffscreen(t);
-    確('相手がもう退いていれば、戦わずに城攻めへ進む', ['O1', 'O2', 'S1'].every((id) => u.pendingArrivals.includes(id)) && u.chronicle.length === t.chronicle.length);
+    確('相手がもう退いていれば、戦わずに先へ進む', ['O1', 'O2', 'S1'].every((id) => 進む(u, id)) && u.chronicle.length === t.chronicle.length);
   }
 
   /* ================================================================ 五 */
@@ -380,7 +391,8 @@ function 局面(今川の兵 = 1200) {
     if (望む !== '勝つ') 確('退いた軍は、陣触れの帳にも残らない', !(g.campaigns || []).some((c) => c.armies.some((id) => 負.some((a) => a.id === id))));
     await act(async () => { root.unmount(); });
   };
-  await 流す('ご指摘の局面（四つの城の軍は合流して岩村城へ、今川は鳴海城へ）', [1, 1], () => 局面(700), '勝つ');
+  /* 勝幡城を出た軍は、十日ではまだ行き合う所まで来ていない。四つの城の軍は、岩村城へ着いてから合流する */
+  await 流す('ご指摘の局面（四つの城の軍は岩村城へ、今川は鳴海城へ）', [3, 1], () => 局面(700), '勝つ');
   await 流す('別々に出した二軍と同盟の加勢が、今川の二軍と行き合う', [3, 2], () => {
     const s = 盤(); s.relations[鍵('oda', 'saito')] = { trust: 80, state: '同盟' };
     置く(s, 'I1', 'imagawa', 'iwamura', 'narumi', 3000); 置く(s, 'I2', 'imagawa', 'iwamura', 'inuyama', 2600);

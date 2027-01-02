@@ -123,7 +123,8 @@ const txt = () => {
    月を送ってから読む。送れば采配も動くが、見たいのは「増えたか」なので障らない。 */
 let 時 = 1000;
 const 盤 = () => { try { return JSON.parse(A.解す(蔵.get('sengoku:save1'))).state; } catch (e) { return null; } };
-const 月を送って盤を読む = async () => { await rc('次月へ'); await flush(); await flush(); return 盤(); };
+const { ひと月 } = require('./okuri.cjs');
+const 月を送って盤を読む = async () => { await ひと月(rc, () => rc('閉じる')); await flush(); await flush(); return 盤(); };
 
 (async () => {
   let 咎 = 0;
@@ -269,9 +270,9 @@ const 月を送って盤を読む = async () => { await rc('次月へ'); await f
         await rc('戦場を離れる'); await flush();
         for (const t of ['城主を置かず', 'この差配で決める', '閉じる']) { if (await rc(t)) await flush(); }
       }
-      /* 囲みが立っていれば、その始末をつけねば月は送れない（次月へが押せない）。 */
+      /* 囲みが立っていれば、その始末をつけねば月は送れない（送る釦が押せない）。 */
       for (const t of ['兵糧攻め', '力攻め', '囲みを解く', '閉じる']) { if (await rc(t)) { await flush(); break; } }
-      if (await rc('次月へ')) 進++;
+      if (await ひと月(rc, () => rc('閉じる'))) 進++;
       await flush();
     }
     if (!進) {

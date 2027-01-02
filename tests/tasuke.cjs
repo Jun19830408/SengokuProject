@@ -204,13 +204,14 @@ const rc = async (t) => { const el = btn(t); if (!el) return false; await click(
     }
   };
   /* 月を送る。
-     「次月へ」は battle・openSiege・openCamp のいずれかが開いていると押せない。
+     送る釦（10日へ・20日へ・次月へ）は battle・openSiege・openCamp のいずれかが開いていると押せない。
      段の名前は仕組みを直すたびに変わりうるので（包囲の段は「籠城して待つ」の
      こともあれば「兵糧攻め」のこともある）、名を追いかけるのはやめ、
      押せるようになるまで、開いている段を片端から片づける。 */
+  const { 送る } = require('./okuri.cjs');
   const 月を送る = async () => {
     for (let i = 0; i < 10; i++) {
-      if (await rc('次月へ')) { await flush(); await flush(); return true; }
+      if (await 送る(rc)) { await flush(); await flush(); return true; }
       if (await 戦を片づける()) continue;            // 盤が開いていた
       let 片づけた = false;
       for (const t of ['籠城して待つ', '耐える', '守りを固める', '兵糧攻め',
@@ -223,7 +224,7 @@ const rc = async (t) => { const el = btn(t); if (!el) return false; await click(
     return false;
   };
   let 着 = false;
-  for (let m = 0; m < 14 && !着; m++) {
+  for (let m = 0; m < 42 && !着; m++) {                 // 十日ずつ、十四か月ぶん
     if (!(await 月を送る())) {
       const 釦 = [...document.querySelectorAll('button')]
         .map((b) => b.textContent.trim().slice(0, 12) + (b.disabled ? '[不可]' : '')).filter(Boolean);

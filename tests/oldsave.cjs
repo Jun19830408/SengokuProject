@@ -142,10 +142,11 @@ const rc = async (t) => { const el = btn(t); if (!el) return false; await click(
     /攻めかかる/.test(文) ? (文.match(/[^。]{0,50}攻めかかる/) || [''])[0] : '');
 
   // 月を送っても出てこないこと
+  const { ひと月 } = require('./okuri.cjs');
+  const 畳む = async () => { await flush(); await flush(); for (const b of ['閉じる', '了']) if (await rc(b)) break; };
   for (let m = 0; m < 3; m++) {
-    if (!(await rc('次月へ'))) break;
-    await flush(); await flush();
-    for (const b of ['閉じる', '了']) if (await rc(b)) break;
+    if (!(await ひと月(rc, 畳む))) break;
+    await 畳む();
   }
   確('月を送っても軍議が出ない', !/攻めかかる/.test(document.body.textContent));
 

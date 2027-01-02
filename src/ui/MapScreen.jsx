@@ -13,9 +13,14 @@ import { drawMon, sideHue } from "../battle/draw.js";
 import { createBattle, 城攻めの日数, 日の名 } from "../battle/engine.js";
 import { 盤に来る後詰, 方の名 } from "../core/gotsume.js";
 import { 行き合う軍ら } from "../core/ikiai.js";
-import { 囲みの加勢ら, 城方の後詰ら, 野戦の後の後詰, 寄せる軍ら, 援けの要る城か, 城下で迎え撃つ援軍, 他家の城に留まるか, 援軍の求めを立てる } from "../core/engun.js";
-import { 城の保ち, 城の兵, 城を押す比, 囲みの食い, 強攻に出るか, 籠るか, 籠れるか } from "../core/kakomi.js";
+import { 囲みの加勢ら, 城方の後詰ら, 野戦の後の後詰, 寄せる軍ら, 援けの要る城か, 城下で迎え撃つ援軍, 他家の城に留まるか, 援軍の求めを立てる, 使者の文か, 敵の兵が分かるか } from "../core/engun.js";
+import { 支度が知れるか, 城の保ち, 城の兵, 城を押す比, 囲みの食い, 強攻に出るか, 籠るか, 籠れるか } from "../core/kakomi.js";
 import { 付城の普請, 付城の締め, 付城を築けるか, 付城の手間, 付城の限り } from "../core/tsukejiro.js";
+/* 時の刻み（キャンペーンは十日ごと、風雲モードは月ごと。core/toki.js） */
+import { いまの旬, 先の日付, 刻みの目, 刻みの札, 十日刻みか, 囲みの刻み, 囲みの長さ, 囲みを進める, 強攻の間があいたか, 強攻を記す, 支度を付ける,
+  支度中か, 政務の日か, 旬の日, 日付, 月の刻み, 月の旬数, 着くまでの刻み, 途中の報せら, 間の書き } from "../core/toki.js";
+/* 道の上の軍と、支度中の軍への下知（govern/gunrei.js。キャンペーンだけ） */
+import { 下知できる軍か, 引き返させる, 支度を取りやめさせる, 待たせる, 進ませる, 行き先を変える } from "../govern/gunrei.js";
 import { 橋を落としたままにする, 橋を架け直す幅 } from "../core/hashi.js";
 import { FIELD, FIELD_SEED, MAX_CORPS, fieldScale, layoutField, setFieldKind, setFieldSeed, terrainAt, 橋を落とす, 野の型, 野の広さ, 陣の帯 } from "../battle/field.js";
 import { 野の型を決める } from "../battle/kata.js";
@@ -183,10 +188,11 @@ const 援軍の印 = (g, 家, a) => {
   return "援軍";
 };
 
-/* 兵糧攻めのひと月（GDD 9.2）。囲みの札で兵糧攻め（付城）を選んだ月と、強攻のあとで兵糧攻めに
-   移った月（城攻めの後始末）に当てる。包囲率を測って城の兵糧と士気を削り、疫病を振り、
-   兵糧か士気が尽きれば開城させる。月の数（sg.months）は呼ぶ側が進める */
-function 兵糧攻めのひと月(s, sg, castle, army) {
+/* 兵糧攻めを一度進める（GDD 9.2）。キャンペーンは十日ぶん、風雲モードはひと月ぶんである（core/toki.js。下の 刻）。
+   囲みの札で兵糧攻め（付城）を選んだときと、強攻のあとで兵糧攻めに移ったとき（城攻めの後始末）に当てる。包囲率を測って城の兵糧と士気を削り、疫病を振り、
+   兵糧か士気が尽きれば開城させる。囲みの長さ（sg.months）は呼ぶ側が進める（core/toki.js 囲みを進める） */
+function 兵糧攻めを進める(s, sg, castle, army) {
+  const 刻 = 1 / 月の刻み(s);
   // 包囲率。取り囲む軍の数と兵力差で決まり、締め方と援軍の入りやすさを左右する。
   // 付城はひとつにつき十二上げる（core/tsukejiro.js 付城の締め）
   const besieging = s.armies.filter((x) => x.target === castle.id && x.sieging);
@@ -198,13 +204,13 @@ function 兵糧攻めのひと月(s, sg, castle, army) {
     + 付城の締め(sg), 0.2, 1);
   sg.enc = Math.round(enc * 100);
   /* 囲みの食い（core/kakomi.js）。地の兵と城へ逃げ込んだ民が食い、囲みが固いほど外から米が入らない */
-  castle.food = Math.max(0, castle.food - Math.round(囲みの食い(castle, enc) * (castle.intrigue ? 1.8 : 1)));
+  castle.food = Math.max(0, castle.food - Math.round(囲みの食い(castle, enc) * (castle.intrigue ? 1.8 : 1) * 刻));
   /* 囲みが長引けば城は痩せる（采配どうしの囲みと同じ。govern/month.js）。三月を過ぎれば、城兵は
      月に三分ずつ落ち延び、防備と練度も下がる */
   if ((sg.months || 0) >= 3) {
-    castle.def = Math.max(10, castle.def - 1.5);
-    castle.localTrain = Math.max(25, castle.localTrain - 1.5);
-    const 落 = Math.round(castle.local * 0.03);
+    castle.def = Math.max(10, castle.def - 1.5 * 刻);
+    castle.localTrain = Math.max(25, castle.localTrain - 1.5 * 刻);
+    const 落 = Math.round(castle.local * 0.03 * 刻);
     if (落 > 0) {
       castle.local = Math.max(0, castle.local - 落);
       rosterSync(castle, "rost", castle.local, `loc-${castle.id}`);
@@ -213,12 +219,12 @@ function 兵糧攻めのひと月(s, sg, castle, army) {
   // 井戸が傷んでいれば水に窮する
   const well = castle.well == null ? 100 : castle.well;
   const thirst = well < 50 ? (50 - well) / 12 : 0;
-  castle.min = Math.max(0, castle.min - (castle.intrigue ? 11 : 5) - thirst);
-  if (thirst > 0 && sg.months % 2 === 0) {
+  castle.min = Math.max(0, castle.min - (castle.intrigue ? 11 : 5) * 刻 - thirst * 刻);
+  if (thirst > 0 && 囲みの刻み(s, sg) % (2 * 月の刻み(s)) === 0) {
     s.chronicle.push({ y: s.year, m: s.month, text: `${castle.name}は水に窮している（井戸${Math.round(well)}）。` });
   }
   // 疫病。長引くほど、また囲みが緩いほど起こりやすい。
-  if (Math.random() < 0.045 * sg.months * (1.4 - enc)) {
+  if (Math.random() < 刻みの目(s, 0.045 * sg.months * (1.4 - enc))) {
     const a1 = Math.round(army.men * (0.04 + Math.random() * 0.05));
     const d1 = Math.round(castle.local * (0.05 + Math.random() * 0.06));
     army.men -= a1; army.local = Math.max(0, army.local - a1);
@@ -227,8 +233,8 @@ function 兵糧攻めのひと月(s, sg, castle, army) {
     s.chronicle.push({ y: s.year, m: s.month,
       text: `${castle.name}の囲みに疫病が出た。寄せ手${fmt(a1)}人、城方${fmt(d1)}人を失った。` });
   }
-  army.food -= Math.round(army.men * 0.09);
-  for (const a of 加勢) a.food = Math.max(0, (a.food || 0) - Math.round(a.men * 0.09));
+  army.food -= Math.round(army.men * 0.09 * 刻);
+  for (const a of 加勢) a.food = Math.max(0, (a.food || 0) - Math.round(a.men * 0.09 * 刻));
   /* 城が開くのは兵糧が尽きたときだけである。もとは民心が二十五を割っても開いていた。
      遊ぶ側の申し出は「民心25を下回ったら開城してしまうのですか？それは変なので辞めたい」で
      あった。民心は囲まれれば下がり続け、年貢や一揆には効く */
@@ -241,8 +247,7 @@ function 兵糧攻めのひと月(s, sg, castle, army) {
 
 /* 月の途中の報せ。月初報告とは別の板（panels.jsx MonthReport の 途中「兵糧攻めの報せ」）で、頭に出す。強攻を打ち切って
    兵糧攻めに移った月と、遊ぶ側の城が兵糧攻めで落ちた月に記す。記されれば、地図の画面が開いて見せる */
-const 途中の報せら = (s) => (s.途中の報せ && s.途中の報せ.y === s.year && s.途中の報せ.m === s.month ? s.途中の報せ.文 : []);
-const 途中の報せに足す = (s, 文) => { s.途中の報せ = { y: s.year, m: s.month, 文: [...途中の報せら(s), 文] }; };
+const 途中の報せに足す = (s, 文) => { s.途中の報せ = { y: s.year, m: s.month, ...(十日刻みか(s) ? { 札: 刻みの札(s) } : {}), 文: [...途中の報せら(s), 文] }; };
 
 /* 風雲：下剋上で旧主の当主の城を落としたら（govern/war.js sackCastle が印を立てる）、同じ書き換えの中で下剋上を成す
    （一族の始末・従う城。hitori/daimyo.js）。捕虜や滅んだ家の問いは、成したのちの盤で出す */
@@ -333,10 +338,10 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     return () => window.removeEventListener("resize", 測り直す);
   }, []); // eslint-disable-line
   const drag = useRef(null);
-  // 月が変わるたびに自動で記録する
+  // 進めるたびに自動で記録する（キャンペーンは十日ごと、風雲モードは月ごと）
   const lastSave = useRef("");
   useEffect(() => {
-    const key = `${g.year}-${g.month}`;
+    const key = 刻みの札(g);
     if (lastSave.current === key || battle) return;
     lastSave.current = key;
     /* 記録は一呼吸おいてから収める。盤を描き終えてからのほうが、指の下が軽い。
@@ -352,7 +357,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       setSavedMsg(訳);                       // 帯には出し続ける（消えない）
       if (告げた訳.current !== 訳) { 告げた訳.current = 訳; setKirokuDame(訳); }
     }, 0);
-  }, [g.year, g.month, battle]); // eslint-disable-line
+  }, [g.year, g.month, g.旬, battle]); // eslint-disable-line
 
   const pf = g.factions[g.player];
   const mine = g.castles.filter((c) => c.faction === g.player);
@@ -500,7 +505,12 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     }
     const 号令の札 = (号, x, y, 大) => { const 字 = 号.主 === g.player ? "号令" : `${((g.factions[号.主] || {}).name || "").replace(/家$/, "")}の号令`; ctx.font = "700 11px 'Hiragino Sans',sans-serif"; return { 字, 左: x + 大 + 9, 上: y - 大 - 26, 幅: ctx.measureText(字).width + 12 }; };
     const 軍ら = [], 塞 = [], 印所 = (c) => (新 ? 印は(c) : c), 城へ = (c) => { const q = 印所(c); return S(q.x, q.y); };      // 城へ＝その城の印の、画面の上の所
+    /* まだ城で出陣の支度をしている軍（キャンペーン。core/toki.js）は「支度」と書く。よその家の支度は城の内のことで、外からは
+       見えない。急報が届くまでは印を出さず、その兵は城の兵の数に入れておく（数が急に減って、支度と知れてしまわないように） */
+    const 伏せた兵 = new Map();
     for (const a of g.armies) {
+      if (!支度が知れるか(g, a)) { 伏せた兵.set(a.at, (伏せた兵.get(a.at) || 0) + a.men); continue; }
+      const 支度 = 支度中か(a), 数 = !支度 || 敵の兵が分かるか(g, a) || 同じ旗の下(g, g.player, a.faction) ? fmt(a.men) : "";
       const n0 = nodeById(a.path[0]), n1 = a.path.length > 1 ? nodeById(a.path[1]) : n0;
       const 所 = 新 && a.path.length > 1 ? 道の上(a.path[0], a.path[1], a.prog) : null;
       const p0 = 印所(n0), p1 = 印所(n1), [ax, ay] = 所 ? S(所.x, 所.y) : S(p0.x + (p1.x - p0.x) * a.prog, p0.y + (p1.y - p0.y) * a.prog);
@@ -523,14 +533,14 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       ctx.fillStyle = col; ctx.beginPath(); ctx.arc(ax, ay, 8.5, 0, 7); ctx.fill();
       ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
       ctx.fillStyle = "#fff"; ctx.font = "600 10px sans-serif";
-      ctx.fillText(a.在陣 ? "陣" : "軍", ax - 5, ay + 3.5);
+      ctx.fillText(a.在陣 ? "陣" : 支度 ? "支" : "軍", ax - 5, ay + 3.5);
       ctx.font = "11px sans-serif";
       /* 城を出たばかり・着いたところ・在陣の軍は、印が城の印の下に隠れ、兵数の字も城の兵数に重なって読めなかった。
          新しい地図では、城の名を置いたあとの空きに書く（下の 名ら）。城に重なる軍には「軍」「陣」の字を添える */
-      if (!新) { 名札(`${fmt(a.men)}`, ax + 14, ay + 4, "#33332F", 2.6, "left"); continue; }
+      if (!新) { 名札(支度 ? `支度 ${数}` : 数, ax + 14, ay + 4, "#33332F", 2.6, "left"); continue; }
       const 城で = [n0, n1].find((n) => { const [nx, ny] = 城へ(n); return Math.hypot(nx - ax, ny - ay) < 15; });
       const 城 = 城で && g.castles.find((c) => c.id === 城で.id), [nx, ny] = 城 ? 城へ(城) : [ax, ay];
-      軍ら.push({ 番: a.id, x: nx, y: ny, 大: 城 ? 城の丸(城, s) : 11, 城: 城 && s > 0.5 ? 城.id : null, 自: a.faction === g.player, 字: 城 ? `${a.在陣 ? "陣" : "軍"} ${fmt(a.men)}` : fmt(a.men) });
+      軍ら.push({ 番: a.id, x: nx, y: ny, 大: 城 ? 城の丸(城, s) : 11, 城: 城 && s > 0.5 ? 城.id : null, 自: a.faction === g.player, 字: 城 ? `${a.在陣 ? "陣" : 支度 ? "支度" : "軍"} ${数}` : 数 });
     }
     /* 名を、重ならない空きへ少しずらして書く。国の名はその国の内、海の名は海の上にしか置かない（どこも塞がっていれば出さない） */
     const 置いて書く = (q, 国, 字, 大, 隙, 色, 縁, 空くか, 取る) => {
@@ -547,7 +557,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     const 輪細 = 新 ? clamp(s / 0.7, 0.42, 1) : 1;      // 全国を一目で見る眺めでは、印の縁と輪も細くする（土地の色が隠れないように）
     const 丸 = (c) => (新 ? 城の丸(c, s) : clamp(4.4 + Math.sqrt(c.koku / 10000) * 1.5, 4.4, 11)), 町所 = 新 ? 町の所ら(g.castles, TOWNS, s) : null, 城高 = Math.round(clamp(11 + s * 3, 11, 15)), 手勢 = new Map();
     for (const q of g.generals) if (q.at && !q.captive) { const k = q.at + "|" + q.faction; 手勢.set(k, (手勢.get(k) || 0) + q.retinue); }
-    const 兵の数 = (c) => c.local + (手勢.get(c.id + "|" + c.faction) || 0);      // 城ごとに武将を全員なめず、一度で数えておく
+    const 兵の数 = (c) => c.local + (手勢.get(c.id + "|" + c.faction) || 0) + (伏せた兵.get(c.id) || 0);      // 城ごとに武将を全員なめず、一度で数えておく
     /* 自家との間柄（城の右下の小さな印）。数は印の右へずらして置く */
     const 間柄 = new Map(), 間柄の印 = (f) => { if (f === g.player) return null; if (!間柄.has(f)) { const rel = relOf(g, g.player, f); 間柄.set(f, ["従属", "臣従", "同盟", "不可侵"].includes(rel.state) || 朝敵か(g, f)); } return 間柄.get(f); };
     for (const 号 of 新 ? g.号令 || [] : []) { const c = g.castles.find((q) => q.id === 号.的); if (!c) continue; const [x, y] = 城へ(c), { 左, 上, 幅 } = 号令の札(号, x, y, 丸(c)); 塞.push([左 - 1, 上 - 1, 左 + 幅 + 1, 上 + 19, "号令"]); }
@@ -815,14 +825,14 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       if (dd < bt) { bt = dd; ht = t.id; }
     }
     if (hit && 町所 && ht && bt < best) hit = null;      // 新しい地図では、町の印が城のすぐ脇に来る。押した所に近いほうを取る
-    if (hit) { setSel(hit); setTownSel(null); setTab("内政"); return; }
-    if (ht) { setTownSel(ht); setSel(null); set軍sel(null); return; }
     /* 道を行く軍の印を押したら、その軍の帳を開く（GDD 7.3）。
 
-       城より狭い当たりで、城を外したときだけ見る。在陣の軍は城の上に重なって
-       いるので、城の帳の「この城に在る軍」が受け持つ。 */
+       城より狭い当たりで、風雲モードでは城を外したときだけ見る。在陣の軍は城の上に重なっているので、城の帳の「この城に在る軍」が
+       受け持つ。キャンペーンでは、街道の軍へ下知を出せるので（govern/gunrei.js）、城の印のそばを行く軍も押せるよう、押した所に
+       近いほうを開く（城の上の軍は城の印と同じ所にあるので、城の帳が開く） */
     let ha = null, ba = 18 / view.s;
     for (const a of g.armies) {
+      if (!支度が知れるか(g, a)) continue;            // 地図に出していない軍
       const n0 = nodeById(a.path[0]);
       const n1 = a.path.length > 1 ? nodeById(a.path[1]) : n0;
       if (!n0 || !n1) continue;
@@ -831,6 +841,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       const dd = Math.hypot(axw - wx, ayw - wy);
       if (dd < ba) { ba = dd; ha = a.id; }
     }
+    if (十日刻みか(g) && ha && ba < best - 0.5 / view.s && (!ht || ba < bt)) { hit = null; ht = null; }
+    if (hit) { setSel(hit); setTownSel(null); setTab("内政"); return; }
+    if (ht) { setTownSel(ht); setSel(null); set軍sel(null); return; }
     if (ha) { set軍sel(ha); setSel(null); setTownSel(null); return; }
     setSel(null); setTownSel(null); set軍sel(null);
   };
@@ -896,10 +909,22 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
   const grantFief = (genId, delta) => setG((prev) => 政務.grantFief(prev, genId, delta));
   const reward = (genId) => setG((prev) => 政務.reward(prev, genId));
 
+  /* キャンペーンは十日、風雲モードはひと月を進める。月が替わったときは、月初報告をいつも開く。十日と二十日は、報せることが
+     あったときだけ開く（着いた軍の始末は、このすぐ後に画面の側で捌くので、それが済むまで待って見る） */
+  const 報せを待つRef = useRef(false);
+  const 送りの名 = 十日刻みか(g) ? ["10日へ", "20日へ", "次月へ"][いまの旬(g)] : "次月へ";
   const nextMonth = () => {
-    setG((prev) => 月送り.advanceMonth(prev, g));
-    setModal("report");
+    const 月が替わる = !十日刻みか(g) || いまの旬(g) === 月の旬数 - 1;
+    報せを待つRef.current = !月が替わる;
+    setG((prev) => 月送り.時を進める(prev, g));
+    if (月が替わる) setModal("report");
   };
+  useEffect(() => {
+    if (!報せを待つRef.current) return;
+    if (g.aidCall || g.救援の問い || callAid) return;      // 使者の口上と、援軍を決める窓が済むまで待つ（窓を重ねない）
+    if ((g.monthEvents || []).some((文) => !使者の文か(文))) { 報せを待つRef.current = false; setModal("report"); return; }
+    if (!g.seaCall && !(g.clashes || []).length && !(g.pendingArrivals || []).length) 報せを待つRef.current = false;
+  }, [g, callAid]);
 
   /* 海路での行き合い（GDD 10章）。
 
@@ -1012,6 +1037,18 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     const a = g.armies.find((x) => x.id === g.pendingArrivals[0]);
     const dest = a && g.castles.find((c) => c.id === a.at);
     if (!a || !dest) { setG((p) => ({ ...p, pendingArrivals: p.pendingArrivals.slice(1) })); return; }
+    /* 街道で行き合った野戦に勝って着いた敵は、月送りの側の始末（govern/month.js）を経ていない。その城で出陣の支度をしていた軍は、
+       ここで出るのをやめて城を守る（war.js 支度を解いて守る。キャンペーンだけ） */
+    if (合戦裁定.支度を解く軍ら(g, a).length) {
+      setG((p) => {
+        const s = structuredClone(p), x = s.armies.find((y) => y.id === a.id);
+        const 文ら = x ? 合戦裁定.支度を解いて守る(s, [x]) : [];
+        for (const 文 of 文ら) s.chronicle.push({ y: s.year, m: s.month, text: 文 });
+        if (文ら.length) s.monthEvents = [...(s.monthEvents || []), ...文ら];
+        return s;
+      });
+      return;
+    }
     /* その城の下にもう陣を張っている遊ぶ側の軍は、着いた軍として捌き直さない（城下で迎え撃って勝った在陣の軍など）。
        捌き直すと、約束のある他家の城では「攻め寄せた軍」と読まれるおそれがある */
     if (a.在陣 === dest.id && a.faction === g.player && !g.autoPlay
@@ -1420,7 +1457,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     s.風雲.行い = 行い;
     風雲の月の初め(s);
     主命の月の初め(s);
-    const n = 月送り.advanceMonth(s, g);
+    const n = 月送り.時を進める(s, g);
     主命の月が明けた(n);
     return n;
   });
@@ -1847,7 +1884,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     }
     if (!playerIsAtk && 柵を買えるか()) 柵の銭を持たせる(bb, g.factions[g.player].gold);      // 籠城の柵（battle/saku.js 金で結う）
     const 城の自ら = !!(風雲の城の選び && 風雲の城の選び.自ら);      // 家老から上の自ら率いる城攻め・籠城（上の野戦と同じ）
-    setBattle({
+    setBattle({ 十日刻み: 十日刻みか(g),
       出陣前: !風雲城攻め || 城の自ら,
       ...(風雲城攻め ? { 一人: { ...風雲の一人(g), 隊id: 風雲の城の選び.隊id, 陣借り: 風雲の城の選び.陣借り, ...(城の自ら ? { 身分: null, 自ら: true } : {}) } } : {}),
       b: bb, armyId: army.id, castleId: castle.id, playerIsAtk, mode: "castle",
@@ -1883,7 +1920,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       setG((p2) => {
         const s = structuredClone(p2);
         const cc = s.campaigns.find((x) => x.id === camp.id);
-        if (cc) cc.decided = `${s.year}-${s.month}`;
+        if (cc) cc.decided = 刻みの札(s);
         return s;
       });
       startBattle(main, dest, camp);
@@ -1893,22 +1930,23 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       const s = structuredClone(prev);
       const cc = s.campaigns.find((x) => x.id === camp.id);
       if (!cc) return s;
-      cc.decided = `${s.year}-${s.month}`;
+      cc.decided = 刻みの札(s);
       const castle = s.castles.find((c) => c.id === cc.target);
       if (act === "待") {
+        const 刻 = 1 / 月の刻み(s);              // キャンペーンは十日ぶん、風雲モードはひと月ぶん
         cc.waited++;
         // 待てば敵は備えを固め、こちらは兵糧と士気を減らす
-        castle.def = Math.min(100, castle.def + 2);
-        castle.food = Math.round(castle.food * 1.02);
-        castle.localTrain = Math.min(100, castle.localTrain + 1.5);
+        castle.def = Math.min(100, castle.def + 2 * 刻);
+        castle.food = Math.round(castle.food * 1.02 ** 刻);
+        castle.localTrain = Math.min(100, castle.localTrain + 1.5 * 刻);
         for (const id of cc.arrived) {
           const a = s.armies.find((x) => x.id === id);
           if (!a) continue;
-          a.food -= Math.round(a.men * 0.11);
-          if (a.food < 0) { a.food = 0; a.men = Math.round(a.men * 0.97); a.local = Math.round(a.local * 0.97); }
+          a.food -= Math.round(a.men * 0.11 * 刻);
+          if (a.food < 0) { a.food = 0; a.men = Math.round(a.men * 0.97 ** 刻); a.local = Math.round(a.local * 0.97 ** 刻); }
         }
         s.chronicle.push({ y: s.year, m: s.month,
-          text: `${cc.leaderName}は遅参を待った。${castle.name}の備えは固くなった（${cc.waited}か月目）。` });
+          text: `${cc.leaderName}は遅参を待った。${castle.name}の備えは固くなった（${十日刻みか(s) ? `待って${間の書き(s, cc.waited)}` : `${cc.waited}か月目`}）。` });
       } else {
         for (const id of [...cc.armies]) {
           const a = s.armies.find((x) => x.id === id);
@@ -2649,14 +2687,14 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         if (sg) {
           const 前の糧 = Math.round(castle.food || 0), 前の民 = Math.round(castle.min || 0);
           army.sieging = true;
-          sg.months = (sg.months || 0) + 1;
-          兵糧攻めのひと月(s, sg, castle, army);
+          囲みを進める(s, sg);
+          兵糧攻めを進める(s, sg, castle, army);
           const 開いた = castle.faction === army.faction;
           const 見える = castle.faction === s.player || canSee(s, castle);
           s.chronicle.push({ y: s.year, m: s.month, text: `${castle.name}への強攻を打ち切り、兵糧攻めに移った。` });
           const 報 = 開いた
-            ? `${castle.name}への強攻を打ち切り、兵糧攻めに移った。ひと月の囲みで兵糧が尽き、${castle.name}は開城した。`
-            : `${castle.name}への強攻を打ち切り、兵糧攻めに移った。ひと月囲んだ（囲みの締め${sg.enc}％・囲んで${sg.months}か月）。`
+            ? `${castle.name}への強攻を打ち切り、兵糧攻めに移った。${十日刻みか(s) ? "十日" : "ひと月"}の囲みで兵糧が尽き、${castle.name}は開城した。`
+            : `${castle.name}への強攻を打ち切り、兵糧攻めに移った。${十日刻みか(s) ? "十日" : "ひと月"}囲んだ（囲みの締め${sg.enc}％・囲んで${囲みの長さ(s, sg)}）。`
               + (見える ? `城の兵糧 ${fmt(前の糧)}→${fmt(Math.round(castle.food))}、民心 ${前の民}→${Math.round(castle.min)}。`
                 : "城の内は窺えない。");
           s.monthEvents = [...(s.monthEvents || []), 報];
@@ -3270,7 +3308,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
   const resolveSiege = (mode, gate, kits, 城id) => {
     setG((prev) => {
       const s = structuredClone(prev);
-      const key = `${s.year}-${s.month}`;
+      const key = 刻みの札(s);
       // 自勢力に関係しない包囲は自動で進める
       for (const other of s.sieges) {
         const a2 = s.armies.find((x) => x.id === other.armyId);
@@ -3287,9 +3325,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       /* 采配の寄せ手は、二月囲んで落ちなければ付城を築く（蓄えのあるとき。賽は振らない） */
       if (mode === "兵糧攻め" && army.faction !== s.player && (sg.months || 0) >= 2
         && (sg.付城 || 0) < 付城の限り && 付城を築けるか(s, sg, army).ok
-        && (s.factions[army.faction] || {}).gold > 付城の手間(army) * 4) mode = "付城";
+        && (s.factions[army.faction] || {}).gold > 付城の手間(s, army) * 4 * 月の刻み(s)) mode = "付城";
       if (mode === "兵糧攻め" || mode === "付城") {
-        sg.months++;
+        囲みを進める(s, sg);
         /* 付城を築く（core/tsukejiro.js）。その月も兵糧攻めは続ける */
         if (mode === "付城") {
           const r = 付城の普請(s, sg, army);
@@ -3299,7 +3337,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
           else if (army.faction !== s.player) s.msg = `寄せ手は${castle.name}の前に付城を築きはじめた（普請 ${r.後}／100）。`;
           else s.msg = `${castle.name}の付城の普請が進んだ（${r.前}→${r.後}／100、${fmt(r.費)}貫）。`;
         }
-        兵糧攻めのひと月(s, sg, castle, army);
+        兵糧攻めを進める(s, sg, castle, army);
         /* 遊ぶ側の城が兵糧攻めで落ちたときは、月の途中の報せとして見せる */
         if (城id && army.faction !== s.player && castle.faction === army.faction) {
           const 報 = `${castle.name}は兵糧が尽き、${s.factions[army.faction].name}に開城した。`;
@@ -3342,7 +3380,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     if (mode === "落橋") {
       setG((p) => {
         const s = structuredClone(p);
-        const x = s.sieges.find((y) => !y.落橋 && y.decided !== `${s.year}-${s.month}` && (() => {
+        const x = s.sieges.find((y) => !y.落橋 && y.decided !== 刻みの札(s) && (() => {
           const c2 = s.castles.find((z) => z.id === y.castleId);
           return c2 && c2.faction === s.player && (!s.風雲 || 風雲の主の籠る城か(s, c2));
         })());
@@ -3360,22 +3398,23 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     const sg = g.sieges.find((x) => 遊ぶ人の囲みか(x));          // 囲みの帳に出したのと同じ囲み（下の 遊ぶ人の囲みか）
     if (!sg) return;
     const army = g.armies.find((x) => x.id === sg.armyId);
-    const mark = () => setG((p) => {
+    const mark = (強攻か) => setG((p) => {
       const s = structuredClone(p);
       const x = s.sieges.find((y) => y.castleId === sg.castleId);
-      if (x) x.decided = `${s.year}-${s.month}`;
+      if (x) { x.decided = 刻みの札(s); if (強攻か) 強攻を記す(s, x); }
       return s;
     });
-    if (mode === "強攻" && army && army.faction === g.player) { mark(); startAssault(sg, gate, kits); return; }
+    if (mode === "強攻" && !強攻の間があいたか(g, sg)) return;      // 同じ城への強攻は、前の強攻から三十日をあける（core/toki.js）
+    if (mode === "強攻" && army && army.faction === g.player) { mark(true); startAssault(sg, gate, kits); return; }
     if (mode === "防衛" && !g.風雲) {
-      /* キャンペーン。討って出れば、必ず城の盤で戦う。籠って待つ月に寄せ手が攻めかかってくるのは、将の器量も込めて城方の三.五倍
-         以上（core/kakomi.js 強攻に出るか。囲みに並ぶ加勢も数える）で、囲んで二月めからである。攻めかかってこない月は、囲みが
-         ひと月進む。もとは、兵の数に関わらず三度に一度攻めかかってきた。残りの月は、月の決めを先に記していたために
-         囲みが進まず、城の兵糧も寄せ手の兵糧も減らなかった */
+      /* キャンペーン。討って出れば、必ず城の盤で戦う。籠って待つあいだに寄せ手が攻めかかってくるのは、将の器量も込めて城方の
+         三.五倍以上（core/kakomi.js 強攻に出るか。囲みに並ぶ加勢も数える）で、囲んだ次の回からである。同じ城への強攻は三十日に
+         一度までなので、攻めかかってこない回は、囲みが十日進む。もとは、兵の数に関わらず三度に一度攻めかかってきた。残りの
+         月は、月の決めを先に記していたために囲みが進まず、城の兵糧も寄せ手の兵糧も減らなかった */
       const 城 = g.castles.find((x) => x.id === sg.castleId);
-      const 来る = !!army && !!城 && (sg.months || 0) >= 1
-        && 強攻に出るか(g, 城を押す比(g, [army, ...囲みの加勢ら(g, 城)], 城の兵(g, 城)), !!城.出城);
-      if (sortie || 来る) { mark(); 門の備えを問う({ ...sg, sortie }, army && army.men >= 540); return; }
+      const 来る = !!army && !!城 && 囲みの刻み(g, sg) >= 1
+        && 強攻に出るか(g, 城を押す比(g, [army, ...囲みの加勢ら(g, 城)], 城の兵(g, 城)), !!城.出城, false, sg);
+      if (sortie || 来る) { mark(来る && !sortie); 門の備えを問う({ ...sg, sortie }, army && army.men >= 540); return; }
       resolveSiege("兵糧攻め", null, null, sg.castleId);
       return;
     }
@@ -3394,6 +3433,16 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
      印がないと、同盟の城は「旗の下」に入らないので、攻撃として扱われてしまう。
      下知の通る城（自家・臣従）からは、選んだ将と兵をそのまま出す。
      頼むだけの家（同盟・従属）は、応じるか否かを相手が決める。 */
+  /* 画面から出す軍を盤に足す。キャンペーンでは、十日の支度をしてから発つ（core/toki.js）。先に払った運び賃を控えておき、支度の
+     うちに取りやめれば返す（govern/war.js 出陣を取りやめる） */
+  const 発たせる = (s, 軍, 賃) => {
+    if (十日刻みか(s) && 賃 > 0) 軍.運び賃 = 賃;
+    s.armies.push(支度を付ける(s, 軍));
+    return 軍;
+  };
+  /* いつ着くか（戦国記に添える）。風雲モードは何も添えない */
+  const 着く日 = (s, 軍) => (十日刻みか(s) ? `（${先の日付(s, 軍.支度 || 0)}に発ち、${先の日付(s, 着くまでの刻み(s, 軍))}に着く）` : "");
+
   /* 援軍を差し向ける。盤を直に扱う形にしてある。
      画面から呼ぶときは sendAid、月送りの下知に応じるときはここを直に呼ぶ。 */
   const sendAidState = (s, target, plan) => {
@@ -3428,21 +3477,21 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       c2.food = Math.max(0, c2.food - 糧);
       /* 運び賃は主家の金蔵から出る（GDD 7.3）。米は城の蔵から、金は家から。
          遠国ほど人足と馬と船がかさむので、月数に比例して取る。 */
-      運び賃を払う(s, men, 月 + 陣);
+      const 賃 = 運び賃を払う(s, men, 月 + 陣);
       for (const t of gens) t.at = null;
       const tk = rosterTake(c2.rost || newRoster(c2.local + send, `loc-${c2.id}`), send);
       c2.rost = tk.rest;
-      s.armies.push({
+      const 軍 = 発たせる(s, {
         id: 月送り.軍の名(s, "aid"), faction: c2.faction, from: c2.id,
         gens: gens.map((x) => x.id), local: send, localTrain: c2.localTrain, rost: tk.taken,
         men, at: c2.id, path: 道, prog: 0, food: 糧,
         target, aid: s.player, 助勢: true, ...(囲まれている ? { relief: target } : {}),
         /* 集結を待つなら、待ち合わせの印を立てる（GDD 7.4）。 */
         ...(plan.集結 ? { 待ち合わせ: target, 待ち月: 0 } : {}),
-      });
+      }, 賃);
       出た += men;
       s.chronicle.push({ y: s.year, m: s.month,
-        text: `${c2.name}より援軍${fmt(men)}人（${gens.map((x) => x.name).join("・") || "将なし"}）が${的.name}へ向かう。` });
+        text: `${c2.name}より援軍${fmt(men)}人（${gens.map((x) => x.name).join("・") || "将なし"}）が${的.name}へ向かう${着く日(s, 軍)}。` });
     }
 
     // 頼むだけの家。応じるか否かは相手が決める。
@@ -3469,11 +3518,11 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       c2.local -= send;
       c2.food = Math.max(0, c2.food - 遠征の兵糧(勢, 頼み月, 頼み陣));
       // 頼んで来てもらう兵でも、道中の費えはこちらが持つ。
-      運び賃を払う(s, 勢, 頼み月 + 頼み陣);
+      const 賃 = 運び賃を払う(s, 勢, 頼み月 + 頼み陣);
       for (const t of take) t.at = null;
       const tk = rosterTake(c2.rost || newRoster(c2.local + send, `loc-${c2.id}`), send);
       c2.rost = tk.rest;
-      s.armies.push({
+      const 軍 = 発たせる(s, {
         id: 月送り.軍の名(s, "aid"), faction: c2.faction, from: c2.id,
         gens: take.map((x) => x.id), local: send, localTrain: c2.localTrain, rost: tk.taken,
         men: send + take.reduce((a, x) => a + x.retinue, 0), at: c2.id,
@@ -3481,9 +3530,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         food: 遠征の兵糧(send + take.reduce((a, x) => a + x.retinue, 0), 頼み月, 頼み陣),
         target, aid: s.player, 助勢: true, ...(囲まれている ? { relief: target } : {}),
         ...(plan.集結 ? { 待ち合わせ: target, 待ち月: 0 } : {}),
-      });
+      }, 賃);
       s.chronicle.push({ y: s.year, m: s.month,
-        text: `${s.factions[c2.faction].name}が${c2.name}より援軍${fmt(send)}人を${的.name}へ差し向けた。` });
+        text: `${s.factions[c2.faction].name}が${c2.name}より援軍${fmt(send)}人を${的.name}へ差し向けた${着く日(s, 軍)}。` });
     }
 
     s.msg = 出た > 0 ? `${的.name}へ援軍${fmt(出た)}人を差し向けた。` : "援軍の使者を送った。";
@@ -3573,18 +3622,18 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         const 寄糧 = 遠征の兵糧(総勢, 寄月, 陣中月);
         rc2.local -= send;
         rc2.food = Math.max(0, rc2.food - 寄糧);
-        運び賃を払う(s, 総勢, 寄月 + 陣中月);
+        const 賃 = 運び賃を払う(s, 総勢, 寄月 + 陣中月);
         for (const t of take) t.at = null;
-        s.armies.push({
+        const 軍 = 発たせる(s, {
           id: 月送り.軍の名(s, "r"), faction: rc2.faction, from: rc2.id,
           gens: take.map((x) => x.id), local: send, localTrain: rc2.localTrain,
           rost: (() => { const tk = rosterTake(rc2.rost || newRoster(rc2.local + send, `loc-${rc2.id}`), send); rc2.rost = tk.rest; return tk.taken; })(),
           men: send + take.reduce((a, x) => a + x.retinue, 0), at: rc2.id,
           path, prog: 0, food: 寄糧, target: 目標, aid: s.player, ...(助勢 ? { 助勢: true } : {}),
           ...(集結 ? { 待ち合わせ: 目標, 待ち月: 0 } : {}),
-        });
+        }, 賃);
         s.chronicle.push({ y: s.year, m: s.month,
-          text: `${rc2.name}より寄騎${fmt(総勢)}人（${take.map((x) => x.name).join("・")}）が${nodeById(目標).name}へ向かう（約${req.months}か月）。` });
+          text: `${rc2.name}より寄騎${fmt(総勢)}人（${take.map((x) => x.name).join("・")}）が${nodeById(目標).name}へ向かう${着く日(s, 軍) || `（約${req.months}か月）`}。` });
       }
   };
 
@@ -3705,9 +3754,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
           || atPeace(s, s.player, dest.faction));
       /* 運び賃は本隊にも掛かる（GDD 7.3）。米は城の蔵から、金は家の蔵から。
          長く陣を張るほど人足と馬と船が要る。 */
-      運び賃を払う(s, p.local + p.gens.reduce((a2, id) => a2 + ((s.generals.find((x) => x.id === id) || {}).retinue || 0), 0),
+      const 賃 = 運び賃を払う(s, p.local + p.gens.reduce((a2, id) => a2 + ((s.generals.find((x) => x.id === id) || {}).retinue || 0), 0),
         (p.道月 || 1) + (p.陣中月 || 1));
-      s.armies.push({
+      const 本隊 = 発たせる(s, {
         /* 出す家。臣従した家の城から出すなら、その家の軍である（GDD 12.2）。
            旗の下の軍であるから、着いた先の扱い（後詰か攻めか）は自家と同じに読む。 */
         id: mainId, faction: (s.castles.find((c2) => c2.id === p.from) || {}).faction || s.player, from: p.from, gens: p.gens, local: p.local, rost: takeMain.taken,
@@ -3724,14 +3773,14 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
           ? { 助勢: true } : {}),
         /* 風雲：主人公（家老から上）が自分の城から出した軍。加勢・囲み・在陣の始末をAIが捌かない（core/state.js 風雲の主の軍か） */
         ...(p.風雲の主 ? { 風雲の主の軍: true } : {}),
-      });
+      }, 賃);
       for (const gid of p.gens) s.generals.find((x) => x.id === gid).at = null;
       if (救う) {
         // 後詰に軍議は要らぬ。着いた先で囲みを衝くのみである。
         const sg = s.sieges.find((x) => x.castleId === p.to);
         if (sg) sg.relief = mainId;
         s.chronicle.push({ y: s.year, m: s.month,
-          text: `${c.name}より後詰が発した。${dest.name}の囲みを解きに向かう。` });
+          text: `${十日刻みか(s) ? `${c.name}で後詰の支度にかかった` : `${c.name}より後詰が発した`}。${dest.name}の囲みを解きに向かう${着く日(s, 本隊)}。` });
         return s;
       }
       /* 旗の下の城へ向かうのは、攻めではない。援軍であり、持ち場替えである。
@@ -3746,10 +3795,10 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         || (dest && dest.faction !== s.player && atPeace(s, s.player, dest.faction))) {
         s.chronicle.push({ y: s.year, m: s.month,
           text: dest.faction === s.player
-            ? `${c.name}より${dest.name}へ兵を移す（${fmt(p.local + p.gens.reduce((a2, id) => a2 + (s.generals.find((x) => x.id === id) || {}).retinue || 0, 0))}人）。`
+            ? `${c.name}より${dest.name}へ兵を移す（${fmt(p.local + p.gens.reduce((a2, id) => a2 + (s.generals.find((x) => x.id === id) || {}).retinue || 0, 0))}人）${着く日(s, 本隊)}。`
             : 救う
-              ? `${c.name}より後詰が発した。${s.factions[dest.faction].name}の${dest.name}の囲みを解きに向かう。`
-              : `${c.name}より${s.factions[dest.faction].name}の${dest.name}へ援軍を送る。` });
+              ? `${十日刻みか(s) ? `${c.name}で後詰の支度にかかった` : `${c.name}より後詰が発した`}。${s.factions[dest.faction].name}の${dest.name}の囲みを解きに向かう${着く日(s, 本隊)}。`
+              : `${c.name}より${s.factions[dest.faction].name}の${dest.name}へ援軍を送る${着く日(s, 本隊)}。` });
         return s;
       }
       // 戦役を起こす。総大将は出陣を発した城の城主。
@@ -3762,7 +3811,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
       for (const a of s.armies) if (a.aid === s.player && a.target === p.to && !camp.armies.includes(a.id)) camp.armies.push(a.id);
       s.campaigns = [...(s.campaigns || []), camp];
       s.chronicle.push({ y: s.year, m: s.month,
-        text: `${c.name}より出陣。総大将は${camp.leaderName}。${nodeById(p.to).name}を攻める。` });
+        text: 十日刻みか(s)
+          ? `${c.name}で出陣の支度にかかった。総大将は${camp.leaderName}。${nodeById(p.to).name}を攻める${着く日(s, 本隊)}。`
+          : `${c.name}より出陣。総大将は${camp.leaderName}。${nodeById(p.to).name}を攻める。` });
       return s;
     });
     setModal(null);
@@ -3786,8 +3837,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
          着いた月に、約束の相手の城を黙って攻めていた。攻め取るつもりなら、先に手切れをする */
       const 援軍 = 先.faction !== a.faction && (同じ旗の下(s2, a.faction, 先.faction) || atPeace(s2, a.faction, 先.faction));
       if (援軍) a.助勢 = true;
+      支度を付ける(s2, a);                          // 陣を払うにも十日の支度が要る（キャンペーン。core/toki.js）
       s2.chronicle.push({ y: s2.year, m: s2.month,
-        text: `${陣 ? 陣.name : ""}の在陣を払い、${援軍 ? `${s2.factions[先.faction].name}の${先.name}へ援軍に` : `${先.name}へ`}向かう（${fmt(a.men)}人）。` });
+        text: `${陣 ? 陣.name : ""}の在陣を払い、${援軍 ? `${s2.factions[先.faction].name}の${先.name}へ援軍に` : `${先.name}へ`}向かう（${fmt(a.men)}人）${着く日(s2, a)}。` });
       // 在陣から攻め寄せるときも、他の城から兵を催せる
       // 加勢を出す関数は一つである（かつて 寄騎を出す という無い名を呼んでいた）
       if ((寄騎 || []).length) 加勢を出す(s2, 寄騎, to, { 助勢: 援軍 });
@@ -3795,6 +3847,23 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     });
     setModal(null); set在陣(null);
   };
+  /* 道の上の軍と、支度中の軍への下知（軍の帳 ui/panels.jsx。govern/gunrei.js）。軍ら … 命じる軍の id */
+  const 軍に命じる = ({ 軍ら, 事, to }) => setG((p) => {
+    const s = structuredClone(p);
+    for (const id of 軍ら) {
+      const a = s.armies.find((x) => x.id === id);
+      if (!下知できる軍か(s, a)) continue;
+      if (事 === "取りやめる") 支度を取りやめさせる(s, a);
+      else if (事 === "引き返す") 引き返させる(s, a);
+      else if (事 === "待つ") 待たせる(s, a);
+      else if (事 === "進む") 進ませる(s, a);
+      else if (事 === "変える" && to) 行き先を変える(s, a, to, 月送り.軍の名);
+    }
+    return s;
+  });
+  /* 政務の下知を出す窓の釦。十日と二十日は薄くして、押せば断りを出す（キャンペーン。core/toki.js 政務の日か） */
+  const 月初めの釦 = (窓, 色) => ({ className: "mbtn", onClick: () => setModal(政務の日か(g) ? 窓 : "月初めに"),
+    style: { width: 66, ...(色 ? { color: 色 } : {}), ...(政務の日か(g) ? {} : { opacity: 0.5 }) } });
   const 陣を解く = (id) => setG((p) => {
     const s2 = structuredClone(p);
     const a = (s2.armies || []).find((x) => x.id === id);
@@ -3811,7 +3880,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     + g.armies.filter((a) => a.faction === g.player).reduce((a, x) => a + x.men, 0);
   // 軍議は敵城に対してのみ開く。旗の下の城に向かって軍議を開く筋はない。
   const openCamp = (g.campaigns || []).find((c) => {
-    if (c.decided === `${g.year}-${g.month}` || !c.arrived.length) return false;
+    if (c.decided === 刻みの札(g) || !c.arrived.length) return false;
     /* 風雲：軍議を開くのは主人公の軍の戦役だけ（hitori/fuun.js 家老から上） */
     if (g.風雲 && !風雲の大名か(g) && !(c.armies || []).some((id) => 風雲の主の軍か(g, g.armies.find((x) => x.id === id)))) return false;
     const t = g.castles.find((x) => x.id === c.target);
@@ -3829,10 +3898,10 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     /* 守りを預けた城が囲まれているときも、城攻めの受けは旗頭が執る。 */
     return !!守りを旗頭に任せるか(g, c2, a2);
   };
-  /* 遊ぶ人が一月ずつ決める囲み（囲みの帳 SiegePanel・onSiegeChoice）。風雲モードでは、主人公の軍の囲みと、主人公の籠る
+  /* 遊ぶ人が一度ずつ決める囲み（囲みの帳 SiegePanel・onSiegeChoice。キャンペーンは十日、風雲モードはひと月）。風雲モードでは、主人公の軍の囲みと、主人公の籠る
      城の囲みだけ（ほかの家の囲みは月送りのAIが捌く。govern/month.js） */
   const 遊ぶ人の囲みか = (x) => {
-    if (x.decided === `${g.year}-${g.month}`) return false;
+    if (x.decided === 刻みの札(g)) return false;
     if (旗頭に任せた囲みか(x)) return false;
     const a2 = g.armies.find((y) => y.id === x.armyId), c2 = g.castles.find((y) => y.id === x.castleId);
     if (!a2 || !c2) return false;
@@ -4022,7 +4091,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
             <span className="dot" style={{ background: pf.color }} />
             <b className="mn" style={{ fontSize: 16 }}>{pf.name}</b>
           </span>
-          <span className="kv num"><b>{g.year}年 {g.month}月</b>
+          <span className="kv num"><b>{g.year}年 {g.month}月{十日刻みか(g) ? ` ${旬の日[いまの旬(g)]}日` : ""}</b>
             <span style={{ background: "#EFEDE4", borderRadius: 3, padding: "1px 6px", fontSize: 11 }}>{SEASON(g.month)}</span></span>
         </span>
         <span className="bar2">
@@ -4075,7 +4144,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         <button className="btn sm tsugi" onClick={() => setModal("save")}>
           記録{savedMsg ? `：${savedMsg}` : ""}
         </button>
-        <button className="btn dark sm tsugi" disabled={!!battle || !!openSiege} onClick={nextMonth}>次月へ</button>
+        <button className="btn dark sm tsugi" disabled={!!battle || !!openSiege} onClick={nextMonth}>{送りの名}</button>
       </div>
       )}
 
@@ -4174,20 +4243,18 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
                 位に届かぬあいだは出さない――押せぬ釦を並べても仕方がない。 */}
             {号令できるか(g, g.player) && (
               <>
-                <div className="mbtn" style={{ width: 66, color: "#8A6A2A" }}
-                  onClick={() => setModal("sobuji")}><b>璽</b>惣無事令</div>
+                <div {...月初めの釦("sobuji", "#8A6A2A")}><b>璽</b>惣無事令</div>
                 <div className="mbtn" style={{ width: 66, color: "#8A6A2A" }}
                   onClick={() => setModal("gourei")}><b>⚔</b>号令</div>
               </>
             )}
             {!g.分け目 && 挑める家ら(g, g.player).length > 0 && (
-              <div className="mbtn" style={{ width: 66, color: "#8A3A2A" }}
-                onClick={() => setModal("wakeme")}><b>⚔</b>天下分け目</div>
+              <div {...月初めの釦("wakeme", "#8A3A2A")}><b>⚔</b>天下分け目</div>
             )}
             <div className="mbtn" style={{ width: 66 }} onClick={() => setModal("factions")}><b>⚑</b>勢力情報</div>
             <div className="mbtn" style={{ width: 66 }} onClick={() => setModal("generals")}><b>☗</b>武将一覧</div>
             <div className="mbtn" style={{ width: 66 }} onClick={() => setModal("gun")}><b>郡</b>郡の帳</div>
-            <div className="mbtn" style={{ width: 66 }} onClick={() => setModal("hime")}><b>◇</b>姫</div>
+            <div {...月初めの釦("hime")}><b>◇</b>姫</div>
             <div className="mbtn" style={{ width: 66 }} onClick={() => setModal("goal")}><b>◈</b>攻略目標</div>
             <div className="mbtn" style={{ width: 66 }} onClick={() => setModal("seisaku")}><b>政</b>方針</div>
             {/* 音（GDD 15.4）。押せば入れ切りする。入れた折はその場で解錠し、いまの場面の曲を鳴らす。
@@ -4220,9 +4287,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
             background: "rgba(255,255,255,.94)", border: `1px solid ${U.line}`, borderRadius: 20, padding: "6px 12px", fontSize: 12 }}>
             <span className="dot" style={{ background: pf.color }} />
             <b className="mn">{pf.name}</b>
-            <span className="num">{g.year}年{g.month}月</span>
+            <span className="num">{日付(g)}</span>
             <span className="num">兵{fmt(totalMen)}</span>
-            <button className="btn sm" disabled={!!battle || !!openSiege || !!openCamp} onClick={nextMonth}>次月へ</button>
+            <button className="btn sm" disabled={!!battle || !!openSiege || !!openCamp} onClick={nextMonth}>{送りの名}</button>
           </div>
         )}
         {!sel && !wide && <div className="hint">城も軍もタップすると詳細が開きます</div>}
@@ -4232,6 +4299,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
           <CastleSheet g={g} castle={selCastle} land={land} tab={tab} setTab={setTab}
             onClose={() => setSel(null)} onCommand={runCommand} onAppoint={appoint}
             onGundai={(郡id, genId) => setG((p) => (genId ? 政務.郡代に任ずる(p, 郡id, genId) : 政務.郡代を退ける(p, 郡id)))}
+            on軍の下知={(id) => set軍sel(id)}
             onShirogae={(genId, toId) => setG((p) => 政務.城替え(p, genId, toId))}
             onTrade={(id, kind, n) => setG((prev) => 政務.doTrade(prev, id, kind, n))}
             onSortie={() => setModal("sortie")}
@@ -4430,7 +4498,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
                 {t.kind === "水軍衆" && (
                   <>
                     <div className="sec">船</div>
-                    <水軍衆の札 g={g} t={t} 下知={水軍の下知} />
+                    <水軍衆の札 g={g} t={t} 下知={政務の日か(g) ? 水軍の下知 : null} />
                   </>
                 )}
                 <div className="sec">{t.kind === "水軍衆" ? "土地を押さえた家にできること" : "できること"}</div>
@@ -4475,16 +4543,29 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         {modal === "factions" && <FactionInfo g={g} onClose={() => setModal(null)} />}
         {軍sel && !battle && (
           <軍の帳 g={g} 軍={(g.armies || []).find((a) => a.id === 軍sel)}
-            onClose={() => set軍sel(null)} />
+            on下知={軍に命じる} onClose={() => set軍sel(null)} />
         )}
         {modal === "gun" && <郡の帳 g={g} onClose={() => setModal(null)}
-          onGundai={(郡id, genId) => setG((p) => 政務.郡代に任ずる(p, 郡id, genId))}
+          onGundai={政務の日か(g) ? (郡id, genId) => setG((p) => 政務.郡代に任ずる(p, 郡id, genId)) : null}
           onOpenCastle={(id) => { setModal(null); setSel(id); setTownSel(null); setTab("人事"); focus(id); }} />}
         {modal === "generals" && <GeneralList g={g} onClose={() => setModal(null)}
           onOpenCastle={(id) => { setModal(null); setSel(id); setTownSel(null); setTab("人事"); focus(id); }}
-          onYakume={(x) => setG((p) => (x.解く
+          onYakume={政務の日か(g) ? (x) => setG((p) => (x.解く
             ? 政務.旗頭を解く下知(p, x.解く)
-            : 政務.旗頭に任ずる(p, x.任じる)))} />}
+            : 政務.旗頭に任ずる(p, x.任じる))) : null} />}
+        {/* 十日と二十日は、軍勢の下知だけを受ける（キャンペーン）。政務の釦を押したときの断り */}
+        {modal === "月初めに" && (
+          <div className="modal" {...外を押して閉じる(() => setModal(null))}>
+            <div className="card" style={{ maxWidth: 420 }}>
+              <div className="mn" style={{ fontSize: 19, marginBottom: 6 }}>政務の下知は月の初めに</div>
+              <div style={{ fontSize: 12.5, color: U.dim, lineHeight: 1.9 }}>
+                いまは{日付(g)}です。十日と二十日は、出陣・援軍など軍勢の下知だけを出せます。
+                内政・人事・外交・調略などは、次の月の初め（{先の日付(g, 月の旬数 - いまの旬(g))}）に出せます。
+              </div>
+              <button className="btn" style={{ width: "100%", marginTop: 14 }} onClick={() => setModal(null)}>閉じる</button>
+            </div>
+          </div>
+        )}
         {/* こちらが臣従しているとき、主家へ攻めの許しを願う（GDD 12.2）。
             使者はその月のうちに戻る。容認されれば、そのまま出陣できる。 */}
         {攻めの許し願い && !battle && (() => {
@@ -4850,8 +4931,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
                 動員の段は、一万石あたり何人を兵に取るかを決める。重くすれば兵は増えるが、
                 田畑が荒れて実入りが落ち、民の心も離れる。
               </div>
+              {!政務の日か(g) && <div className="sub" style={{ marginBottom: 10 }}>動員と預けは、月の初めに決められる。</div>}
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <select className="sel" value={pf.mobilization}
+              <select className="sel" value={pf.mobilization} disabled={!政務の日か(g)}
                 onChange={(e) => setG((p) => { const s = structuredClone(p); s.factions[s.player].mobilization = +e.target.value; return s; })}>
                 {/* 小身の家には軍役の割増がかかる（GDD 6.4）。段の素の値だけを出していると、
                     田を開いて器が広がっても「動員率が変わっていない」と読めてしまう。
@@ -4880,7 +4962,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
 
                   預けた城が一つも無ければ、目盛りを出しても意味がないので隠す。 */}
               {差配を預けた城(g, g.player).length > 0 && (
-                <select className="sel" value={pf.預け == null ? 1 : pf.預け}
+                <select className="sel" value={pf.預け == null ? 1 : pf.預け} disabled={!政務の日か(g)}
                   onChange={(e) => setG((p) => { const s = structuredClone(p); s.factions[s.player].預け = +e.target.value; return s; })}>
                   {預けの段.map((x, i) => {
                     const 高 = 預け高(g, g.player).reduce((a, v) => a + v.預け, 0);
@@ -5112,7 +5194,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
           if (!的 || !f || 的.faction !== ac.faction) return null;       // 上の 使者を見直す が取り下げる
           const 閉 = (s2) => { s2.aidCall = null; 次の使者(s2); return s2; };
           /* 寄せてくる軍の兵の数と、着くまでの月。敵と同じ月に着く援軍を出せるかを、ここで量れるようにする */
-          const 迫る = 寄せる軍ら(g, 的).map((x) => `${(g.factions[x.faction] || {}).name}の軍${fmt(x.men)}人・約${Math.max(1, marchMonthsOf(x.path || []) || 1)}ヶ月で着く`);
+          const 迫る = 寄せる軍ら(g, 的).map((x) => (十日刻みか(g)
+            ? `${(g.factions[x.faction] || {}).name}の軍${敵の兵が分かるか(g, x) ? `${fmt(x.men)}人` : "・兵の数は分からない"}・${支度中か(x) ? "支度中で、早ければ" : ""}${先の日付(g, 着くまでの刻み(g, x))}に着く`
+            : `${(g.factions[x.faction] || {}).name}の軍${fmt(x.men)}人・約${Math.max(1, marchMonthsOf(x.path || []) || 1)}ヶ月で着く`));
           const 寄せ手の文 = 迫る.length ? 迫る.join("／") : (ac.寄せ手 || []).map((x) => (g.factions[x] || {}).name).join("・");
           if (ac.下知) {
             // 下知。向こうが将と兵を決める。こちらは受けるだけ。
@@ -5182,7 +5266,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
             title={`援軍を呼ぶ　${(g.castles.find((x) => x.id === callAid) || {}).name || ""}`}
             note={g.sieges.some((sg) => sg.castleId === callAid)
               ? "この城は囲まれています。着いた援軍は、囲みを解くための野戦に向かいます。"
-              : "敵が向かっています。敵と同じ月に着けば、城下の野戦で迎え撃ちます"
+              : `敵が向かっています。敵と同じ${十日刻みか(g) ? "日" : "月"}に着けば、城下の野戦で迎え撃ちます`
                 + "（城方も門を開いて加われます）。先に着けば城の下に陣を張って待ち、遅れて城が囲まれていれば、囲みを解く野戦になります。"}
             onClose={() => { setCallAid(null); setG((p) => 次の使者(structuredClone(p))); }}
             onGo={(plan) => { const 先 = callAid; setCallAid(null);

@@ -7,7 +7,12 @@ import { isNameless } from "../core/house.js";
 import { canAttack, findPath, marchMonths, nodeById, roadBetween } from "../core/paths.js";
 import { foodDays, minGarrison, rankName, 出征の余地, 出征の限り, 出征の割, 出征中の兵, 家の総兵, 身分の位, 総大将を定める, 大将を先頭に, 陣触れの届き, 寄騎たち, 旗頭たち, 旗頭の枠, 旗頭の受け持ち, 国の旗頭, 国主たち, 国主の枠 } from "../core/rank.js";
 import { canSee, forecast, relOf, 出征の元 } from "../core/state.js";
-import { 軍の中身, 城の保ち, 城の兵, 城を押す比, 数で押せるか } from "../core/kakomi.js";
+import { 支度が知れるか, 見せる城兵, 軍の中身, 城の保ち, 城の兵, 城を押す比, 数で押せるか } from "../core/kakomi.js";
+/* 時の刻み（キャンペーンは十日ごと、風雲モードは月ごと。core/toki.js）と、道の上の軍への下知（govern/gunrei.js） */
+import { 先の日付, 出す見込み, 十日刻みか, 城にいる軍か, 支度中か, 政務の日か, 攻めかかる日, 日付, 次の強攻の日, 刻みの足, 囲みの刻み, 囲みの長さ,
+  着くまでの刻み, 途中の報せら, 道の刻み, 間の書き } from "../core/toki.js";
+import { いまいる所, 下知できる軍か, 変えられる行き先ら, 帰る城 } from "../govern/gunrei.js";
+import { 攻められるか } from "../core/yurushi.js";
 import { 付城の手間, 付城の進み, 付城の限り, 付城の普請高, 付城を築けるか } from "../core/tsukejiro.js";
 import { 橋の残り } from "../core/hashi.js";
 import { 落とせる橋 } from "../data/otosu.js";
@@ -38,7 +43,10 @@ import { 渡海の見込み } from "./Suigun.jsx";
 import { findPathVia, marchMonthsOf } from "../core/paths.js";
 import { 城の郡ら, 郡の石高ら, 郡の治め, 郡代の候補, 郡代の郡, 郡代の割 } from "../core/gun.js";
 import { 城の寄親 } from "../core/inin.js";
-import { 囲みの加勢ら, 寄せる軍ら, 援けの要る城か } from "../core/engun.js";
+import { 囲みの加勢ら, 寄せる軍ら, 援けの要る城か, 敵の兵が分かるか } from "../core/engun.js";
+
+/* いつ着くか。キャンペーンは十日の支度を含めた日付、風雲モードは月の数（govern/war.js reinforceOffers） */
+const 着きの書き = (g, o, 前 = "到着まで") => (十日刻みか(g) ? o.到着 : `${前}約${o.months}か月`);
 
 
 /* 篩 … 行き先を絞る（無ければこれまでどおり）。必ず … 外せない将の id（風雲モードの家老：主人公は自ら出る。ui/MapScreen.jsx） */
@@ -325,9 +333,9 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
         </div>
         <div className="sec">目標拠点</div>
         <select className="sel" style={{ width: "100%" }} value={to} onChange={(e) => setTo(e.target.value)}>
-          {行き先.map(({ x, m, peril, 味方, 臣従, 約束: 間 }) => (
+          {行き先.map(({ x, m, 道, peril, 味方, 臣従, 約束: 間 }) => (
             <option key={x.id} value={x.id}>
-              {`${peril ? "【急】" : 臣従 ? "［臣従］" : 味方 ? "［味方］" : 間 ? `［${間}］` : "［敵］"}${x.name}（${g.factions[x.faction].name}）　約${m}か月`}
+              {`${peril ? "【急】" : 臣従 ? "［臣従］" : 味方 ? "［味方］" : 間 ? `［${間}］` : "［敵］"}${x.name}（${g.factions[x.faction].name}）　${十日刻みか(g) ? `${出す見込み(g, 道, c.faction).着く}に着く` : `約${m}か月`}`}
             </option>
           ))}
         </select>
@@ -342,7 +350,7 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
           const sieged = g.sieges.some((sg) => sg.castleId === t2.id);
           /* 向かっている敵の軍を、兵の数と着くまでの月で示す。もとは家の名だけを軍の数だけ並べていたので、二手で来る家は
              「今川家・今川家」と重なり、助けに向かう味方の軍まで敵として並んでいた */
-          const coming = 寄せる軍ら(g, t2);
+          const coming = 寄せる軍ら(g, t2).filter((a) => 支度が知れるか(g, a));
           return (
             <div style={{ fontSize: 12.5, color: "#B0483C", marginTop: 6, lineHeight: 1.8,
               borderLeft: "3px solid #B0483C", paddingLeft: 10 }}>
@@ -351,11 +359,13 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
                 {sieged ? "囲まれています。着けば囲みを解くための野戦になります。" : ""}
                 {coming.map((a) => (
                   <span key={a.id}>{sieged ? <br /> : null}
-                    {`${g.factions[a.faction].name}の軍${fmt(a.men)}人が向かっています（約${Math.max(1, marchMonthsOf(a.path || []) || 1)}か月で着く）。`}
+                    {十日刻みか(g)
+                      ? `${g.factions[a.faction].name}の軍${敵の兵が分かるか(g, a) ? `${fmt(a.men)}人` : ""}が${支度中か(a) ? "出陣の支度をしています（早ければ" : "向かっています（"}${先の日付(g, 着くまでの刻み(g, a))}に着く）。`
+                      : `${g.factions[a.faction].name}の軍${fmt(a.men)}人が向かっています（約${Math.max(1, marchMonthsOf(a.path || []) || 1)}か月で着く）。`}
                     {sieged ? null : <br />}</span>
                 ))}
                 {coming.length && !sieged
-                  ? "同じ月に着けば、城下の野戦で迎え撃ちます。先に着けば、城の下に陣を張って待ちます。" : ""}
+                  ? `同じ${十日刻みか(g) ? "日" : "月"}に着けば、城下の野戦で迎え撃ちます。先に着けば、城の下に陣を張って待ちます。` : ""}
                 {t2.faction !== c.faction ? <><br />援軍ですから、勝っても城は{g.factions[t2.faction].name}のものです。</> : null}
               </span>
             </div>
@@ -373,7 +383,8 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
                 {nodeById(n).name}
               </span>
             );
-          }) : "経路なし"}　／　所要 約{道月}か月
+          }) : "経路なし"}　／　{十日刻みか(g) && path
+            ? `十日の支度をして${出す見込み(g, path, c.faction).発つ}に発ち、${出す見込み(g, path, c.faction).着く}に着く` : `所要 約${道月}か月`}
         </div>
         {/* 海路を渡るなら、そう告げる（GDD 10章）。
 
@@ -585,10 +596,10 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
                   <span style={{ color: U.dim, marginLeft: 6 }}>
                     {o.reason ? o.reason
                       : (o.指図
-                        ? `将と兵を選べる／到着まで約${o.months}か月／出せる兵 ${fmt(o.men)}人`
+                        ? `将と兵を選べる／${着きの書き(g, o)}／出せる兵 ${fmt(o.men)}人`
                           + `／兵糧 一人${o.一人の兵糧}石（蔵 ${fmt(Math.round(o.蔵))}石）`
                           + `／運び賃 一人${o.一人の運び賃}貫`
-                        : `約${fmt(o.men)}人／到着まで約${o.months}か月／応じる見込み${Math.round(o.chance * 100)}%`
+                        : `約${fmt(o.men)}人／${着きの書き(g, o)}／応じる見込み${Math.round(o.chance * 100)}%`
                           + `／兵糧 一人${o.一人の兵糧}石／運び賃 ${fmt(o.賃)}貫`)}
                   </span>
                 </span>
@@ -644,8 +655,8 @@ export function SortieDialog({ g, from, onClose, onGo, 篩 = null, 必ず = null
         {/* 兵糧（GDD 7.3）。何月ぶん持たせるかを選ばせる。 */}
         <div className="sec">持たせる兵糧　陣中{陣中月}ヶ月ぶん</div>
         <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.75, marginBottom: 6 }}>
-          道のりは<b style={{ color: U.text }}>およそ{道月}ヶ月</b>。
-          そのぶんに陣中のぶんを足して積みます。
+          道のりは<b style={{ color: U.text }}>{十日刻みか(g) && path ? 間の書き(g, 道の刻み(g, path, c.faction)) : `およそ${道月}ヶ月`}</b>。
+          {十日刻みか(g) ? `道中の${道月}ヶ月ぶん` : "そのぶん"}に陣中のぶんを足して積みます。
           陣中の月数は<b style={{ color: U.text }}>囲みを続けられる長さ</b>です
           （囲まずに在陣するだけなら倍もちます）。
         </div>
@@ -1009,7 +1020,7 @@ export function ReinforceDialog({ g, target, title, note, onClose, onGo }) {
                 <input type="checkbox" checked={v.on} onChange={() => 直す(o.castleId, { on: !v.on })} />
                 <span className="mn" style={{ fontSize: 15 }}>{o.name}</span>
                 <span className="pill" style={{ background: g.factions[o.faction].color }}>{o.kind}</span>
-                <span style={{ color: U.dim, fontSize: 11.5 }}>到着まで約{o.months}か月／出せる兵 {fmt(o.avail)}人</span>
+                <span style={{ color: U.dim, fontSize: 11.5 }}>{着きの書き(g, o)}／出せる兵 {fmt(o.avail)}人</span>
               </label>
               {v.on && (
                 <div style={{ marginTop: 6 }}>
@@ -1051,7 +1062,7 @@ export function ReinforceDialog({ g, target, title, note, onClose, onGo }) {
               <span className="pill" style={{ background: g.factions[o.faction].color, marginLeft: 6 }}>{o.kind}</span>
               <span style={{ color: U.dim, marginLeft: 6 }}>
                 {o.reason ? o.reason
-                  : `約${fmt(o.men)}人／約${o.months}か月／応じる見込み${Math.round(o.chance * 100)}%／運び賃 ${fmt(o.賃)}貫`}
+                  : `約${fmt(o.men)}人／${着きの書き(g, o, "")}／応じる見込み${Math.round(o.chance * 100)}%／運び賃 ${fmt(o.賃)}貫`}
               </span>
             </span>
           </label>
@@ -1164,21 +1175,22 @@ export function MonthReport({ g, onClose, onAid, 途中 = false }) {
   /* 初めに開くのは報せの頁とする。方面軍の顛末と急ぎの援軍は、その月のうちに
      手を打たねば間に合わない。見通しと領内は、いつ読んでも遅れはない。 */
   const [頁, set頁] = useState("報せ");
+  /* 十日と二十日の報せは、報せの頁だけを出す（領内の数と見通しは、月が替わるときに動く） */
+  const 月初め = 政務の日か(g), 十日 = 十日刻みか(g);
   const 頁ら = [
     { 鍵: "報せ", 名: 危急 ? `報せ（急ぎ${危急}）` : "報せ" },
-    { 鍵: "見通し", 名: "見通し" },
-    { 鍵: "領内", 名: `領内（${mine.length}城）` },
+    ...(月初め ? [{ 鍵: "見通し", 名: "見通し" }, { 鍵: "領内", 名: `領内（${mine.length}城）` }] : []),
   ];
   return (
     <div className="modal" {...外を押して閉じる(onClose)}>
       <div className="card">
-        <div className="mn" style={{ fontSize: 21, marginBottom: 4 }}>{g.year}年{g.month}月　{途中 ? "兵糧攻めの報せ" : "月初報告"}</div>
-        <div style={{ display: "flex", gap: 6, margin: "8px 0 10px" }}>
+        <div className="mn" style={{ fontSize: 21, marginBottom: 4 }}>{日付(g)}　{途中 ? "兵糧攻めの報せ" : 月初め ? "月初報告" : "軍勢の報せ"}</div>
+        {頁ら.length > 1 && <div style={{ display: "flex", gap: 6, margin: "8px 0 10px" }}>
           {頁ら.map((x) => (
             <button key={x.鍵} className={`btn sm ${頁 === x.鍵 ? "on" : ""}`}
               style={{ flex: 1 }} onClick={() => set頁(x.鍵)}>{x.名}</button>
           ))}
-        </div>
+        </div>}
         {頁 === "見通し" && (() => {
           const fc = forecast(g, g.player);
           const warn = fc.months != null && fc.months <= 6;
@@ -1278,7 +1290,7 @@ export function MonthReport({ g, onClose, onAid, 途中 = false }) {
             ひとまとまりにして、いちばん上に置く。 */}
         {頁 === "報せ" && (() => {
           const 印 = "【方面軍】";
-          const 途中の文 = 途中 && g.途中の報せ && g.途中の報せ.y === g.year && g.途中の報せ.m === g.month ? g.途中の報せ.文 : [];
+          const 途中の文 = 途中 ? 途中の報せら(g) : [];
           const 月の文 = (g.monthEvents || []).filter((e) => !途中の文.includes(e));
           const 方面 = 月の文.filter((e) => typeof e === "string" && e.startsWith(印));
           const ほか = 月の文.filter((e) => !(typeof e === "string" && e.startsWith(印)));
@@ -1292,7 +1304,7 @@ export function MonthReport({ g, onClose, onAid, 途中 = false }) {
                       borderLeft: "3px solid #3E7A3A", borderBottom: `1px solid ${U.line2}` }}>{e}</div>
                   ))}
                   <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.8, margin: "4px 0 6px" }}>
-                    この月の初めの報せは、下に続けて載せています。
+                    {十日 ? "この日の報せ" : "この月の初めの報せ"}は、下に続けて載せています。
                   </div>
                 </>
               )}
@@ -1310,14 +1322,15 @@ export function MonthReport({ g, onClose, onAid, 途中 = false }) {
                   </div>
                 </>
               )}
-              <div className="sec">{途中の文.length ? "この月の初めの報せ" : "報せ"}</div>
+              <div className="sec">{途中の文.length ? (十日 ? "この日の報せ" : "この月の初めの報せ") : "報せ"}</div>
               {ほか.length === 0 && <div style={{ fontSize: 12, color: U.dim }}>特に報せはない。</div>}
               {ほか.map((e, i) => <div key={i} style={{ fontSize: 13, padding: "5px 0", borderBottom: `1px solid ${U.line2}` }}>{e}</div>)}
             </>
           );
         })()}
         {/* 危急の城には、その場で援軍を出せるようにする（GDD 9.2）。
-            行軍はどれも一月はかかるので、着いてから出したのでは間に合わない。 */}
+            行軍はどれも一月はかかるので、着いてから出したのでは間に合わない。
+            キャンペーンでは、敵が支度を始めたときに急報が届く（core/engun.js 急報の文）。兵の数は、分かっているときだけ出す。 */}
         {頁 === "報せ" && onAid && (g.危急 || []).length > 0 && (
           <>
             <div className="sec">援軍</div>
@@ -1328,19 +1341,20 @@ export function MonthReport({ g, onClose, onAid, 途中 = false }) {
                 <div key={k.armyId} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0" }}>
                   <span style={{ fontSize: 12.5, flex: 1, lineHeight: 1.7 }}>
                     <b className="mn" style={{ fontSize: 15 }}>{c.name}</b>
-                    <span style={{ color: U.dim }}>　{(g.factions[k.家] || {}).name}の軍 {fmt(k.men)}人／約{k.月}ヶ月後</span>
+                    <span style={{ color: U.dim }}>　{(g.factions[k.家] || {}).name}の軍{k.men == null ? "（兵の数は分からない）" : ` ${fmt(k.men)}人`}／{十日 && k.刻 != null
+                      ? `${k.支度中 ? "支度中。早ければ" : ""}${先の日付(g, k.刻)}に着く` : `約${k.月}ヶ月後`}</span>
                   </span>
                   <button className="btn sm" onClick={() => onAid(k.castleId)}>援軍を出す</button>
                 </div>
               );
             })}
             <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.8, marginTop: 4 }}>
-              敵が着く月に援軍も着けば、城下で野戦になります（城方も門を開いて加われます）。
+              敵が着く{十日 ? "日" : "月"}に援軍も着けば、城下で野戦になります（城方も門を開いて加われます）。
               先に着けば、城の下に陣を張って待ちます。遅れて城が囲まれていれば、囲みを解く野戦になります。
             </div>
           </>
         )}
-        <button className="btn dark" style={{ width: "100%", marginTop: 16 }} onClick={onClose}>{途中 ? "閉じる" : "評定を開く"}</button>
+        <button className="btn dark" style={{ width: "100%", marginTop: 16 }} onClick={onClose}>{途中 || !月初め ? "閉じる" : "評定を開く"}</button>
       </div>
     </div>
   );
@@ -1473,12 +1487,28 @@ export function FactionInfo({ g, onClose }) {
    あった。
 
    総勢は印の脇に出ているのだから、他家の軍であっても中身を隠す理由はない。
-   道を行く軍は、物見の目にそのまま映るものである。 */
-export function 軍の帳({ g, 軍, onClose }) {
+   道を行く軍は、物見の目にそのまま映るものである。
+
+   キャンペーンでは、十日ごとに番が回ってくる。道の上の自家の軍には、引き返す・待つ・行き先を変えると命じられ、まだ城で支度を
+   している軍には、出陣を取りやめるよう命じられる（on下知。govern/gunrei.js）。 */
+export function 軍の帳({ g, 軍, onClose, on下知 }) {
+  const [選ぶ, set選ぶ] = useState(false), [先, set先] = useState(""), [共に, set共に] = useState(false);
+  const 動く = !!on下知 && 下知できる軍か(g, 軍);
+  /* 同じ城へ向かう、自家のほかの軍。望めば、同じ下知をまとめて出せる */
+  const 連れ = 動く ? g.armies.filter((a) => a.id !== 軍.id && a.target === 軍.target && 下知できる軍か(g, a)) : [];
+  /* 変えられる行き先。自家の城と、約束のある家の城（援軍になる）、それに攻められる敵の城（主家の許しが要る城は、許しを得たものだけ） */
+  const 先ら = useMemo(() => (動く && 選ぶ ? 変えられる行き先ら(g, 軍).filter(({ c }) => underMyBanner(g, g.player, c.faction)
+    || atPeace(g, g.player, c.faction) || (canAttack(g, c.id) && 攻められるか(g, g.player, c.id))) : []), [g, 軍, 動く, 選ぶ]);
   if (!軍) return null;
+  const 帰 = 動く && !城にいる軍か(軍) && !軍.帰陣 ? 帰る城(g, 軍) : null;
+  const 命じる = (事, to) => { set選ぶ(false); on下知({ 軍ら: [軍.id, ...(共に ? 連れ.map((a) => a.id) : [])], 事, to }); };
+  const 先の刻 = (r) => (軍.支度 || 0) + Math.max(1, Math.ceil(r.尺 / 刻みの足(g, 軍) - 1e-6));
+  const 選んだ先 = 先ら.find((x) => x.c.id === 先) || 先ら[0];
   const 中 = 軍の中身(g, 軍, { 月数: marchMonthsOf });
   if (!中) return null;
   const 我 = 軍.faction === g.player;
+  /* よその家が城で支度をしている軍は、その城を偵察していなければ、兵の数も率いる将も分からない（急報の文と同じ） */
+  const 伏 = !我 && !敵の兵が分かるか(g, 軍) && !underMyBanner(g, g.player, 軍.faction);
   const 兵科の名 = { yari: "槍", yumi: "弓", teppo: "鉄砲", kiba: "騎馬" };
   const 兵科 = Object.entries(中.兵科).filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1]);
@@ -1489,12 +1519,16 @@ export function 軍の帳({ g, 軍, onClose }) {
         <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 8 }}>
           <span className="pill" style={{ background: 中.家.color || "#666" }}>{中.家.name}</span>
           <div className="mn" style={{ fontSize: 21 }}>
-            {中.将ら[0] ? `${中.将ら[0].name}の軍` : "軍"}
+            {中.将ら[0] && !伏 ? `${中.将ら[0].name}の軍` : "軍"}
           </div>
           <span className="pill" style={{ background: "#6E6558" }}>{中.用}</span>
           {!我 && <span className="pill" style={{ background: "#4A6E8A" }}>{間}</span>}
         </div>
 
+        {伏 ? (
+          <div className="row"><span>総勢</span>
+            <span className="v">まだ分からない（発てば分かる）</span></div>
+        ) : (<>
         <div className="row"><span>総勢</span>
           <span className="v num" style={{ fontSize: 15 }}>{fmt(中.兵)} 人</span></div>
         <div className="row"><span>うち地の兵／直属</span>
@@ -1505,28 +1539,30 @@ export function 軍の帳({ g, 軍, onClose }) {
               {兵科.map(([t, n]) => `${兵科の名[t] || t} ${fmt(n)}`).join("　")}
             </span></div>
         )}
-        <div className="row"><span>兵糧</span>
-          <span className="v num" style={{ color: 中.糧月 < 2 ? "#B0483C" : undefined }}>
-            {fmt(中.兵糧)} 石（道中{中.糧月}ヶ月分・囲めば{Math.floor(中.糧月 / 2)}ヶ月）</span></div>
+        <div className="row"><span style={{ whiteSpace: "nowrap", marginRight: 12 }}>兵糧</span>
+          <span className="v num" style={{ textAlign: "right", color: 中.糧月 < 2 ? "#B0483C" : undefined }}>
+            {fmt(中.兵糧)} 石（道中{中.糧の間}分・囲めば{中.囲めば}）</span></div>
+        </>)}
         <div className="row"><span>出どころ</span>
           <span className="v">{中.出どころ ? 中.出どころ.name : "—"}</span></div>
-        <div className="row"><span>{中.在陣 ? "在陣" : "行き先"}</span>
-          <span className="v">
+        <div className="row"><span style={{ whiteSpace: "nowrap", marginRight: 12 }}>{中.在陣 ? "在陣" : "行き先"}</span>
+          <span className="v" style={{ textAlign: "right" }}>
             {中.在陣 ? 中.在陣.name
               : 中.行き先 ? `${中.行き先.name}（${(g.factions[中.行き先.faction] || {}).name}）`
               : 中.いま ? `${中.いま.name}の下` : "—"}
-            {中.月 > 0 && <span style={{ color: U.dim, marginLeft: 6 }}>およそ{中.月}ヶ月</span>}
+            {中.月 > 0 && <span style={{ color: U.dim, marginLeft: 6 }}>{十日刻みか(g)
+              ? `${中.支度中 ? `支度中。${中.発つ}に発ち、` : ""}${軍.待つ ? "足を止めている" : 中.着}` : `およそ${中.月}ヶ月`}</span>}
           </span></div>
         {中.旗頭 && (
           <div className="row"><span>方面軍</span>
             <span className="v">{中.旗頭.name}の手勢</span></div>
         )}
 
-        <div className="sec">率いる将　{中.将ら.length}名</div>
-        {!中.将ら.length && (
+        {!伏 && <div className="sec">率いる将　{中.将ら.length}名</div>}
+        {!伏 && !中.将ら.length && (
           <div style={{ fontSize: 12, color: U.dim }}>将を連れていません（地の兵だけの軍です）。</div>
         )}
-        {中.将ら.map((x) => (
+        {(伏 ? [] : 中.将ら).map((x) => (
           <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0",
             borderBottom: `1px solid ${U.line2}`, fontSize: 13, flexWrap: "wrap" }}>
             <span className="mn" style={{ fontSize: 15, width: 100 }}>{x.name}</span>
@@ -1538,10 +1574,52 @@ export function 軍の帳({ g, 軍, onClose }) {
           </div>
         ))}
 
+        {動く && (
+          <>
+            <div className="sec">下知</div>
+            <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.75, marginBottom: 6 }}>
+              {城にいる軍か(軍)
+                ? `${いまいる所(軍).文}で出陣の支度をしています。取りやめれば、兵も将も、積んだ兵糧も運び賃も戻ります。`
+                : `いまは${いまいる所(軍).文}にいます。待つあいだに敵の軍がそこを通れば、行き合って野戦になります。`}
+            </div>
+            {連れ.length > 0 && (
+              <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5, marginBottom: 8 }}>
+                <input type="checkbox" checked={共に} onChange={() => set共に((v) => !v)} />
+                <span>同じ城へ向かう自家の軍（ほか{連れ.length}手・{fmt(連れ.reduce((t, a) => t + a.men, 0))}人）にも、同じ下知を出す</span>
+              </label>
+            )}
+            <div className="g2">
+              {城にいる軍か(軍) && <button className="btn" onClick={() => 命じる("取りやめる")}>支度を取りやめる</button>}
+              {!城にいる軍か(軍) && !軍.帰陣 && (
+                <button className="btn" disabled={!帰} onClick={() => 命じる("引き返す")}>
+                  {帰 ? `${帰.c.name}へ引き返す` : "引き返す道が塞がれている"}</button>
+              )}
+              {!城にいる軍か(軍) && (軍.待つ
+                ? <button className="btn" onClick={() => 命じる("進む")}>進む</button>
+                : <button className="btn" onClick={() => 命じる("待つ")}>ここで待つ</button>)}
+              <button className={`btn ${選ぶ ? "on" : ""}`} onClick={() => set選ぶ((v) => !v)}>行き先を変える</button>
+            </div>
+            {選ぶ && (先ら.length ? (
+              <div style={{ marginTop: 8 }}>
+                <select className="sel" style={{ width: "100%" }} value={選んだ先.c.id} onChange={(e) => set先(e.target.value)}>
+                  {先ら.map(({ c, r }) => (
+                    <option key={c.id} value={c.id}>
+                      {`${c.faction === g.player ? "［味方］" : underMyBanner(g, g.player, c.faction) || atPeace(g, g.player, c.faction)
+                        ? `［${relOf(g, g.player, c.faction).state}］` : "［敵］"}${c.name}（${g.factions[c.faction].name}）　${先の日付(g, 先の刻(r))}に着く`}
+                    </option>
+                  ))}
+                </select>
+                <button className="btn dark" style={{ width: "100%", marginTop: 8 }} onClick={() => 命じる("変える", 選んだ先.c.id)}>
+                  {選んだ先.c.faction !== g.player && (underMyBanner(g, g.player, 選んだ先.c.faction) || atPeace(g, g.player, 選んだ先.c.faction))
+                    ? `${選んだ先.c.name}へ援軍に向かわせる` : `${選んだ先.c.name}へ向かわせる`}</button>
+              </div>
+            ) : <div style={{ fontSize: 12, color: U.dim, marginTop: 8 }}>ここから行ける城がありません。</div>)}
+          </>
+        )}
         <div style={{ fontSize: 11.5, color: U.dim, marginTop: 10, lineHeight: 1.75 }}>
           {我
-            ? "下知は城の帳から出します。城に着けば、攻めるか陣を張るかを問われます。"
-            : "道を行く軍は物見に映ります。着く先と着くまでの月数から、備えを立ててください。"}
+            ? (動く ? "城に着けば、攻めるか陣を張るかを問われます。" : "下知は城の帳から出します。城に着けば、攻めるか陣を張るかを問われます。")
+            : `道を行く軍は物見に映ります。着く先と${十日刻みか(g) ? "着く日" : "着くまでの月数"}から、備えを立ててください。`}
         </div>
         <button className="btn" style={{ width: "100%", marginTop: 12 }} onClick={onClose}>閉じる</button>
       </div>
@@ -1692,7 +1770,7 @@ export function GeneralList({ g, onClose, onYakume, onOpenCastle }) {
               <span className="mn" style={{ fontSize: 15, width: 100 }}>{x.name}</span>
               <span style={{ flex: 1, color: U.text }}>{旗頭の受け持ち(g, x).join("・")}</span>
               <span className="num" style={{ color: U.dim }}>{旗頭の受け持ち(g, x).length}国</span>
-              <button className="btn sm" onClick={() => onYakume && onYakume({ 解く: x.id })}>解く</button>
+              <button className="btn sm" disabled={!onYakume} onClick={() => onYakume && onYakume({ 解く: x.id })}>解く</button>
             </div>
           ))}
           {旗頭の枠(g, g.player) > 旗頭たち(g, g.player).length && (() => {
@@ -2374,7 +2452,7 @@ export function CampaignPanel({ g, camp, onAct }) {
         <div className="mn" style={{ fontSize: 21, marginBottom: 4 }}>{dest.name}攻め　軍議</div>
         <div style={{ fontSize: 12, color: U.dim, marginBottom: 10 }}>
           総大将 {camp.leaderName}（{(g.castles.find((c) => c.id === camp.from) || {}).name}）
-          ／ {camp.y}年{camp.m}月に発向 ／ 待った月 {camp.waited}
+          ／ {camp.y}年{camp.m}月に発向 ／ {十日刻みか(g) ? `待った間 ${間の書き(g, camp.waited)}` : `待った月 ${camp.waited}`}
         </div>
 
         <div className="sec">着陣した軍</div>
@@ -2391,7 +2469,8 @@ export function CampaignPanel({ g, camp, onAct }) {
         {late.map((a) => (
           <div className="row" key={a.id}>
             <span>{nameOf(a)}</span>
-            <span className="v" style={{ color: "#B0483C" }}>{fmt(a.men)}人／あと約{eta(a)}か月</span>
+            <span className="v" style={{ color: "#B0483C" }}>{fmt(a.men)}人／{十日刻みか(g)
+              ? `${支度中か(a) ? "支度中。" : ""}${先の日付(g, 着くまでの刻み(g, a))}に着く` : `あと約${eta(a)}か月`}</span>
           </div>
         ))}
 
@@ -2400,7 +2479,7 @@ export function CampaignPanel({ g, camp, onAct }) {
           <span className="v">{canSee(g, dest) ? `${fmt(defMen)}人／城防${Math.round(dest.def)}` : "内情不明"}</span></div>
 
         <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.7, margin: "12px 0" }}>
-          待てば{fmt(lateMen)}人が加わるが、城方は毎月備えを固め、こちらは兵糧を減らす。
+          待てば{fmt(lateMen)}人が加わるが、城方は{十日刻みか(g) ? "日ごとに" : "毎月"}備えを固め、こちらは兵糧を減らす。
           先に攻めかかれば数は劣るが、備えの薄いうちに当たれる。決めるのは総大将である。
           {!g.風雲 && <><br />城方の倍以上で寄せ、城の下に城方の援軍もいなければ、城方は打って出ずに籠る。野戦は起きず、そのまま囲みに入る。</>}
         </div>
@@ -2419,7 +2498,7 @@ export function CampaignPanel({ g, camp, onAct }) {
 
 /* 城に籠る兵の数。城の兵（地域家臣団）に、城にいる将の手勢を足す。全国マップの城の印に添える数・城の札の「兵数」と同じ数え方。
    囲みの札・攻め寄せる先の一覧・号令の城の一覧は、もとは城の兵だけを出していた（葛尾城なら、千二百五十人の城が百二十人と出た） */
-const 城方の数 = (g, c) => c.local + g.generals.filter((x) => x.at === c.id && x.faction === c.faction && !x.captive).reduce((a, x) => a + (x.retinue || 0), 0);
+const 城方の数 = 見せる城兵;                       // core/kakomi.js。支度のさなかで、まだ城を出ていない軍も数える
 
 export function SiegePanel({ g, sg, onChoose }) {
   const [gate, setGate] = useState(false);
@@ -2431,10 +2510,12 @@ export function SiegePanel({ g, sg, onChoose }) {
   const gateOK = a.men >= 540;
   /* 囲みに並ぶ加勢と、城を押す比（core/kakomi.js。キャンペーンだけ）。采配の寄せ手は、この比が三.五倍以上のときに攻めかかる */
   const 加勢 = 囲みの加勢ら(g, c), 比 = 城を押す比(g, [a, ...加勢], 城の兵(g, c)), 押せる = 数で押せるか(比, !!c.出城);
+  /* 同じ城への強攻は、前の強攻から三十日をあける（core/toki.js。キャンペーンだけ） */
+  const 次 = 次の強攻の日(g, sg), いま来る = 押せる && 囲みの刻み(g, sg) >= 1 && !次;
   return (
     <div className="modal" onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>
       <div className="card">
-        <div className="mn" style={{ fontSize: 21, marginBottom: 10 }}>{c.name}　包囲中（{sg.months}か月）</div>
+        <div className="mn" style={{ fontSize: 21, marginBottom: 10 }}>{c.name}　包囲中（{囲みの長さ(g, sg)}）</div>
         <div className="row"><span>攻め手（{g.factions[a.faction].name}）</span><span className="v">{fmt(a.men)}人／兵糧 {fmt(a.food)}石</span></div>
         {加勢.map((x) => <div className="row" key={x.id}><span>加勢（{g.factions[x.faction].name}）</span><span className="v">{fmt(x.men)}人／兵糧 {fmt(x.food)}石</span></div>)}
         <div className="row"><span>守り手（{g.factions[c.faction].name}）</span><span className="v">{fmt(城方の数(g, c))}人／兵糧 {fmt(c.food)}石</span></div>
@@ -2455,6 +2536,7 @@ export function SiegePanel({ g, sg, onChoose }) {
         <div style={{ fontSize: 12, color: U.dim, margin: "12px 0" }}>
           強攻を選ぶと、城とその周辺の図へ移ります。城防に応じて曲輪が二重から四重になり、
           門の前には虎口が構えています。門を破って曲輪を進み、本丸を押さえれば落城です。
+          {十日刻みか(g) && mine ? "同じ城への強攻は、三十日に一度までです。" : ""}
         </div>
         {mine ? (
           <>
@@ -2496,7 +2578,7 @@ export function SiegePanel({ g, sg, onChoose }) {
               return (sg.付城 || 0) < 付城の限り ? (
                 <div style={{ fontSize: 11.5, color: U.dim, margin: "4px 0 8px", lineHeight: 1.7 }}>
                   <b style={{ color: U.text }}>付城</b>　{sg.付城 || 0}／{付城の限り}　普請 {Math.round(sg.付城普請 || 0)}／{付城の普請高}
-                  （一度に{fmt(付城の手間(a))}貫・{付城の進み(g, a)}進む）<br />
+                  （一度に{fmt(付城の手間(g, a))}貫・{付城の進み(g, a)}進む）<br />
                   城の前に柵と井楼の砦を築く。ひとつにつき包囲率が十二上がり、城の兵糧の減りが速まる
                   （包囲率が七十五を超えれば後詰は城へ入れない）。強攻の盤では、寄せ手は付城から寄せる。
                   {!可.ok && 可.why ? <span style={{ color: "#B0483C" }}>　{可.why}</span> : null}
@@ -2507,7 +2589,7 @@ export function SiegePanel({ g, sg, onChoose }) {
               <button className="btn" onClick={() => onChoose("兵糧攻め")}>兵糧攻め</button>
               <button className="btn" disabled={(sg.付城 || 0) >= 付城の限り || !付城を築けるか(g, sg, a).ok}
                 onClick={() => onChoose("付城")}>付城を築く</button>
-              <button className="btn" onClick={() => onChoose("強攻", gate && gateOK, kits)}>強攻</button>
+              <button className="btn" disabled={!!次} onClick={() => onChoose("強攻", gate && gateOK, kits)}>{次 ? `強攻（次は${次}から）` : "強攻"}</button>
               <button className="btn" onClick={() => onChoose("撤退")}>撤退</button>
             </div>
           </>
@@ -2524,8 +2606,8 @@ export function SiegePanel({ g, sg, onChoose }) {
             )}
             {!g.風雲 && (
               <div style={{ fontSize: 11.5, color: U.dim, marginBottom: 8, lineHeight: 1.7 }}>
-                寄せ手が攻めかかってくるのは、押す力が三.五倍以上のときで、囲んで二月めから月に一度まで。
-                {押せる ? <b style={{ color: "#B0483C" }}>{(sg.months || 0) >= 1 ? "この月に攻めかかってくる。" : "次の月に攻めかかってくる。"}</b>
+                寄せ手が攻めかかってくるのは、押す力が三.五倍以上のときで、着いた次の回から、三十日に一度まで。
+                {押せる ? <b style={{ color: "#B0483C" }}>{いま来る ? "この回に攻めかかってくる。" : `${攻めかかる日(g, sg)}に攻めかかってくる。`}</b>
                   : "いまは三.五倍に届かず、囲んで兵糧が尽きるのを待っている。"}
               </div>
             )}
@@ -2621,7 +2703,7 @@ export function 攻め寄せる問い({ g, armyId, onClose, onGo, 篩 = null }) 
     if (!陣) return [];
     return g.castles
       .filter((x) => x.id !== 陣.id && (!篩 || 篩(x)) && 軍の道(g, g.player, 陣.id, x.id))
-      .map((x) => ({ c: x, 月: marchMonthsOf(軍の道(g, g.player, 陣.id, x.id) || [], g.player) }))
+      .map((x) => { const 道 = 軍の道(g, g.player, 陣.id, x.id) || []; return { c: x, 道, 月: marchMonthsOf(道, g.player) }; })
       .filter((x) => x.月 <= 8)
       .sort((p, q) => p.月 - q.月);
   }, [g, 陣 && 陣.id, 篩]);
@@ -2660,7 +2742,7 @@ export function 攻め寄せる問い({ g, armyId, onClose, onGo, 篩 = null }) 
               ここから街道で行ける城がありません。
             </div>
           )}
-          {行き先.map(({ c: x, 月 }) => {
+          {行き先.map(({ c: x, 月, 道 }) => {
             const 味方 = underMyBanner(g, g.player, x.faction);
             // 約束のある他家の城へ向かうのは援軍である（ui/MapScreen.jsx 攻め寄せる）。敵の城と見分けられるようにする
             const 間 = x.faction !== g.player && (味方 || atPeace(g, g.player, x.faction)) ? relOf(g, g.player, x.faction).state : null;
@@ -2673,7 +2755,7 @@ export function 攻め寄せる問い({ g, armyId, onClose, onGo, 篩 = null }) 
                   {g.factions[x.faction].name}</span>
                 <span className="num" style={{ color: U.dim, flex: 1, textAlign: "right" }}>
                   {(味方 || 間) && 援けの要る城か(g, x) ? <b style={{ color: "#B0483C" }}>【急】</b> : null}
-                  約{月}か月／城兵 {fmt(城方の数(g, x))}{間 ? `（${間}）` : 味方 ? "（味方）" : ""}
+                  {十日刻みか(g) ? `${出す見込み(g, 道, g.player).着く}に着く` : `約${月}か月`}／城兵 {fmt(城方の数(g, x))}{間 ? `（${間}）` : 味方 ? "（味方）" : ""}
                 </span>
               </label>
             );
@@ -2718,7 +2800,7 @@ export function 攻め寄せる問い({ g, armyId, onClose, onGo, 篩 = null }) 
                     <span className="pill" style={{ background: g.factions[o.faction].color, marginLeft: 6 }}>{o.kind}</span>
                     <span style={{ color: U.dim, marginLeft: 6 }}>
                       {o.reason ? o.reason
-                        : `約${fmt(o.men)}人／到着まで約${o.months}か月／運び賃 ${fmt(o.賃)}貫`}
+                        : `約${fmt(o.men)}人／${着きの書き(g, o)}／運び賃 ${fmt(o.賃)}貫`}
                     </span>
                   </span>
                 </label>

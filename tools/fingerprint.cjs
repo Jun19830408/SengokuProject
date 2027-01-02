@@ -104,8 +104,9 @@ function 語られたこと(t) {
   for (const t of ['mousedown', 'mouseup', 'click']) await act(async () => { M(t, cards[0]); });
   await flush();
 
+  const { ひと月 } = require(path.join(__dirname, '..', 'tests', 'okuri.cjs'));
   for (let m = 1; m <= MONTHS; m++) {
-    if (!(await 押す('次月へ'))) { console.log(`${String(m).padStart(3)}: ★次月へ進めない`); break; }
+    if (!(await ひと月(押す, () => 押す('閉じる')))) { console.log(`${String(m).padStart(3)}: ★次月へ進めない`); break; }
     await 押す('評定を開く');
     const t = 画面の字();
     // 報せの中身をそのまま指紋にする。合戦の損害も、城の落ち方も、ここに出る。

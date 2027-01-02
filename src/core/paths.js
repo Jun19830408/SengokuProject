@@ -191,15 +191,31 @@ export function findPathVia(from, to, 通れる, 道の可否) {
   return out;
 }
 
-// その道のりが何か月か。道を渡せば、その道で測る。
-export function marchMonthsOf(path, fid) {
-  if (!path || path.length < 2) return path ? 1 : null;
+/* 道のりの尺（キロ）。山道や難所は、足の遅さなりに長く数える。行軍も、着くまでの日数も、この尺で測る */
+export function 道のりの尺(path, fid) {
   let d = 0;
-  for (let i = 0; i < path.length - 1; i++) {
+  for (let i = 0; i < (path || []).length - 1; i++) {
     const r = roadBetween(path[i], path[i + 1]);
     d += (r ? r[2] / ROAD_SPEED[r[3]] : 10) * 蝦夷の重み(fid, path[i], path[i + 1]);
   }
-  return Math.max(1, Math.ceil(d / MARCH_PER_MONTH));
+  return d;
+}
+/* いまある軍の、残りの道のり（月送りの行軍と同じ尺）。いまの区間は進んだぶんを引く */
+export function 残りの道のり(a) {
+  const p = (a && a.path) || [];
+  let d = 0;
+  for (let i = 0; i + 1 < p.length; i++) {
+    const r = roadBetween(p[i], p[i + 1]);
+    const need = (r ? r[2] : 10) / ROAD_SPEED[r ? r[3] : "街道"] * 蝦夷の重み(a.faction, p[i], p[i + 1]);
+    d += i === 0 ? need * (1 - (a.prog || 0)) : need;
+  }
+  return d;
+}
+/* その道のりを、ひと月に百三十キロの歩みで割った月の数。道を渡せば、その道で測る。風雲モードの行軍と、どこまで遠くを
+   攻めるか（遠征の限り）の物差しに使う。キャンペーンの着く日は core/toki.js で数える */
+export function marchMonthsOf(path, fid) {
+  if (!path || path.length < 2) return path ? 1 : null;
+  return Math.max(1, Math.ceil(道のりの尺(path, fid) / MARCH_PER_MONTH));
 }
 
 // 攻めるには、目標の城が自勢力のいずれかの城と街道でつながっていること（領地が隣接）

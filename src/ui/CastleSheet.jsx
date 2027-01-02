@@ -23,7 +23,9 @@ import { 基準値, 売値, 相場, 買値 } from "../data/market.js";
 import { diploStat } from "../core/rank.js";
 import { 主家 } from "../core/state.js";
 import { 城の寄親, 守りの寄親, 守りを旗頭に任せるか } from "../core/inin.js";
-import { 囲みの様子, 囲んでいる様子, 城に在る軍, 蔵の限り } from "../core/kakomi.js";
+import { 伏せた支度ら, 囲みの様子, 囲んでいる様子, 城に在る軍, 支度のさなかか, 蔵の限り } from "../core/kakomi.js";
+import { 十日刻みか, 政務の日か } from "../core/toki.js";
+import { 下知できる軍か } from "../govern/gunrei.js";
 import { 風雲の城攻めか } from "../hitori/fuun.js";
 import { is架空 } from "../core/house.js";
 import { 特殊勢力の可否 } from "../core/town.js";
@@ -88,15 +90,21 @@ function 在陣の軍({ g, c, onMarchOn, onDisband, onJoinCastle }) {
   });
 }
 
-export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, onClose, onCommand, onTrade, onAppoint, onShirogae, onSortie, onMarchOn, onDisband, onJoinCastle, onHatagashira, onHatagashiraCorps, onHatagashiraRelease, onHatagashiraMato, onYoriki, onCallAid, onDiplo, onPlot, onSpecial, onReward, onCaptive, onFief, onRetire, onSettle, onKenchi, onHime, onIhou, onChokusan, onGundai, 見るだけ }) {
+export function CastleSheet({ g, castle: c, land, tab: 選んだ頁, setTab, 水軍の下知, onClose, onCommand, onTrade, onAppoint, onShirogae, onSortie, onMarchOn, onDisband, onJoinCastle, onHatagashira, onHatagashiraCorps, onHatagashiraRelease, onHatagashiraMato, onYoriki, onCallAid, onDiplo, onPlot, onSpecial, onReward, onCaptive, onFief, onRetire, onSettle, onKenchi, onHime, onIhou, onChokusan, onGundai, on軍の下知, 見るだけ }) {
   const f = g.factions[c.faction];
-  const gens = g.generals.filter((x) => x.at === c.id && x.faction === c.faction && !x.captive);
+  /* 十日と二十日は、軍勢の下知だけを受ける（キャンペーン。core/toki.js）。命令の欄は軍事の頁だけを開く */
+  const 政務の日 = 政務の日か(g), tab = 政務の日 ? 選んだ頁 : "軍事";
+  /* よその城で出陣の支度をしている軍は、まだ城の内にいる。兵も将も、発つまでは城の数に入れて見せる（core/kakomi.js 伏せた支度ら）。
+     支度のさなかかどうかは、下の「出陣の支度」の行に出す */
+  const 伏せた支度 = 伏せた支度ら(g, c);
+  const gens = [...g.generals.filter((x) => x.at === c.id && x.faction === c.faction && !x.captive),
+    ...伏せた支度.flatMap((a) => a.gens || []).map((id) => g.generals.find((x) => x.id === id)).filter(Boolean)];
   /* この城から出征している者。城には立っていないが、この城の家臣である。
      人事に並べねば、出征のあいだ褒賞も知行も与えられない。 */
   const 出征中の者 = g.generals.filter((x) => x.faction === c.faction && x.at == null && !x.captive
     && (出征の元(g, x) || {}).城 === c);
   const ret = gens.reduce((a, x) => a + x.retinue, 0);
-  const total = c.local + ret;
+  const 地の兵 = c.local + 伏せた支度.reduce((t, a) => t + (a.local || 0), 0), total = 地の兵 + ret;
   const mine = c.faction === g.player;
   /* 臣従した家の城は、自家の城と同じように差配できる（GDD 12.2）。
      内政も軍事も調略もこちらの下知で動く。ただし所領は安堵されているので、
@@ -222,7 +230,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
           </span>
         )}
         <span style={{ flex: 1 }} />
-        {mine && !見るだけ && <span style={{ fontSize: 11, color: U.dim }}>
+        {mine && !見るだけ && 政務の日 && <span style={{ fontSize: 11, color: U.dim }}>
           {done ? "本月の務めは済んだ" : `働ける者 ${freeGens.length}名`}
         </span>}
       </div>
@@ -259,31 +267,31 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
           <>
             {様 && 内を知る && 様.囲まれている && 帯("#B0483C", (<>
               <div style={{ fontSize: 13, color: "#B0483C", fontWeight: 600, marginBottom: 2 }}>
-                【囲まれている】{c.name}　囲み{様.月数}ヶ月
+                【囲まれている】{c.name}　囲み{様.長さ}
               </div>
               {様.寄せ手 && (
                 <div style={行}>
                   寄せ手　<span style={強}>{様.寄せ手.家.name}</span>
                   {様.寄せ手.大将 ? `・${様.寄せ手.大将.name}` : ""}
                   {"　"}<span style={強}>{fmt(様.寄せ手.兵)}人</span>
-                  <span style={{ marginLeft: 6 }}>（兵糧あと{様.寄せ手.保ち}ヶ月。尽きれば囲みを解く）</span>
+                  <span style={{ marginLeft: 6 }}>（兵糧あと{様.寄せ手.保ちの間}。尽きれば囲みを解く）</span>
                   {様.寄せ手.加勢.length > 0 && <>{"　"}加勢　{様.寄せ手.加勢.map((x) => `${x.家.name} ${fmt(x.兵)}人`).join("・")}</>}
                 </div>
               )}
               <div style={行}>
                 城方　<span style={強}>{fmt(様.城方.兵)}人</span>（守るに要る{fmt(様.城方.要る)}人）
-                {"　"}兵糧あと<span style={強}>{様.城方.兵糧}ヶ月</span>
+                {"　"}兵糧あと<span style={強}>{様.城方.間}</span>
                 {"　"}民心 {様.城方.民}
               </div>
               <div style={{ ...行, color: 様.城方.月 <= 2 ? "#B0483C" : U.dim }}>
                 このままなら<span style={{ ...強, color: 様.城方.月 <= 2 ? "#B0483C" : U.text }}>
-                あと{様.城方.月}ヶ月</span>で落ちる（{様.城方.訳}）
+                あと{様.城方.間}</span>で落ちる（{様.城方.訳}）
               </div>
               {様.寄せ手 && 様.寄せ手.強攻 && (
                 <div style={{ ...行, color: "#B0483C" }}>
                   {様.寄せ手.盤で戦う ? `寄せ手は、将の器量も込めて城方の二倍を超える。${様.寄せ手.月の目 ? "月に四割五分の目で攻めかかってくる。" : ""}`
                     : g.風雲 ? `寄せ手は数で押せる（将の器量も込めて、城方の二.七倍を超える）。${様.寄せ手.月の目 ? "月に四割五分の目で攻めかかってくる。" : ""}`
-                      : `寄せ手は数で押せる（将の器量も込めて、城方の${様.寄せ手.比.toFixed(1)}倍）。${様.寄せ手.月の目 ? "次の月に攻めかかってくる。" : "囲んで二月めから、月に一度攻めかかってくる。"}`}一度の力攻めで落ちる見込み{Math.round((様.寄せ手.強攻の見込み || 0) * 100)}％
+                      : `寄せ手は数で押せる（将の器量も込めて、城方の${様.寄せ手.比.toFixed(1)}倍）。${様.寄せ手.月の目 ? `${様.寄せ手.攻める日}に攻めかかってくる。` : "着いた次の回から、三十日に一度攻めかかってくる。"}`}一度の力攻めで落ちる見込み{Math.round((様.寄せ手.強攻の見込み || 0) * 100)}％
                 </div>
               )}
               {!g.風雲 && 様.寄せ手 && !様.寄せ手.強攻 && (
@@ -293,7 +301,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
               )}
               {様.後詰ら.length > 0 ? (
                 <div style={{ ...行, color: "#3E7A3A" }}>
-                  後詰　{様.後詰ら.map((r) => `${fmt(r.兵)}人があと${r.月}ヶ月で着く`).join("／")}
+                  後詰　{様.後詰ら.map((r) => `${fmt(r.兵)}人が${r.支度中 ? "支度中。" : ""}${r.着}`).join("／")}
                 </div>
               ) : 我が城 ? (
                 <div style={{ ...行, color: "#C89A3A" }}>後詰は向かっていない</div>
@@ -310,8 +318,9 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
               </div>
               {様.迫る.map((q, i) => (
                 <div key={i} style={行}>
-                  <span style={強}>{q.家.name}</span>の<span style={強}>{fmt(q.兵)}人</span>
-                  {"　"}あと{q.月}ヶ月で着く
+                  <span style={強}>{q.家.name}</span>
+                  {q.兵は知れるか ? <>の<span style={強}>{fmt(q.兵)}人</span></> : <>の軍<span style={{ fontSize: 10.5 }}>（兵の数は分からない）</span></>}
+                  {q.支度中 ? "　出陣の支度中。早ければ" : "　"}{q.着}
                 </div>
               ))}
               {!様.囲まれている && (
@@ -325,7 +334,8 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
                 【この城に在る軍】{在.length}手
               </div>
               <div style={{ ...行, fontSize: 10.5, marginBottom: 2 }}>
-                城の下に立っている軍です。城の兵とは別のもので、城に入ったわけではありません。
+                {在.every((q) => q.発つ) ? "この城で出陣の支度をしている軍です。兵も兵糧も、城とは別に数えています。"
+                  : `城の下に立っている軍です。城の兵とは別のもので、城に入ったわけではありません。${在.some((q) => q.発つ) ? "支度中の軍は、この城で出陣の支度をしています。" : ""}`}
               </div>
               {在.map((q, i) => (
                 <div key={i} style={行}>
@@ -336,10 +346,14 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
                   <span style={{ fontSize: 10.5 }}>（地の兵{fmt(q.地)}）</span>
                   {q.将ら.length > 0 && <>{"　"}{q.将ら.map((x) => x.name).join("・")}</>}
                   {q.味方 && <>{"　"}兵糧{fmt(q.兵糧)}石<span style={{ fontSize: 10.5 }}>（{q.月}ヶ月分）</span></>}
+                  {q.発つ && <>{"　"}<span style={{ fontSize: 10.5 }}>{q.行き先}へ{q.発つ}に発つ</span></>}
+                  {!見るだけ && on軍の下知 && 下知できる軍か(g, q.軍) && (
+                    <button className="btn sm" style={{ marginLeft: 8 }} onClick={() => on軍の下知(q.軍.id)}>下知</button>
+                  )}
                   {q.旗頭 && <>{"　"}<span style={{ fontSize: 10.5 }}>{q.旗頭.name}の方面軍</span></>}
                 </div>
               ))}
-              {!見るだけ && 在.some((q) => q.味方 && q.軍.faction === g.player) && (
+              {!見るだけ && 在.some((q) => q.味方 && q.軍.faction === g.player && !q.発つ) && (
                 <div style={{ ...行, fontSize: 10.5 }}>
                   {差配 ? "進ませる・解く・城へ入れるは「軍事」の欄から。" : "進ませる・解く・兵を渡すは、下の「援軍」の欄から。"}
                 </div>
@@ -348,11 +362,11 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
             {攻 && 帯("#4A6E8A", (<>
               <div style={{ fontSize: 13, color: "#4A6E8A", fontWeight: 600, marginBottom: 2 }}>
                 【{攻.囲んでいる ? "囲んでいる" : "城下に在る"}】{c.name}
-                {攻.囲んでいる ? `　囲み${攻.月数}ヶ月` : ""}
+                {攻.囲んでいる ? `　囲み${攻.長さ}` : ""}
               </div>
               <div style={行}>
                 味方　<span style={強}>{fmt(攻.兵)}人</span>（{攻.我が軍.length}手）
-                {"　"}兵糧あと<span style={強}>{攻.保ち}ヶ月</span>
+                {"　"}兵糧あと<span style={強}>{攻.保ちの間}</span>
                 <span style={{ marginLeft: 6, fontSize: 10.5 }}>（尽きれば囲みを解いて帰る）</span>
                 {攻.加勢.length > 0 && <>{"　"}加勢　{攻.加勢.map((x) => `${x.家.name} ${fmt(x.兵)}人`).join("・")}</>}
               </div>
@@ -360,10 +374,10 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
                 <>
                   <div style={行}>
                     城方　<span style={強}>{fmt(攻.城方.兵)}人</span>
-                    {"　"}兵糧あと<span style={強}>{攻.城方.兵糧}ヶ月</span>{"　"}民心 {攻.城方.民}
+                    {"　"}兵糧あと<span style={強}>{攻.城方.間}</span>{"　"}民心 {攻.城方.民}
                   </div>
                   <div style={{ ...行, color: "#3E7A3A" }}>
-                    このままなら<span style={{ ...強, color: "#3E7A3A" }}>あと{攻.城方.月}ヶ月</span>
+                    このままなら<span style={{ ...強, color: "#3E7A3A" }}>あと{攻.城方.間}</span>
                     で開く（{攻.城方.訳}）
                   </div>
                 </>
@@ -374,7 +388,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
                 <div style={{ ...行, color: "#3E7A3A" }}>
                   {攻.盤で戦う ? `将の器量も込めて、城方の二倍を超える。${攻.月の目 ? "月に四割五分の目で攻めかかる。" : ""}`
                     : g.風雲 ? `数で押せる（将の器量も込めて、城方の二.七倍を超える）。${攻.月の目 ? "月に四割五分の目で攻めかかる。" : ""}`
-                      : `数で押せる（将の器量も込めて、城方の三.五倍以上）。${攻.月の目 ? "次の月に攻めかかる。" : ""}`}一度の力攻めで落とせる見込み{Math.round((攻.強攻の見込み || 0) * 100)}％
+                      : `数で押せる（将の器量も込めて、城方の三.五倍以上）。${攻.月の目 ? `${攻.攻める日}に攻めかかる。` : ""}`}一度の力攻めで落とせる見込み{Math.round((攻.強攻の見込み || 0) * 100)}％
                 </div>
               )}
               {!g.風雲 && 攻.囲んでいる && !攻.強攻 && 攻.見えている && (
@@ -384,7 +398,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
               )}
               {攻.後詰ら.length > 0 && (
                 <div style={{ ...行, color: "#B0483C" }}>
-                  敵の後詰　{攻.後詰ら.map((r) => `${fmt(r.兵)}人があと${r.月}ヶ月で着く`).join("／")}
+                  敵の後詰　{攻.後詰ら.map((r) => `${fmt(r.兵)}人が${r.着}`).join("／")}
                 </div>
               )}
             </>))}
@@ -468,6 +482,13 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
             })()}
             <span className="k">人口</span><span className="v">{V(c.pop)}</span>
             <span className="k">兵数</span><span className="v">{V(total)}</span>
+            {/* 偵察した城が、出陣の支度のさなかかどうか（遊ぶ人の申し出：「偵察完了しており、城の情報が見れる場合、軍の準備中かどうかも
+                見れるようにしてください」）。どこへ向かうかは、狙われた家に急報が届くまで分からない */}
+            {open && !mine && 十日刻みか(g) && (<>
+              <span className="k">出陣の支度</span>
+              <span className="v" style={支度のさなかか(g, c) ? { color: "#B0483C", fontWeight: 600 } : undefined}>
+                {支度のさなかか(g, c) ? "支度中" : "なし"}</span>
+            </>)}
             <span className="k">武将</span><span className="v">{open ? `${gens.length} 名` : "？"}</span>
             <span className="k">兵糧</span><span className="v">{open ? `${fmt(c.food)} 石（${foodDays(c.food, total)} 日分・蔵の限り ${fmt(蔵の限り(c))} 石）` : "？"}</span>
           </div>
@@ -501,7 +522,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
             <>
               <div className="sec">兵力の内訳</div>
               <div className="row"><span>直属家臣団</span><span className="v">{fmt(ret)} 人</span></div>
-              <div className="row"><span>地域家臣団（練度 {Math.round(c.localTrain)}）</span><span className="v">{fmt(c.local)} 人</span></div>
+              <div className="row"><span>地域家臣団（練度 {Math.round(c.localTrain)}）</span><span className="v">{fmt(地の兵)} 人</span></div>
               <div className="row"><span>地域家臣団の馴染</span><span className="v">{Math.round(c.najimi == null ? 70 : c.najimi)} / 100</span></div>
               {/* 軍役の器は地域家臣団だけを縛る。手勢は武将の禄が養う（GDD 6.4）。
                   「あと雇える兵」を出さねば、田を開いて器が広がったことが読めない。 */}
@@ -601,9 +622,14 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
               )}
               <div className="g4" style={{ marginBottom: 10 }}>
                 {(mine ? ["内政", "軍事", "人事", "外交", "調略", "特殊勢力"] : ["内政", "軍事", "調略"]).map((k) => (
-                  <button key={k} className={`btn sm ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{k}</button>
+                  <button key={k} className={`btn sm ${tab === k ? "on" : ""}`} disabled={!政務の日 && k !== "軍事"} onClick={() => setTab(k)}>{k}</button>
                 ))}
               </div>
+              {!政務の日 && (
+                <div style={{ fontSize: 11.5, color: U.dim, lineHeight: 1.8, marginBottom: 8 }}>
+                  十日と二十日は、軍勢の下知だけを出せます。{mine ? "内政・人事・外交・調略・特殊勢力" : "内政と調略"}の下知は、月の初めに出せます。
+                </div>
+              )}
 
               {/* 差配を預けた城（GDD 6.4）。政務は寄親が行うので、大名は下知しない。
                   任せたのだから細かくは見せず、誰に預けているかだけを示す。
@@ -623,7 +649,7 @@ export function CastleSheet({ g, castle: c, land, tab, setTab, 水軍の下知, 
               )}
               {tab === "内政" && !預け先 && (done ? (
                 <div style={{ fontSize: 12, color: U.dim }}>
-                  この城の者はみな本月の務めを果たした。次月へ進めば、また働ける。
+                  この城の者はみな本月の務めを果たした。{十日刻みか(g) ? "月が替われば" : "次月へ進めば"}、また働ける。
                 </div>
               ) : (
                 <>

@@ -46,18 +46,21 @@ const rc=async(t)=>{const el=[...document.querySelectorAll('button,.mbtn')].find
   if(cards.length){ const b=cards[0];
     await act(async()=>{M('mousedown',b);}); await act(async()=>{M('mouseup',b);}); await act(async()=>{M('click',b);}); await flush(); }
   else { console.log('★入口がない'); process.exit(0); }
+  const { 送る } = require('./okuri.cjs');
   let m=0, stuck=0, unified=null;
   const marks=[];
   while(m<60){
     m++;
-    if(!(await rc('次月へ'))){ stuck++; if(stuck>4){
+    const 字=await 送る(rc);
+    if(字&&字!=='次月へ') m--;                              // 十日と二十日は、月に数えない
+    if(!字){ stuck++; if(stuck>4){
       const btns=[...document.querySelectorAll('button')].map(b=>b.textContent.trim()+(b.disabled?'[不可]':'')).filter(Boolean);
       console.log('★'+m+'か月目で進めない。ボタン: '+btns.slice(0,10).join(' / '));
       const card=document.querySelector('.card');
       if(card) console.log('  内容: '+card.textContent.replace(/\s+/g,' ').slice(0,140));
       break; } }
     else stuck=0;
-    await rc('評定を開く');
+    await rc('評定を開く') || await rc('閉じる');
     const t=document.body.textContent;
     if(/名乗らせる/.test(t)) await rc('と名乗らせる');
     if(/を捕らえた/.test(t)&&/登用する/.test(t)) await rc('捕虜とする');

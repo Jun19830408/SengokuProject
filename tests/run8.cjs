@@ -33,6 +33,7 @@ const bar=()=>document.querySelector('.bar').textContent.replace(/\s+/g,' ').sli
       await act(async()=>{p.dispatchEvent(new dom.window.MouseEvent(t,{bubbles:true,clientX:600,clientY:400}));});
     await flush(); return true;
   };
+const 月を送る=async()=>{ await require('./okuri.cjs').ひと月(rc, ()=>rc('閉じる')); await rc('評定を開く'); };
 (async()=>{
   await act(async()=>{root.render(React.createElement(App));}); await flush();
   console.log("● タイトル→大名選択:", await rc('キャンペーンモード'));
@@ -49,12 +50,12 @@ const bar=()=>document.querySelector('.bar').textContent.replace(/\s+/g,' ').sli
     await tap(563,633); await rc('内政'); await rc(c);
     const ok=await rc(`${c}を実行`);
     console.log(` ${c}: ${ok?"実行":"★押せない"} → ${led()}`);
-    await rc('次月へ'); await rc('評定を開く');
+    await 月を送る();
   }
   console.log("\n--- 調略・人事 ---");
   await tap(563,633);
   await rc('調略'); console.log(" 調略:", await rc('調略を行う')?"実行":"★不可", "→", led());
-  await rc('次月へ'); await rc('評定を開く'); await tap(563,633);
+  await 月を送る(); await tap(563,633);
   await rc('人事'); const ap=await rc('を城主に任じる');
   console.log(" 人事:", ap?"任命した":"★不可");
 
@@ -82,7 +83,7 @@ const bar=()=>document.querySelector('.bar').textContent.replace(/\s+/g,' ').sli
   const sel=document.querySelector('.modal select'); if(!sel){console.log(" 出陣できない状況のため以降を省略"); console.log("エラー: なし"); process.exit(0);}
   await act(async()=>{sel.value=(sel.options[1]||sel.options[0]).value; sel.dispatchEvent(new dom.window.Event('change',{bubbles:true}));}); await flush();
   console.log(" 進発:", await rc('人で進発')?"出陣した":"★押せない");
-  await rc('次月へ'); await rc('評定を開く');
+  await 月を送る();
   await rc('自ら采を執る');
   console.log(" 合戦画面:", /合戦開始/.test(document.body.textContent)?"開いた":"★開かない");
   await rc('合戦開始');

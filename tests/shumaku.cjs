@@ -83,7 +83,7 @@ const 文 = () => document.body.textContent;
   確('閉じ込めはしない（盤へ戻れる）', !!btn('盤へ戻る'), '');
   await rc('盤へ戻る'); await flush();
   確('閉じれば盤へ戻る', !/天下、定まる/.test(文()), '');
-  await rc('次月へ'); await flush(); await flush();
+  await require('./okuri.cjs').ひと月(rc, () => rc('閉じる')); await flush(); await flush();
   確('一度告げたら、月が替わっても出続けない', !/天下、定まる/.test(文()), '');
 
   console.log('');

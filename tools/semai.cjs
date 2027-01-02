@@ -123,7 +123,7 @@ const 検分 = `
    帯を一段に詰めて横に繰れるようにしたとき、狭い画面では「記録」が画面の外へ
    出たままになっていた。繰る余地があることは絵からは分からないし、記録は
    この盤で最も失ってはならない口である。ここでは政務の頁を狭い枠に入れ、
-   記録と次月へが画面の内にあって押せることを測る。 */
+   記録と、月を送る釦（10日へ・20日へ・次月へ）が画面の内にあって押せることを測る。 */
 const 政務の検分 = `
 (async () => {
   const 眠 = (s) => new Promise((r) => setTimeout(r, s * 1000));
@@ -138,7 +138,7 @@ const 政務の検分 = `
     const 帯 = document.querySelector('.bar');
     報.帯の丈 = 帯 ? Math.round(帯.getBoundingClientRect().height) : 0;
     if (!帯) 報.咎.push('政務の帯が無い');
-    for (const 名 of ['記録', '次月へ']) {
+    for (const 名 of ['記録', ['10日へ', '20日へ', '次月へ'].find((t) => 釦(t)) || '次月へ']) {
       const el = 釦(名);
       if (!el) { 報.釦.push({ 名, 有: false }); 報.咎.push('帯の釦 ' + 名 + ' が無い'); continue; }
       const r = el.getBoundingClientRect();

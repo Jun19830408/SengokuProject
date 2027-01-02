@@ -1,3 +1,4 @@
+import { 刻みの札, 月の刻み, 十日刻みか } from "./toki.js";
 import { extraIncome, fiefWanted, stipendOf, 役の要る身分, 身分の位, 城を明け渡す, 城を守る将, canHoldCastle, castleRankNeed, 尺を量る, 家の尺を改める, 身分を控える, RANKS, 当主の城の主 } from "./rank.js";
 import { courtRank } from "./province.js";
 import { newRoster, rosterSum, 名簿を繕う, 組の番, 通し番号を据える } from "./roster.js";
@@ -1297,9 +1298,21 @@ export function migrateSave(s) {
   城主の札を据える(s);                            // 札の無い城に、いまの城主を札として据える
   城の名を改める(s);                              // その年までに改まった城の名を当てる
   武将の名を改める(s);                            // 旧い記録の武将にも、その年までの名乗りを当てる
+  刻みの札を繕う(s);                              // 月ごとに進めていた頃の記録（キャンペーン）
   将の無い軍を繕う(s);                            // 兵だけ残って浮いていた軍を解く
   重なった将を一人にする(s);                      // 同じ人物が二つの名で盤にいる姿を解く
   return s;
+}
+
+/* キャンペーンを十日ごとに進めるようになる前の記録。その月の囲みと軍議をもう決めていた印は年と月だけで書いてあるので、
+   一日の札に直す（core/toki.js 刻みの札）。直さないと、読み込んだ月に同じ囲みをもう一度決められてしまう。遅参や次の下知を
+   待った長さも、月の数から刻みの数に直す */
+function 刻みの札を繕う(s) {
+  if (!十日刻みか(s) || s.旬 != null) return;
+  s.旬 = 0;
+  for (const x of [...(s.sieges || []), ...(s.campaigns || [])]) if (x.decided === `${s.year}-${s.month}`) x.decided = 刻みの札(s);
+  for (const c of s.campaigns || []) if (c.waited) c.waited *= 月の刻み(s);
+  for (const a of s.armies || []) if (a.在陣待ち) a.在陣待ち *= 月の刻み(s);
 }
 
 /* 同じ人物が、二つの id で盤に立っていた（武将帳の重なり）。

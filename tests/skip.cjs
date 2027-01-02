@@ -38,8 +38,9 @@ const txt=()=>document.body.textContent.replace(/\s+/g,' ');
   await rc('軍事'); await rc('出陣'); await rc('人で進発');
   await rc('閉じる'); await rc('← 戻る');
   let sieged=false;
-  for(let m=0;m<30&&!sieged;m++){
-    await rc('次月へ'); await rc('評定を開く');
+  const { 送りの字, 送る } = require('./okuri.cjs');
+  for(let m=0;m<90&&!sieged;m++){                          // 十日ずつ、三十か月ぶん
+    await 送る(rc); await rc('評定を開く') || await rc('閉じる');
     if(/名乗らせる/.test(txt())) await rc('と名乗らせる');
     if(btn('攻めかかる')){ await rc('攻めかかる'); sieged=true; }
   }
@@ -77,7 +78,7 @@ const txt=()=>document.body.textContent.replace(/\s+/g,' ');
   console.log('損害の表示: '+(損?損[0].replace(/\s+/g,' '):'★出ない'));
   // 委ねた後も戦場を離れられること（政略図へ戻れる）
   await rc('戦場を離れる');
-  console.log('戦場を離れた後: '+(/次月へ/.test(txt())?'政略図へ戻った':'★戻らない'));
+  console.log('戦場を離れた後: '+(送りの字(txt())?'政略図へ戻った':'★戻らない'));
   console.log('エラー:', errs.length?errs.slice(0,2).join(' | '):'なし');
   process.exit(0);
 })().catch(e=>{console.log('例外:',e.message.slice(0,160));console.log('エラー: 例外');process.exit(1);});

@@ -143,20 +143,20 @@ const rc = async (t) => { const el = btn(t); if (!el) return false; await click(
     確('味方の城を選んでも進発できる', !!進発 && !進発.disabled, 進発 ? 進発.textContent.trim() : 'なし');
   }
 
-  /* 表の月数・経路・所要の三つは、どれも実際に進む道で出す。経路だけが、どこを通ってもよい最短の道で出ていて、鳴海から岩村へ
-     出すのに敵の清洲・岩倉・犬山を通る経路が見え、所要も表と違う数え方（一月三百km）だった。 */
+  /* 表の着く日・経路・下の段の着く日の三つは、どれも実際に進む道で出す。経路だけが、どこを通ってもよい最短の道で出ていて、鳴海から
+     岩村へ出すのに敵の清洲・岩倉・犬山を通る経路が見え、所要も表と違う数え方（一月三百km）だった。 */
   {
     const 城 = new Map(s.castles.map((c) => [c.name, c])), 咎ら = []; let 数 = 0, 険 = 0;
     const 通れる = (c) => c.faction === s.player || ['同盟', '従属', '臣従'].includes(relOf(s, s.player, c.faction).state);
     for (const o of 選択肢) {
       await act(async () => { sel.value = o.v; sel.dispatchEvent(new dom.window.Event('change', { bubbles: true })); }); await flush();
-      const m = document.querySelector('.modal').textContent.match(/経路：(.+?)　／　所要 約(\d+)か月/), 表 = o.t.match(/約(\d+)か月/);
-      if (!m || !表) { 咎ら.push(o.t + '：経路か月数が出ない'); continue; } 数++;
+      const m = document.querySelector('.modal').textContent.match(/経路：(.+?)　／　十日の支度をして[^、]*に発ち、((?:\d+年)?\d+月\d+日)に着く/), 表 = o.t.match(/((?:\d+年)?\d+月\d+日)に着く/);
+      if (!m || !表) { 咎ら.push(o.t + '：経路か着く日が出ない'); continue; } 数++;
       const 名ら = m[1].split(/ → | ⇒（海路）⇒ /), 間 = 名ら.slice(1, -1).map((n) => 城.get(n)).filter(Boolean); if (名ら.length > 2) 険++;
-      if (m[2] !== 表[1]) 咎ら.push(`${o.t}：所要 約${m[2]}か月`);
+      if (m[2] !== 表[1]) 咎ら.push(`${o.t}：${m[2]}に着く`);
       if (!/［味方］|［臣従］|【急】/.test(o.t)) for (const c of 間) if (!通れる(c)) 咎ら.push(`${o.t}：${c.name}（${s.factions[c.faction].name}）を通る経路が出る`);
     }
-    確('経路は通れる城だけを通り、所要は表の月数と同じ', 数 > 3 && !咎ら.length, `${数}件（ほかの城を経るもの${険}件）${咎ら.slice(0, 4).join('／')}`);
+    確('経路は通れる城だけを通り、着く日は表の日と同じ', 数 > 3 && !咎ら.length, `${数}件（ほかの城を経るもの${険}件）${咎ら.slice(0, 4).join('／')}`);
   }
 
   /* ここからが肝心。選べるだけでは足りぬ。
@@ -195,11 +195,12 @@ const rc = async (t) => { const el = btn(t); if (!el) return false; await click(
       return true;
     };
     let 着 = false, 軍議 = false;
-    for (let m = 0; m < 12 && !着; m++) {
+    const { 送る } = require('./okuri.cjs');
+    for (let m = 0; m < 36 && !着; m++) {                  // 十日ずつ、十二か月ぶん
       // 包囲の段は、城方なら「籠城して待つ」、寄せ手なら「兵糧攻め」。
       for (const t of ['籠城して待つ', '耐える', '守りを固める', '兵糧攻め']) if (await rc(t)) break;
       await 戦を片づける();
-      if (!(await rc('次月へ'))) {
+      if (!(await 送る(rc))) {
         if (await 戦を片づける()) { m--; continue; }
         break;
       }

@@ -79,9 +79,11 @@ console.log('── 四　囲まれた城は兵を募らない');
     const 将ら = s.generals.filter((x) => x.at === c.id && x.faction === c.faction && !x.captive);
     for (const g of 将ら) g.retinue = Math.max(20, Math.round(g.retinue * 0.3));
     if (囲む) {
-      const 敵城 = s.castles.find((x) => x.id === 'nagoya');
-      s.armies.push({ id: 'R1', faction: 'oda', from: 敵城.id, gens: [], local: 5000, localTrain: 70,
-        rost: newRoster(5000, 'arm-R1'), men: 5000, at: c.id, path: [c.id], prog: 0, food: 400000,
+      /* 囲む軍にも将を付ける。将のいない軍は、送ったあとの見回りで解かれ、囲みも解けてしまう */
+      const 敵城 = s.castles.find((x) => x.id === 'nagoya'), 率 = s.generals.find((x) => x.faction === 'oda' && !x.lord && !x.captive && x.at === 敵城.id);
+      率.at = null;
+      s.armies.push({ id: 'R1', faction: 'oda', from: 敵城.id, gens: [率.id], local: 5000, localTrain: 70,
+        rost: newRoster(5000, 'arm-R1'), men: 5000 + 率.retinue, at: c.id, path: [c.id], prog: 0, food: 400000,
         target: c.id, sieging: true });
       s.sieges = [{ castleId: c.id, armyId: 'R1', months: 0, decided: null, enc: 60 }];
     }

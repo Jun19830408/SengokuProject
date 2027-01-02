@@ -27,6 +27,8 @@
      五筋まで。一つの号令に加わっている国主・旗頭は、別の号令には出られない。
      人は一人しかいないのだから当然である。 */
 import { castellanOf, minGarrison, 旗頭の受け持ち, 出征の余地 } from "./rank.js";
+import { findPath, 道のりの尺 } from "./paths.js";
+import { 支度の刻み, 支度を付ける } from "./toki.js";
 
 export const 号令の限り = 5;                        // 同時に発せる号令の数
 
@@ -233,7 +235,7 @@ export function 号令を発する(s, 主, 的id, 手ら, 具) {
       加える(g);
     }
     /* その手の城々から兵を割く。守備に要る分は残す。 */
-    let 兵 = 0;
+    let 兵 = 0, 遠 = 0;
     const 名簿 = [];
     /* 出征の余地（core/rank.js）。号令でも、家の兵のうち一度に外へ出せる割まで。 */
     const 手勢の計 = 将ら.reduce((a, g) => a + (g.retinue || 0), 0);
@@ -245,6 +247,7 @@ export function 号令を発する(s, 主, 的id, 手ら, 具) {
       if (割 <= 0) continue;
       c.local = Math.max(0, (c.local || 0) - 割);
       兵 += 割;
+      遠 = Math.max(遠, 道のりの尺(findPath(cid, 発.id) || [], 手.家));
       if (名簿を割く) { const t = 名簿を割く(c, 割); if (t) 名簿.push(...t); }
     }
     const 総勢 = 兵 + 将ら.reduce((a, g) => a + (g.retinue || 0), 0);
@@ -255,12 +258,13 @@ export function 号令を発する(s, 主, 的id, 手ら, 具) {
     if (運び賃を払う) 運び賃を払う(s, 総勢, 月);
     const id = 軍の名 ? 軍の名(s, "g") : `g${(s.軍番 = (s.軍番 || 0) + 1)}`;
     for (const g of 将ら) g.at = null;
-    s.armies = [...(s.armies || []), {
+    /* キャンペーンは支度をしてから発つ。その手の城々の兵が、発つ城へ揃うまでの日数である（core/toki.js 支度の刻み） */
+    s.armies = [...(s.armies || []), 支度を付ける(s, {
       id, faction: 手.家, from: 発.id, gens: 将ら.map((g) => g.id),
       local: 兵, localTrain: 発.localTrain, rost: 名簿.length ? 名簿 : null,
       men: 総勢, at: 発.id, path: 道, prog: 0, food: 糧, target: 的id,
       号令: true, aid: 手.家 === 主 ? null : 主,
-    }];
+    }, 支度の刻み(遠))];
     立った.push({ ...手, armyId: id, 総勢 });
   }
   /* 出られなかった手を控える。惣無事令を経ていなければ道の掟が効くので、

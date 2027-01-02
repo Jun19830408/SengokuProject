@@ -147,7 +147,7 @@ console.log('\n── 三　ほかの手が攻めに出ていても、用の無�
   s.armies = [...(s.armies || []),
     { id: 'idle', faction: 'oda', from: 城.id, gens: 供.slice(0, 2).map((g) => g.id),
       local: 2000, localTrain: 70, rost: null, men: 2000 + 供.slice(0, 2).reduce((a, g) => a + g.retinue, 0),
-      at: 城.id, path: [城.id], prog: 0, food: 99999, target: null, 旗頭: 旗.id, 在陣: 城.id, 在陣待ち: 3 },
+      at: 城.id, path: [城.id], prog: 0, food: 99999, target: null, 旗頭: 旗.id, 在陣: 城.id, 在陣待ち: 3 * H.時.月の刻み(s) },          // 待った長さは、十日ごとに一つずつ数える
     { id: 'busy', faction: 'oda', from: 城.id, gens: 供.slice(2, 4).map((g) => g.id),
       local: 2000, localTrain: 70, rost: null, men: 2000 + 供.slice(2, 4).reduce((a, g) => a + g.retinue, 0),
       at: 的.id, path: [的.id], prog: 0, food: 99999, target: 的.id, sieging: true, 旗頭: 旗.id }];

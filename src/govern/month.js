@@ -15,7 +15,10 @@ import { COMING_OF_AGE, bearChild, emergeGenerals, hasHouse, houseName, inheritH
 import { resolveSeaBattle, seaInterception, 寄せる道 } from "../core/naval.js";
 /* 水軍衆の誘いと合力（第三試作版。govern/suigun.js） */
 import { 使者を留める, 海に阻まれる, 海戦の沙汰, 水軍衆の月, 水軍衆の采配 } from "./suigun.js";
-import { findPath, marchMonths, marchMonthsOf, nodeById, roadBetween, 蝦夷の重み } from "../core/paths.js";
+import { findPath, marchMonths, marchMonthsOf, nodeById, roadBetween, 蝦夷の重み, 道のりの尺 } from "../core/paths.js";
+/* 時の刻み（キャンペーンは十日ごと、風雲モードは月ごと。core/toki.js） */
+import { いまの旬, 先の日付, 刻みの目, 刻みの足, 十日刻みか, 囲みを進める, 囲みの刻み, 囲みの長さ, 強攻を記す, 支度の刻み, 支度を付ける,
+  支度中か, 月の刻み, 月の旬数, 着くまでの刻み, 考える旬, 通し刻み, 道の刻み } from "../core/toki.js";
 import { courtRank, 旗の下の城数, 天下人の直轄, 天下人の版図, holdsProvince, kenchiCost, kenchiDone, provinceGrip, provincesHeld, runKenchi } from "../core/province.js";
 import { fiefWanted, loyaltyDrift, minGarrison, stipendOf, troopCap , 軍役の器, 出征の余地, 国主を繕う, 寄騎を繕う, 旗頭を繕う, 旗頭の受け持ち, 旗頭の的家, 家の尺を改める } from "../core/rank.js";
 import { newRoster, rosterSync, rosterTake, 軍の損を分ける } from "../core/roster.js";
@@ -24,17 +27,18 @@ import { clamp, fmt, monthsBetween } from "../core/util.js";
 import { PLOTS } from "../data/diplo.js";
 import { FATED, NEWCOMERS, PARENT } from "../data/newcomers.js";
 import { GOKINAI } from "../data/provinces.js";
-import { MARCH_PER_MONTH, MOB_POLICY, ROAD_SPEED } from "../data/roads.js";
+import { MOB_POLICY, ROAD_SPEED } from "../data/roads.js";
 import { reviewAim } from "./ai.js";
 import { 外交の采配, 調略の采配, 特殊勢力の采配, 旗頭の調略 } from "./aiDiplo.js";
 import { checkUnified } from "./unify.js";
-import { 囲みの加勢ら, 援軍の求めを立てる, 援けの要る城か } from "../core/engun.js";
-import { 囲みに加わる, 後続を引き揚げる, 攻めを控えるか, 集結を待つか, 側の名, 道を検め直す, resolveClash, restoreStrays, sackCastle, withdrawArmy, 将の無い軍を解く, 盤の乱れを繕う, 城なき家を片づける, 城に合流する, 軍を解く, 将を除く, 旗頭の陣を払う } from "./war.js";
+import { 囲みの加勢ら, 急報の文, 援軍の求めを立てる, 援けの要る城か, 敵の兵が分かるか } from "../core/engun.js";
+import { 支度を解いて守る, 囲みに加わる, 後続を引き揚げる, 攻めを控えるか, 集結を待つか, 側の名, 道を検め直す, resolveClash, restoreStrays, sackCastle, withdrawArmy, 将の無い軍を解く, 盤の乱れを繕う, 城なき家を片づける, 城に合流する, 軍を解く, 将を除く, 旗頭の陣を払う } from "./war.js";
+/* 道の上の軍と、支度中の軍への下知（キャンペーン。govern/gunrei.js） */
+import { 帰り先を検める, 帰陣させる } from "./gunrei.js";
 import { 旗の下を狙う戦役を落とす } from "../core/state.js";
 import { houseAlive } from "../core/state.js";
 import { 忠誠 } from "../core/rank.js";
 import { isVassal, underMyBanner, 援けに着く, 本拠を追う, 奪われた本領を繕う, 旗の下を検め直す, 軍の道, 同じ旗の下 } from "../core/state.js";
-import { 残りの道のり, ひと月の道のり } from "../core/gotsume.js";
 import { 一足, 行き合いを拾う, 行き合う軍ら } from "../core/ikiai.js";
 import { 攻めの腰, 出せる軍の数, 気風, 治めの腰 } from "../core/kiryou.js";
 import { 城攻めの比, 野で当たる比, 連戦の余り } from "../core/shussei.js";
@@ -79,7 +83,11 @@ import { 謀反の見回り, 謀反の目, 走る先 } from "../core/muhon.js";
    残したうえで、出せる兵の六割までを寄せる。将も一人ずつ加わる。
 
    声をかけるのは三城まで。囲まれている城、門前に敵軍が来ている城からは呼ばない
-   ――そこは守るのが先である。 */
+   ――そこは守るのが先である。
+
+   キャンペーンでは、遠い城の兵を待つぶん、軍の支度が延びる（発つ城までの道のりが六十五キロまでなら十日、百三十キロまで
+   なら二十日、その先は三十日。core/toki.js 支度の刻み）。もとは、どれほど遠い城の兵も、呼んだその月に発つ城へ揃っていた。
+   支度の限り を渡せば、支度がそれより延びる城には声をかけない（城下の戦に間に合わせたい援軍など） */
 /* 風雲モードで主人公の仕える家なら、主人公の上司の id（そうでなければ null）。
    遊ぶ人の申し出（「家が出陣するときに上司を軍に加えやすくする」案でいく）により、この家が兵を寄せるときは
    上司のいる城から先に呼び、その城からは上司を率いる将として呼ぶ。風雲モードでない盤では何も変えない */
@@ -95,21 +103,22 @@ const 上司の城を先に = (s, 上司id) => (a, b) => {
   const 居 = (x) => ((s.generals || []).some((q) => q.id === 上司id && q.at === x.x.id) ? 1 : 0);
   return 居(b) - 居(a) || a.歩 - b.歩;
 };
-export function 近隣から兵を寄せる(s, fid, 発つ城, 軍, { 道, 限り = 3, 歩 = 3, 選べる, 要る } = {}) {
+export function 近隣から兵を寄せる(s, fid, 発つ城, 軍, { 道, 限り = 3, 歩 = 3, 選べる, 要る, 支度の限り = Infinity } = {}) {
   const 寄せた = [];
   const 上司id = 風雲の主家の上司(s, fid);
   const 近い = (s.castles || []).filter((x) => {
     if (x.faction !== fid || x.id === 発つ城.id || 風雲の主の城か(s, x)) return false;   // 風雲の主人公の城は遊ぶ人が差配する
     if (選べる && !選べる(x)) return false;
     if ((s.sieges || []).some((sg) => sg.castleId === x.id)) return false;
-    if ((s.armies || []).some((a2) => a2.faction !== fid && a2.target === x.id
-      && (a2.at === x.id || !a2.path || a2.path.length <= 1))) return false;
+    return !(s.armies || []).some((a2) => a2.faction !== fid && a2.target === x.id
+      && (a2.at === x.id || !a2.path || a2.path.length <= 1));
+  }).map((x) => {
     const p = 道 ? 道(s, fid, x.id, 発つ城.id) : null;
-    return !!p && p.length - 1 <= 歩;
-  }).map((x) => ({ x, 歩: (道(s, fid, x.id, 発つ城.id) || []).length - 1 }))
+    return p && { x, 歩: p.length - 1, 支度: 十日刻みか(s) ? 支度の刻み(道のりの尺(p, fid)) : 0 };
+  }).filter((q) => !!q && q.歩 <= 歩 && q.支度 <= 支度の限り)
     .sort(上司id ? 上司の城を先に(s, 上司id) : (a, b) => a.歩 - b.歩);
 
-  for (const { x } of 近い) {
+  for (const { x, 支度 } of 近い) {
     if (寄せた.length >= 限り) break;
     if (要る && 軍.men >= 要る) break;                     // 足りたら、それ以上は呼ばない
     const gens = (s.generals || []).filter((q) => q.at === x.id && q.faction === fid && !q.captive && !q.lord && !q.風雲の主);
@@ -139,6 +148,7 @@ export function 近隣から兵を寄せる(s, fid, 発つ城, 軍, { 道, 限�
     軍.food = (軍.food || 0) + 糧;
     軍.rost = [...(軍.rost || []), ...tk.taken];
     if (将) { 軍.gens = [...(軍.gens || []), 将.id]; 将.at = null; }
+    支度を付ける(s, 軍, 支度);                              // いちばん遠い城の兵が着くまで発てない
     寄せた.push({ 城: x, 兵: 地 + (将 ? 将.retinue : 0), 将, 地, 糧, 名簿: tk.taken });
   }
   return 寄せた;
@@ -187,15 +197,16 @@ export function 寄せられる見込み(s, fid, 発つ城, { 道, 限り = 3, �
    緩いときに賽を振り、いちばん近い一城から出すだけであった。敵が城へ向かっているあいだは何も
    しないので、城下の野戦には城の兵だけが出て、攻め落としやすかった。
 
-   いま、采配の家は月の初め（軍が動く前）に、敵の軍が向かっている自家の城（四月のうちに着く城と、
-   囲まれた城）を危うい順に見て、ほかの自家の城から後詰を出す。
+   いま、采配の家は月送りのたび（軍が動く前。キャンペーンは十日ごと）に、敵の軍が向かっている自家の城（四月のうちに
+   着く城と、囲まれた城）を危うい順に見て、ほかの自家の城から後詰を出す。敵がまだ支度をしているうちから手を打つ。
+   後詰にも十日の支度が要るので（core/toki.js）、敵が支度を始めてすぐに動けば、敵と同じ日に着ける城がある。
      望む     … 城下の野戦で寄せ手に勝てる兵（寄せ手の一.二五倍）。城の兵のうち野に出る兵（守りの
                 最低の四割を残した兵と、将の手勢）と、すでに陣を張る・向かっている味方を引いた残りを
                 集める
      出せる城 … 囲まれておらず、自らも敵に狙われていない自家の城。当主は出さず、将を一人は残す。
                 出すのは守りの最低を残した余りの七割五分まで（後詰は家を守る戦なので、出征の余地は
                 問わない）。近くの城の兵も寄せて一手にする（近隣から兵を寄せる）
-     一陣     … 敵より先か同じ月に着ける城から出す。城の兵と並んで城下の野戦に立ち（core/engun.js
+     一陣     … 敵より先か同じ月送りで着ける城から出す。城の兵と並んで城下の野戦に立ち（core/engun.js
                 城方の後詰ら）、城が囲まれれば城攻めの盤で城の前に構える
      二陣     … 間に合わない城から出す。一陣と城の兵でも望むに届かないとき、遅れて着く兵を揃えれば
                 寄せ手の八割に届くなら、いちばん近い城に兵を寄せて一手で出す。着く頃に城が囲まれて
@@ -204,7 +215,8 @@ export function 寄せられる見込み(s, fid, 発つ城, { 道, 限り = 3, �
    城の兵と一陣を合わせても寄せ手の半ばに届かなければ、城下で当たっても勝ち目は無いので一陣は
    出さない（二陣だけを見る）。囲まれた城へは、すべて二陣として見る。
    一つの城へは、出した月から二月は重ねて出さない。
-   返すのは、出した後詰の控え { 城, 陣, 軍, 寄, 月, 敵家 } の並び */
+   着く早さは、支度と道のりを合わせた刻みの数で比べる（キャンペーンは十日ごと、風雲モードは月ごと）。
+   返すのは、出した後詰の控え { 城, 陣, 軍, 寄, 刻, 敵家, 敵兵 } の並び */
 export const 援軍の望み = 1.25;
 export const 二陣の見込み = 0.8;
 export const 援軍の遠さ = 4;
@@ -212,8 +224,7 @@ export function 城を救う援軍を出す(s, fid) {
   const 出した = [];
   if (!s || !s.factions || !s.factions[fid]) return 出した;
   const 敵か = (f) => !!f && f !== fid && !同じ旗の下(s, f, fid) && !atPeace(s, fid, f);
-  const 着く月 = (a) => (!a.path || a.path.length <= 1 ? 0
-    : Math.max(1, Math.ceil(残りの道のり(a) / Math.max(1, ひと月の道のり(a)))));
+  const 十日 = 十日刻みか(s), 月ぶん = 月の刻み(s), 支度 = 十日 ? 1 : 0;
   const 我が城 = (s.castles || []).filter((c) => c.faction === fid);
   if (我が城.length < 2) return 出した;
   /* 一、危うい城。敵の軍が四月のうちに着く城と、囲まれた城 */
@@ -224,15 +235,15 @@ export function 城を救う援軍を出す(s, fid) {
     if (!c) continue;
     const 囲む = (s.sieges || []).some((sg) => sg.castleId === c.id && sg.armyId === a.id);
     if (a.sieging && !囲む) continue;
-    const 月 = 囲む ? 0 : 着く月(a);
-    if (月 > 援軍の遠さ) continue;
-    const e = 危.get(c.id) || { c, 敵兵: 0, 月: Infinity, 囲: false, 敵家: [] };
-    e.敵兵 += a.men; e.月 = Math.min(e.月, 月); e.囲 = e.囲 || 囲む;
+    const 刻 = 囲む ? 0 : 着くまでの刻み(s, a);
+    if (刻 > 援軍の遠さ * 月ぶん) continue;
+    const e = 危.get(c.id) || { c, 敵兵: 0, 刻: Infinity, 囲: false, 敵家: [] };
+    e.敵兵 += a.men; e.刻 = Math.min(e.刻, 刻); e.囲 = e.囲 || 囲む;
     if (!e.敵家.includes(a.faction)) e.敵家.push(a.faction);
     危.set(c.id, e);
   }
   if (!危.size) return 出した;
-  const 通し = s.year * 12 + s.month;
+  const 通し = 十日 ? 通し刻み(s) : s.year * 12 + s.month, 控え = 十日 ? "後詰を出した刻み" : "後詰を出した月";
   const 囲まれた = (x) => (s.sieges || []).some((sg) => sg.castleId === x.id);
   const 将ら = (x) => (s.generals || []).filter((q) => q.at === x.id && q.faction === fid && !q.captive && !q.風雲の主);
   const 使った = new Set();
@@ -246,7 +257,7 @@ export function 城を救う援軍を出す(s, fid) {
     return { take, 出す: Math.round(余 * 0.75) };
   };
   /* 後詰を一手発たせる。近くの城の兵も寄せる（寄せられる城は 選べる で絞る） */
-  const 発たせる = (v, c, 出す, 陣, 要る, 選べる) => {
+  const 発たせる = (v, c, 出す, 陣, 要る, 選べる, 支度の限り) => {
     const x = v.x;
     const 直 = v.take.reduce((t, q) => t + (q.retinue || 0), 0);
     const 地 = Math.max(0, Math.min(x.local, 出す - 直));
@@ -260,15 +271,16 @@ export function 城を救う援軍を出す(s, fid) {
       path: v.道, prog: 0, food: 糧, target: c.id, relief: c.id, 後詰の陣: 陣 };
     for (const q of v.take) q.at = null;
     使った.add(x.id);
-    const 寄 = 近隣から兵を寄せる(s, fid, x, 軍, { 道: 軍の道, 限り: 3, 歩: 3, 要る,
+    支度を付ける(s, 軍);
+    const 寄 = 近隣から兵を寄せる(s, fid, x, 軍, { 道: 軍の道, 限り: 3, 歩: 3, 要る, 支度の限り,
       選べる: (y) => y.id !== c.id && !危.has(y.id) && !使った.has(y.id) && 選べる(y) });
     for (const q of 寄) 使った.add(q.城.id);
     s.armies.push(軍);
     return { 軍, 寄 };
   };
-  for (const e of [...危.values()].sort((p, q) => p.月 - q.月 || q.敵兵 - p.敵兵)) {
+  for (const e of [...危.values()].sort((p, q) => p.刻 - q.刻 || q.敵兵 - p.敵兵)) {
     const c = e.c;
-    if (c.後詰を出した月 != null && 通し - c.後詰を出した月 < 2) continue;
+    if (c[控え] != null && 通し - c[控え] < 2 * 月ぶん) continue;
     const 野の守 = e.囲 ? 0 : Math.max(0, c.local - Math.round(minGarrison(c) * 0.4))
       + 将ら(c).reduce((t, q) => t + (q.retinue || 0), 0);
     let 間に合う = 0, 遅れる = 0;
@@ -276,7 +288,7 @@ export function 城を救う援軍を出す(s, fid) {
       if (!a || a.dead || !(a.men > 0) || a.sieging) continue;
       if (a.faction !== fid && !同じ旗の下(s, a.faction, fid)) continue;
       if (!(a.在陣 === c.id || a.relief === c.id || a.target === c.id)) continue;
-      if (着く月(a) <= e.月) 間に合う += a.men; else 遅れる += a.men;
+      if (着くまでの刻み(s, a) <= e.刻) 間に合う += a.men; else 遅れる += a.men;
     }
     const 望む = Math.round(e.敵兵 * 援軍の望み);
     let 足りぬ = 望む - 野の守 - 間に合う;
@@ -287,11 +299,11 @@ export function 城を救う援軍を出す(s, fid) {
         if (!出) return null;
         const 道 = 軍の道(s, fid, x.id, c.id);
         if (!道 || 道.length < 2) return null;
-        const 月 = Math.max(1, marchMonthsOf(道, fid) || 1);
-        if (月 > Math.max(1, e.月) + 3) return null;          // 遅れすぎる城からは出さない
-        return { x, 道, 月, ...出 };
-      }).filter(Boolean).sort((p, q) => p.月 - q.月 || q.出す - p.出す);
-    const 一陣の候 = e.囲 ? [] : 候.filter((v) => v.月 <= e.月);
+        const 行 = 道の刻み(s, 道, fid), 刻 = 支度 + 行;
+        if (刻 > Math.max(1, e.刻) + 3 * 月ぶん) return null;   // 三月より遅れる城からは出さない
+        return { x, 道, 行, 刻, ...出 };
+      }).filter(Boolean).sort((p, q) => p.刻 - q.刻 || q.出す - p.出す);
+    const 一陣の候 = e.囲 ? [] : 候.filter((v) => v.刻 <= e.刻);
     const 一陣の見込み = 一陣の候.reduce((t, v) => t + v.出す, 0);
     const 張り合える = !e.囲 && 野の守 + 間に合う + 一陣の見込み >= e.敵兵 * 0.5;
     const 立てた = [];
@@ -300,16 +312,17 @@ export function 城を救う援軍を出す(s, fid) {
       for (const v of 一陣の候) {
         if (足りぬ <= 0) break;
         if (使った.has(v.x.id)) continue;
-        const r = 発たせる(v, c, Math.min(v.出す, 足りぬ + 300), "一陣", 足りぬ, (y) => 間に合う城.has(y.id));
+        /* 近くの城の兵を寄せるのも、敵が着くまでに間に合う支度のうちで済む城に限る */
+        const r = 発たせる(v, c, Math.min(v.出す, 足りぬ + 300), "一陣", 足りぬ, (y) => 間に合う城.has(y.id), e.刻 - v.行);
         if (!r) continue;
         足りぬ -= r.軍.men;
-        立てた.push({ ...r, 陣: "一陣", 月: v.月 });
+        立てた.push({ ...r, 陣: "一陣" });
       }
     }
     if (足りぬ > 0) {
       /* 二陣は間に合わない城からだけ出す（囲まれた城へは、どの城から出しても遅れて着く）。城下で張り合え
          ないと見て一陣を見送ったとき、間に合う城を頭にすると、二陣が城下の野戦に着いてしまう */
-      const 二陣の候 = 候.filter((v) => !使った.has(v.x.id) && (e.囲 || v.月 > e.月));
+      const 二陣の候 = 候.filter((v) => !使った.has(v.x.id) && (e.囲 || v.刻 > e.刻));
       const 二陣の見込み2 = 二陣の候.reduce((t, v) => t + v.出す, 0) + 遅れる + (e.囲 ? 間に合う : 0);
       if (二陣の候.length && 二陣の見込み2 >= e.敵兵 * 二陣の見込み) {
         const 二陣の城 = new Set(二陣の候.map((v) => v.x.id));
@@ -317,14 +330,14 @@ export function 城を救う援軍を出す(s, fid) {
         const r = 発たせる(v, c, v.出す, "二陣", 足りぬ, (y) => 二陣の城.has(y.id));
         if (r) {
           足りぬ -= r.軍.men;
-          立てた.push({ ...r, 陣: "二陣", 月: v.月 });
+          立てた.push({ ...r, 陣: "二陣" });
           if (e.囲) { const sg = (s.sieges || []).find((x) => x.castleId === c.id); if (sg) sg.relief = r.軍.id; }
         }
       }
     }
     if (!立てた.length) continue;
-    c.後詰を出した月 = 通し;
-    for (const r of 立てた) 出した.push({ 城: c, 陣: r.陣, 軍: r.軍, 寄: r.寄, 月: r.月, 敵家: e.敵家, 敵兵: e.敵兵 });
+    c[控え] = 通し;
+    for (const r of 立てた) 出した.push({ 城: c, 陣: r.陣, 軍: r.軍, 寄: r.寄, 刻: 着くまでの刻み(s, r.軍), 敵家: e.敵家, 敵兵: e.敵兵 });
   }
   return 出した;
 }
@@ -333,8 +346,7 @@ export function 城が危ういか(s, fid, castleId) {
   if ((s.sieges || []).some((sg) => sg.castleId === castleId)) return true;
   return (s.armies || []).some((a) => a && !a.dead && (a.men || 0) > 0 && a.target === castleId
     && a.faction !== fid && !同じ旗の下(s, a.faction, fid) && !atPeace(s, fid, a.faction)
-    && (!a.path || a.path.length <= 1 ? !!a.sieging
-      : Math.ceil(残りの道のり(a) / Math.max(1, ひと月の道のり(a))) <= 援軍の遠さ));
+    && (!a.path || a.path.length <= 1 ? !!a.sieging : 着くまでの刻み(s, a) <= 援軍の遠さ * 月の刻み(s)));
 }
 /* 寄せた兵を城へ返す（揃わずに出陣を取りやめたとき）。地の兵・兵糧・名簿・将をもとの城へ。
    もとは地の兵と将だけを返していたので、寄せた城の兵糧と名簿が軍とともに消えていた */
@@ -405,7 +417,6 @@ export function 攻めに要る兵(s, 的, 将ら = []) {
   return 出征の見立て(s, null, 的, 将ら).要る;
 }
 
-// 月を送る。天下じゅうの家が、この一手で動く
 /* 好機に付け入る目（第三試作版。上の出陣の腰を見よ）。寄せられる兵が要る兵の一.四倍に届く城を「楽に落とせる城」とし、
    腰のくじに外れた月でも八割五分までは出る */
 export const 好機の余裕 = 1.4, 好機の腰 = 0.85;
@@ -413,10 +424,33 @@ export const 好機の余裕 = 1.4, 好機の腰 = 0.85;
    より攻め気を上げればいい」）。腰のくじを一.五倍（一を超えない）、好機は毎月見て、楽に落とせる城の見立てを
    一.二倍に緩める。値は仮 */
 export const 主家の腰の倍 = 1.5, 主家の好機の余裕 = 1.2, 主家の好機の腰 = 1;
-export function advanceMonth(prev, g) {
+/* 時を一度進める。天下じゅうの家が、この一手で動く。
+
+   キャンペーンは十日、風雲モードはひと月を進める（core/toki.js）。年貢・外交・調略・内政・官位・寿命といった政務の段は、
+   月が替わるときにだけ回す（下の 月替）。行軍・着陣・囲み・援軍・急報は、進めるたびに回す。ひと月ぶんの食い扶持や損耗は
+   刻 を掛けて三つに割り、月に一度の賽の目は 刻みの目 で直すので、ひと月を通した量はもとと変わらない */
+export function 時を進める(prev, g) {
       const s = structuredClone(prev);
+      const 十日 = 十日刻みか(s), 始旬 = いまの旬(s), 月替 = !十日 || 始旬 === 月の旬数 - 1, 刻 = 1 / 月の刻み(s);
       const events = [];
       const 記の始め = (s.chronicle || []).length;   // この月送りで年代記に積んだ分を見分ける
+      /* 進めた先の日から数えて n 刻み先の日付。日を改めるのはこの関数の後ろのほうなので、それより前では一つ多く数える */
+      let 改めた = false;
+      const 先の日 = (n) => 先の日付(s, 改めた ? n : n + 1);
+      /* 軍がいつ発ち、いつ着くか（報せに添える） */
+      const 着く見込み = (a) => (!十日 ? `およそ${Math.max(1, marchMonthsOf(a.path || []) || 1)}ヶ月`
+        : `${a.支度 > 0 ? `${先の日(a.支度)}に発ち、` : ""}${先の日(着くまでの刻み(s, a))}に着く`);
+      const 城の名 = (id) => (s.castles.find((x) => x.id === id) || {}).name || "";
+      /* 他家の軍が城を発った報せ。加わった兵は、軍の控え（出どころ）から数える */
+      const 出陣の文 = (a) => {
+        const 寄 = (a.出どころ || []).filter((q) => q.from !== a.from);
+        const 寄兵 = 寄.reduce((t, q) => t + (q.local || 0)
+          + (q.gens || []).reduce((t2, id) => t2 + ((s.generals.find((x) => x.id === id) || {}).retinue || 0), 0), 0);
+        return `${s.factions[a.faction].name}が${城の名(a.from)}より出陣。${城の名(a.target)}を目指す`
+          + `${a.先手 ? "（先手。城に陣を張る軍を野で削り、本隊を待つ）" : ""}。`
+          + (寄.length ? `（${寄.map((q) => 城の名(q.from)).join("・")}より${fmt(寄兵)}人が加わる）` : "");
+      };
+      const 陣を払う文 = (a) => `${城の名(a.at)}の在陣を払い、${s.factions[a.faction].name}の軍が${城の名(a.target)}へ向かう。`;
       // その月の空模様。梅雨と冬は降りやすい。合戦の奇襲はこれに左右される。
       {
         const mo = s.month;
@@ -427,16 +461,33 @@ export function advanceMonth(prev, g) {
       }
       // 試走（見物）のときは自家もAIに任せる
       const auto = (fid) => fid !== s.player || !!s.autoPlay;
-      // 前月比を出すための記録（GDD 4.4）
-      s.prev = {};
-      for (const c of s.castles) {
-        s.prev[c.id] = { koku: c.koku, pop: c.pop, food: c.food, min: c.min, localTrain: c.localTrain,
-          men: c.local + s.generals.filter((x) => x.at === c.id && x.faction === c.faction).reduce((a, x) => a + x.retinue, 0) };
+      // 前月比を出すための記録（GDD 4.4）。月の初めに取る
+      if (始旬 === 0) {
+        s.prev = {};
+        for (const c of s.castles) {
+          s.prev[c.id] = { koku: c.koku, pop: c.pop, food: c.food, min: c.min, localTrain: c.localTrain,
+            men: c.local + s.generals.filter((x) => x.at === c.id && x.faction === c.faction).reduce((a, x) => a + x.retinue, 0) };
+        }
+        s.prevGold = s.factions[s.player].gold;
       }
-      s.prevGold = s.factions[s.player].gold;
       let 帰農 = 0, 売り米 = 0, 売り金 = 0;
-      /* 囲まれた城（月の初めの囲み）。手勢を調える段で使う */
+      /* 囲まれた城（進める前の囲み）。年貢と、手勢を調える段でも使う */
       const 囲まれた城 = new Set((s.sieges || []).map((sg) => sg.castleId));
+      /* 囲まれた城は封鎖される。年貢も商いも入らず、蓄えを食い潰すだけになる（進めるたびに引く） */
+      for (const c of s.castles) {
+        if (!囲まれた城.has(c.id)) continue;
+        const ret2 = s.generals.filter((x) => x.at === c.id && x.faction === c.faction && !x.captive).reduce((a, x) => a + x.retinue, 0);
+        const up2 = MOB_POLICY[s.factions[c.faction].mobilization].upkeep;
+        c.food -= Math.round((c.local + ret2) * 0.08 * up2 * 刻);
+        if (c.food < 0) {
+          c.food = 0; c.min = Math.max(0, c.min - 6 * 刻); c.localTrain = Math.max(20, c.localTrain - 3 * 刻);
+          const lost2 = Math.round(c.local * 0.05 * 刻); c.local -= lost2;
+          if (c.faction === s.player) events.push(`${c.name}は囲まれ、兵糧が尽きて${fmt(lost2)}人が脱走した。`);
+        }
+        c.min = Math.max(0, c.min - 1.2 * 刻);
+      }
+      /* ---------------- ここから政務の段（年貢・外交・調略・徴兵と普請）。月が替わるときだけ ---------------- */
+      if (月替) {
       for (const fid of Object.keys(s.factions)) {
         const f = s.factions[fid];
         let gold = 0;
@@ -444,20 +495,7 @@ export function advanceMonth(prev, g) {
         let 上がり計 = 0, 総石高 = 0;
         for (const c of s.castles.filter((x) => x.faction === fid)) {
           総石高 += c.koku || 0;
-          // 囲まれた城は封鎖される。年貢も商いも入らず、蓄えを食い潰すだけになる。
-          const besieged = s.sieges.some((sg) => sg.castleId === c.id);
-          if (besieged) {
-            const ret2 = s.generals.filter((x) => x.at === c.id && x.faction === fid && !x.captive).reduce((a, x) => a + x.retinue, 0);
-            const up2 = MOB_POLICY[f.mobilization].upkeep;
-            c.food -= Math.round((c.local + ret2) * 0.08 * up2);
-            if (c.food < 0) {
-              c.food = 0; c.min = Math.max(0, c.min - 6); c.localTrain = Math.max(20, c.localTrain - 3);
-              const lost2 = Math.round(c.local * 0.05); c.local -= lost2;
-              if (fid === s.player) events.push(`${c.name}は囲まれ、兵糧が尽きて${fmt(lost2)}人が脱走した。`);
-            }
-            c.min = Math.max(0, c.min - 1.2);
-            continue;                                   // 収入も人口の増えも開墾もない
-          }
+          if (囲まれた城.has(c.id)) continue;           // 封鎖された城には、収入も人口の増えも開墾もない（食い潰しは上で引いた）
           const harvest = [9, 10, 11].includes(s.month) ? 3 : 1;
           const ret = s.generals.filter((x) => x.at === c.id && x.faction === fid && !x.captive).reduce((a, x) => a + x.retinue, 0);
           const troops = c.local + ret;
@@ -876,45 +914,68 @@ export function advanceMonth(prev, g) {
           } else { c.def = Math.min(100, c.def + 2); f.gold -= 220; }
         }
       }
+      }
+      /* ---------------- 政務の段ここまで ---------------- */
       /* 攻められる城へ援軍を集める（上の 城を救う援軍を出す）。軍が動く前に出すので、後詰は敵の軍と
-         同じ月から道を進む（遊ぶ側が急報を受けて援軍を出すのと同じ間合い）。遊ぶ側の軍が攻める城なら、
-         物見の報せとして伝える */
+         同じ月送りから支度と道のりを進める（遊ぶ側が急報を受けて援軍を出すのと同じ間合い）。遊ぶ側の軍が攻める城なら、
+         物見の報せとして伝える。キャンペーンでは、支度のあいだは外から見えないので、発ったときに伝える（下の 発つ軍） */
+      const 後詰の報せ = (fid, 城, 軍, 陣, 刻数) => {
+        const 出 = [...new Set([軍.from, ...(軍.出どころ || []).map((q) => q.from)])]
+          .map((id) => (s.castles.find((c2) => c2.id === id) || {}).name).filter(Boolean);
+        return `${s.factions[fid].name}は${城.name}を救おうと、${出.join("・") || "近くの城"}より`
+          + `後詰${fmt(軍.men)}人を発たせた（${陣 === "一陣" ? "一陣・城下の野戦に間に合う見込み" : "二陣・遅れて着く"}`
+          + `／${十日 ? `${先の日(刻数)}に着く` : `およそ${刻数}ヶ月`}）。`;
+      };
       for (const fid of Object.keys(s.factions)) {
         if (!auto(fid)) continue;
         for (const r of 城を救う援軍を出す(s, fid)) {
-          const 寄せの名 = r.寄.length ? `・${r.寄.map((q) => q.城.name).join("・")}` : "";
-          const 発つ = s.castles.find((c2) => c2.id === r.軍.from);
-          const 文 = `${s.factions[fid].name}は${r.城.name}を救おうと、${発つ ? 発つ.name : "近くの城"}${寄せの名}より`
-            + `後詰${fmt(r.軍.men)}人を発たせた（${r.陣 === "一陣" ? "一陣・城下の野戦に間に合う見込み" : "二陣・遅れて着く"}`
-            + `／およそ${r.月}ヶ月）。`;
+          if (十日) continue;
+          const 文 = 後詰の報せ(fid, r.城, r.軍, r.陣, r.刻);
           s.chronicle.push({ y: s.year, m: s.month, text: 文 });
           if (r.敵家.includes(s.player)) events.push(`【物見】${文}`);
         }
       }
+      /* 下知で引き返している軍の、帰る城が失われていれば、別の城へ向きを変える（govern/gunrei.js） */
+      if (十日) 帰り先を検める(s);
       /* 行く手の城が、通れない家の手に渡った軍は、道を採り直すか引き返す（war.js 道を検め直す） */
       for (const 文 of 道を検め直す(s)) events.push(文);
       const arrivals = [];
       /* この月に、どの軍がどの道のどこからどこまでを、どちら向きに通ったか。街道での行き合いを判じるのに使う
          （core/ikiai.js）。帳には残さない */
       const 足取り = new Map();
+      const 発つ軍 = [];
       for (const a of s.armies) {
-        let budget = MARCH_PER_MONTH * (a.food > 0 ? 1 : 0.5);
+        /* 支度のさなかの軍は、まだ城を出ない（core/toki.js）。そのあいだは、軍の積み荷ではなく城の蔵の米を食う。
+           支度が整えば、次に進めるときに歩き出す */
+        if (a.支度 > 0) {
+          a.支度 -= 1;
+          const 居 = s.castles.find((c2) => c2.id === a.at && c2.faction === a.faction);
+          if (居) 居.food = Math.max(0, (居.food || 0) - Math.round(a.men * 0.09 * 刻));
+          if (a.支度 <= 0) 発つ軍.push(a);
+          continue;
+        }
+        delete a.支度; delete a.運び賃;                          // 城を出た。もう運び賃は戻らない
+        let budget = 刻みの足(s, a);
         /* 集結を待つ軍は、仲間のいちばん遅い者に歩を合わせる（GDD 7.4）。
 
            城ごとに送った援軍が着いた順に当たっては、各個に撃破される。待つと
-           決めた軍は足を止め、同じ月に着いて一手に束ねられる（着いた味方を束ねる）。
-           救う城が揃うより先に落ちると見れば、待たずに進む。 */
+           決めた軍は足を止め、同じ月送りで着いて一手に束ねられる（着いた味方を束ねる）。
+           救う城が揃うより先に落ちると見れば、待たずに進む。
+
+           待ち月 は、待った刻みの数である。キャンペーンでは、待ち始めたときだけ知らせる */
         if (集結を待つか(s, a)) {
           a.待ち月 = (a.待ち月 || 0) + 1;
           budget = 0;
-          if (a.faction === s.player) {
+          if (a.faction === s.player && (!十日 || a.待ち月 === 1)) {
             const 的 = s.castles.find((c2) => c2.id === a.待ち合わせ);
             const 居 = s.castles.find((c2) => c2.id === a.path[0]);
             events.push(`${(s.generals.find((x) => x.id === (a.gens || [])[0]) || {}).name || "軍"}の`
               + `${fmt(a.men)}人は${居 ? 居.name + "で" : ""}味方の集結を待っている`
-              + `（${的 ? 的.name : "救う城"}へ向かう手勢・${a.待ち月}ヶ月目）。`);
+              + `（${的 ? 的.name : "救う城"}へ向かう手勢${十日 ? "" : `・${a.待ち月}ヶ月目`}）。`);
           }
         } else if (a.待ち合わせ) a.待ち月 = 0;
+        /* 下知で待つ軍（govern/gunrei.js 待たせる）は、その場に留まる。敵がそこを通れば行き合うので、留まった所を控えておく */
+        if (a.待つ && a.path.length > 1) { budget = 0; 足取り.set(a.id, [一足(a.path[0], a.path[1], a.prog, a.prog, 0, 1)]); }
         const 手いっぱい = budget;
         while (budget > 0 && a.path.length > 1) {
           const r = roadBetween(a.path[0], a.path[1]);
@@ -969,12 +1030,13 @@ export function advanceMonth(prev, g) {
           足取り.get(a.id).push(一足(a.path[0], a.path[1], a.prog, 着く ? 1 : a.prog + budget / need,
             1 - budget / 手いっぱい, 着く ? 1 - (budget - rem) / 手いっぱい : 1, a.prog === 0 && a.path[0] === a.from));
           if (着く) {
-            budget -= rem; a.prog = 0; a.path.shift(); a.at = a.path[0];
+            budget -= rem; a.prog = 0; a.path.shift(); a.at = a.path[0]; delete a.折り返し;
             a.seaDone = false;                          // 次の区間でまた海に出うる
           } else { a.prog += budget / need; budget = 0; }
         }
         if (a.dead) continue;
-        a.food -= Math.round(a.men * 0.09);
+        const 前の日数 = a.food / Math.max(1, a.men * 0.09) * 30;
+        a.food -= Math.round(a.men * 0.09 * 刻);
         /* 在陣の軍は、自前の兵糧が尽きれば足下の城の蔵から食う（現地調達）。
 
            落とした城に居座るのだから、蔵を開けさせるのは道理である。ただし
@@ -983,24 +1045,34 @@ export function advanceMonth(prev, g) {
         if (a.在陣 && a.food <= 0) {
           const 足下 = s.castles.find((c2) => c2.id === a.在陣 && c2.faction === a.faction);
           if (足下 && 足下.food > 0) {
-            const 要 = Math.round(a.men * 0.09);
+            const 要 = Math.round(a.men * 0.09 * 刻);
             const 取 = Math.min(足下.food, 要 - a.food);
             足下.food -= 取; a.food += 取;
-            if (a.faction === s.player && 足下.food < 要 * 2) {
+            if (a.faction === s.player && 月替 && 足下.food < Math.round(a.men * 0.09) * 2) {
               events.push(`${足下.name}に在陣する軍が城の蔵を食っている（残り${fmt(Math.round(足下.food))}石）。`);
             }
           }
         }
         if (a.faction === s.player) {
           const days = Math.round((a.food / Math.max(1, a.men * 0.09)) * 30);
-          if (a.food <= 0) events.push(`${a.在陣 ? "在陣中" : "進軍中"}の軍の兵糧が尽きた。士気と兵が落ちている。`);
-          else if (days < 45) events.push(`${a.在陣 ? "在陣中" : "進軍中"}の軍の兵糧が残り約${days}日分。補給が切れかけている。`);
+          /* キャンペーンは十日ごとに見るので、尽きたときと月の変わり目、四十五日・十五日を割ったときにだけ知らせる */
+          const 割った = [45, 15].some((d) => days < d && 前の日数 >= d);
+          if (a.food <= 0) {
+            if (月替 || 前の日数 > 0) events.push(`${a.在陣 ? "在陣中" : "進軍中"}の軍の兵糧が尽きた。士気と兵が落ちている。`);
+          } else if (days < 45 && (!十日 || 割った)) {
+            events.push(`${a.在陣 ? "在陣中" : "進軍中"}の軍の兵糧が残り約${days}日分。補給が切れかけている。`);
+          }
         }
-        if (a.food <= 0) { a.food = 0; a.men = Math.round(a.men * 0.96); }
+        if (a.food <= 0) { a.food = 0; a.men = Math.round(a.men * 0.96 ** 刻); }
         /* 在陣の軍は「着いた軍」ではない。もう着いて、留まっている。
            ここへ入れると毎月あらためて着陣の始末が回り、同じ城を何度も
            攻め落とすことになる。 */
         if (a.path.length === 1 && !a.sieging && !a.在陣) arrivals.push(a);
+      }
+      /* 下知で引き返した軍が着いた。軍を解き、兵と将と米を城へ戻す（帰った城が囲まれていれば、着いた軍として囲みを衝く） */
+      for (const a of 十日 ? arrivals.filter((x) => x.帰陣) : []) {
+        const 文 = 帰陣させる(s, a);
+        if (文) { events.push(文); arrivals.splice(arrivals.indexOf(a), 1); } else delete a.帰陣;
       }
       /* 討たれた軍を落とす。囲みも一緒に落とさねば、幽霊の軍を指した囲みが
          残り、その城はいつまでも囲まれた扱いになる。 */
@@ -1010,6 +1082,33 @@ export function advanceMonth(prev, g) {
         s.sieges = (s.sieges || []).filter((x) => !討.has(x.armyId));
         s.pendingArrivals = (s.pendingArrivals || []).filter((id) => !討.has(id));
       }
+      /* 支度を終えた軍が発ったことを伝える（キャンペーン。他家の軍と、遊ぶ側の軍）。支度のあいだは、狙われた家への急報の
+         ほかには伝えない（下の 危急の報せ） */
+      for (const a of 発つ軍) {
+        if (a.dead || !a.target) continue;
+        if (!auto(a.faction)) {
+          events.push(`${城の名(a.at)}の軍${fmt(a.men)}人が支度を終え、${城の名(a.target)}へ向けて発った（${着く見込み(a)}）。`);
+          continue;
+        }
+        const 城 = a.relief && a.後詰の陣 && s.castles.find((c2) => c2.id === a.relief);
+        if (城) {
+          const 文 = 後詰の報せ(a.faction, 城, a, a.後詰の陣, 着くまでの刻み(s, a));
+          s.chronicle.push({ y: s.year, m: s.month, text: 文 });
+          if (s.armies.some((x) => x.target === 城.id && !x.在陣 && x.faction === s.player && !援けに着く(s, x, 城))) events.push(`【物見】${文}`);
+        } else if (a.aid) continue;                          // 寄騎は、向かわせたときに伝えてある
+        else if (a.at !== a.from) s.chronicle.push({ y: s.year, m: s.month, text: 陣を払う文(a) });
+        else if (月替) events.push(出陣の文(a));
+        else {
+          /* 十日と二十日に発ったよその家の軍は、その日の窓では報せず、月の初めの報せにまとめて載せる。どこかの家が毎回のように
+             発つので、窓がそのたびに開いて煩わしかった（自家と味方に関わるものは、急報と使者が別に報せる）。発った日を頭に添える。
+             戦国記には、この月で残す */
+          const 文 = 出陣の文(a);
+          s.chronicle.push({ y: s.year, m: s.month, text: 文 });
+          s.よその報せ = [...(s.よその報せ || []), `${先の日(0)}、${文}`];
+        }
+      }
+      /* 敵の軍が着いた城で、まだ支度をしていた軍は、出るのをやめて城を守る（war.js 支度を解いて守る） */
+      for (const 文 of 支度を解いて守る(s, arrivals)) events.push(文);
       // 同じ拠点へ着いた本隊と援軍は合流する（GDD 7.3 集結）
       for (const a of [...s.armies]) {
         if (a.aid == null || a.path.length > 1) continue;
@@ -1089,6 +1188,8 @@ export function advanceMonth(prev, g) {
       }
       /* 盟友からの援軍の要請は、月送りの終いに立てる（下の【急報】と同じ所。core/engun.js 援軍の求めを立てる） */
 
+      /* ---------------- 政務の段（身代金・捕虜・寿命）。月が替わるときだけ ---------------- */
+      if (月替) {
       // 相手方から身代金の申し出。こちらが捕らえている武将について月ごとに起こりうる。
       for (const q of s.generals) {
         if (!q.captive || q.captive.by !== s.player || s.ransomOffer) continue;
@@ -1203,6 +1304,8 @@ export function advanceMonth(prev, g) {
           if (q.faction === s.player) events.push(`${q.name}が病没した（${a}歳）。`);
         }
       }
+      }
+      /* ---------------- 政務の段ここまで ---------------- */
       // 城を失った家の軍が残っていれば散らす。
       // 滅んだはずの家が城を攻めてくることのないように。
       for (const fid of [...new Set(s.armies.map((a) => a.faction))]) {
@@ -1220,6 +1323,8 @@ export function advanceMonth(prev, g) {
         s.sieges = s.sieges.filter((x) => s.armies.some((a3) => a3.id === x.armyId));
         s.campaigns = (s.campaigns || []).filter((x) => x.faction !== fid);
       }
+      /* ---------------- 政務の段（官位・橋・一揆・仕官）。月が替わるときだけ ---------------- */
+      if (月替) {
       // 官位。五畿を制した者は朝廷より高官に叙せられる（GDD 12.5）
       for (const fid of Object.keys(s.factions)) {
         if (!s.castles.some((c) => c.faction === fid)) continue;
@@ -1368,6 +1473,8 @@ export function advanceMonth(prev, g) {
             text: `捕虜の${q.name}が${s.factions[q.faction].name}に仕えた${旧 ? `（旧${旧}）` : ""}。` });
         }
       }
+      }
+      /* ---------------- 政務の段ここまで ---------------- */
       // 他家も寄騎を出す。一城の兵だけでは堅い城は落ちない。
       for (const a of s.armies) {
         if (!auto(a.faction) || a.aid) continue;
@@ -1395,13 +1502,13 @@ export function advanceMonth(prev, g) {
           for (const t2 of take) t2.at = null;
           const tk = rosterTake(c2.rost || newRoster(c2.local + send, `loc-${c2.id}`), send);
           c2.rost = tk.rest;
-          s.armies.push({
+          s.armies.push(支度を付ける(s, {
             id: 軍の名(s, "r"), faction: a.faction, from: c2.id,
             gens: take.map((x) => x.id), local: send, localTrain: c2.localTrain, rost: tk.taken,
             men: send + take.reduce((t2, x) => t2 + x.retinue, 0), at: c2.id,
             path: 道, prog: 0, food: Math.round(send * 0.6),
             target: a.target, aid: a.faction,
-          });
+          }));
           sent += send;
         }
         if (sent > 0) s.chronicle.push({ y: s.year, m: s.month,
@@ -1442,21 +1549,22 @@ export function advanceMonth(prev, g) {
            キャンペーンで遊ぶ側の囲みを月送りが捌かないのと同じ）。主人公が留守の城は、これまでどおり月送りが捌く */
         if (s.風雲 && (風雲の主の軍か(s, bes) || 風雲の主の籠る城か(s, cs))) continue;
         // 試走では自家の包囲も自動で進める
-        sg2.months = (sg2.months || 0) + 1;
-        /* 付城（core/tsukejiro.js）。二月囲んで落ちなければ、蓄えのある寄せ手は付城を築く。
-           賽は振らない（振れば他の出来事の目がずれる） */
+        囲みを進める(s, sg2);
+        const 囲みの間 = 十日 ? 囲みの長さ(s, sg2) : `${sg2.months}ヶ月`;
+        /* 付城（core/tsukejiro.js）。二月囲んで落ちなければ、蓄えのある寄せ手は付城を築く（金は、ひと月ぶんの四倍より多く
+           持つときだけ）。賽は振らない（振れば他の出来事の目がずれる） */
         if (sg2.months >= 2 && (sg2.付城 || 0) < 付城の限り && 付城を築けるか(s, sg2, bes).ok
-          && (s.factions[bes.faction] || {}).gold > 付城の手間(bes) * 4) {
+          && (s.factions[bes.faction] || {}).gold > 付城の手間(s, bes) * 4 * 月の刻み(s)) {
           const r = 付城の普請(s, sg2, bes);
           if (r.ok && r.成) s.chronicle.push({ y: s.year, m: s.month,
             text: `${s.factions[bes.faction].name}が${cs.name}の囲みに付城を築いた（${r.数}つ目）。` });
         }
         // 囲みが長引けば城は痩せる。守り手が回復し続けて落ちない、という膠着を防ぐ。
         if (sg2.months >= 3) {
-          cs.def = Math.max(10, cs.def - 1.5);
-          cs.localTrain = Math.max(25, cs.localTrain - 1.5);
-          cs.local = Math.max(0, cs.local - Math.round(cs.local * 0.03));
-          if (sg2.months >= 6 && Math.random() < 0.12) {
+          cs.def = Math.max(10, cs.def - 1.5 * 刻);
+          cs.localTrain = Math.max(25, cs.localTrain - 1.5 * 刻);
+          cs.local = Math.max(0, cs.local - Math.round(cs.local * 0.03 * 刻));
+          if (sg2.months >= 6 && Math.random() < 刻みの目(s, 0.12)) {
             const turn = s.generals.filter((x) => x.at === cs.id && x.faction === cs.faction && !x.captive && !x.lord)
               .sort((a2, b2) => (a2.loyal || 60) - (b2.loyal || 60))[0];
             if (turn && (turn.loyal || 60) < 55) {
@@ -1470,32 +1578,32 @@ export function advanceMonth(prev, g) {
         const dMen2 = cs.local + dg2.reduce((a, x) => a + x.retinue, 0);
         /* 囲みに並ぶ他家の加勢（core/engun.js。キャンペーンだけ）。囲む軍と同じだけ食い、強攻にも加わって同じ割で損を負う */
         const 加勢 = 囲みの加勢ら(s, cs), 寄せ手の兵 = 加勢.reduce((t, a) => t + a.men, bes.men);
-        /* 預けた城が囲まれていることは、毎月知らせる。任せたからといって
-           黙っていては、気づいたときには落ちている。 */
-        if (守りを任せた囲み) {
+        /* 預けた城が囲まれていることは、毎月知らせる（キャンペーンは囲まれた初めと、月の変わり目）。
+           任せたからといって黙っていては、気づいたときには落ちている。 */
+        if (守りを任せた囲み && (月替 || 囲みの刻み(s, sg2) === 1)) {
           const 守旗0 = 守りの寄親(s, cs);
           events.push(`【方面軍】${cs.name}が${s.factions[bes.faction].name}に囲まれている`
-            + `（${守旗0 ? 守旗0.name : "方面軍"}の受け持ち・囲み${sg2.months}ヶ月`
+            + `（${守旗0 ? 守旗0.name : "方面軍"}の受け持ち・囲み${囲みの間}`
             + `／城方${fmt(dMen2)}人・寄せ手${fmt(寄せ手の兵)}人）。`);
         }
         // 兵糧を削り、頃合いを見て攻めかかる。付城があれば兵糧の入る道が細り、減りが速い
         /* 囲みの食い（core/kakomi.js）。采配どうしの囲みの締めは六割とみて、付城の締めを足す */
-        cs.food = Math.max(0, cs.food - 囲みの食い(cs, 0.6 + 付城の締め(sg2)));
-        cs.min = Math.max(0, cs.min - 5);
-        bes.food -= Math.round(bes.men * 0.09);
-        for (const a of 加勢) a.food = Math.max(0, (a.food || 0) - Math.round(a.men * 0.09));
+        cs.food = Math.max(0, cs.food - Math.round(囲みの食い(cs, 0.6 + 付城の締め(sg2)) * 刻));
+        cs.min = Math.max(0, cs.min - 5 * 刻);
+        bes.food -= Math.round(bes.men * 0.09 * 刻);
+        for (const a of 加勢) a.food = Math.max(0, (a.food || 0) - Math.round(a.men * 0.09 * 刻));
         /* 城が開くのは兵糧が尽きたときだけ（民心では開かない。ui/MapScreen.jsx 兵糧攻めのひと月） */
         if (cs.food <= 0) {
           const 守旗 = 守りを任せた囲み ? 守りの寄親(s, cs) : null;
           sackCastle(s, cs, bes, false);
           if (守旗) {
             events.push(`【方面軍】${cs.name}は兵糧が尽きて開き、${s.factions[bes.faction].name}の手に渡った`
-              + `（${守旗.name}の受け持ち・囲み${sg2.months}ヶ月）。`);
+              + `（${守旗.name}の受け持ち・囲み${囲みの間}）。`);
           }
           if (旗頭に任せた囲み) {
             const 旗4 = s.generals.find((x) => x.id === bes.旗頭);
             events.push(`【方面軍】${cs.name}は兵糧が尽きて開いた（${旗4 ? 旗4.name : "方面軍"}の差配・`
-              + `囲み${sg2.months}ヶ月）。手勢${fmt(bes.men)}人はそのまま城下に在陣する。`);
+              + `囲み${囲みの間}）。手勢${fmt(bes.men)}人はそのまま城下に在陣する。`);
           }
           continue;
         }
@@ -1512,8 +1620,8 @@ export function advanceMonth(prev, g) {
           }
           continue;
         }
-        /* 数で押せるなら強攻する（城方の三.五倍以上。core/kakomi.js 強攻に出るか）。月に一度だけ尋ねるので、同じ城への
-           強攻は月に一度までになる。落ちるかどうかは、盤の上の城攻めと同じ見込みで決める（同じ 強攻の見込み）。
+        /* 数で押せるなら強攻する（城方の三.五倍以上。core/kakomi.js 強攻に出るか）。同じ城への強攻は、前の強攻から
+           三十日をあける（core/toki.js）。落ちるかどうかは、盤の上の城攻めと同じ見込みで決める（同じ 強攻の見込み）。
            もとは二.七倍を超えれば月に四割五分の目で、さらに前は一.六倍で攻めかかっていた。一.六倍のころは、そのたびに
            城兵を四割ずつ削って、百五十を割れば落としていた――一.六倍の寄せ手が、数か月のうちに
            どの城も落とせた。損は、落とせば寄せ手が一割から一割八分、しくじれば一割五分から二割三分
@@ -1527,7 +1635,8 @@ export function advanceMonth(prev, g) {
            地図画面が城の盤を開いて主人公を足軽として出す（ui/MapScreen.jsx 風雲の城攻め）。攻めかかる目安は
            二倍のまま（core/kakomi.js 盤で戦う強攻の比） */
         const 盤で戦う = !!s.風雲 && 風雲の城攻めか(s, bes, cs);
-        if (強攻に出るか(s, 押す比, !!cs.出城, 盤で戦う)) {
+        if (強攻に出るか(s, 押す比, !!cs.出城, 盤で戦う, sg2)) {
+          強攻を記す(s, sg2);
           if (盤で戦う) {
             s.風雲の城攻め = [...(s.風雲の城攻め || []), { castleId: cs.id, armyId: bes.id }];
             continue;
@@ -1548,12 +1657,12 @@ export function advanceMonth(prev, g) {
             const 守旗2 = 守りの寄親(s, cs);
             events.push(`【方面軍】${cs.name}が寄せ手を受けた`
               + `（${守旗2 ? 守旗2.name : "方面軍"}の受け持ち／城方${fmt(dL)}人・寄せ手${fmt(aL)}人を失う`
-              + `／囲み${sg2.months}ヶ月）。`);
+              + `／囲み${囲みの間}）。`);
           }
           if (旗頭に任せた囲み) {
             const 旗2 = s.generals.find((x) => x.id === bes.旗頭);
             events.push(`【方面軍】${旗2 ? 旗2.name : "方面軍"}が${cs.name}へ攻めかかった`
-              + `（味方${fmt(aL)}人・城方${fmt(dL)}人を失う／囲み${sg2.months}ヶ月）。`);
+              + `（味方${fmt(aL)}人・城方${fmt(dL)}人を失う／囲み${囲みの間}）。`);
           }
           if (落ちる) {
             const 守旗3 = 守りを任せた囲み ? 守りの寄親(s, cs) : null;
@@ -1578,7 +1687,7 @@ export function advanceMonth(prev, g) {
            采配同士の囲みは六十とみて、付城の締めを足す */
         const enc = (sg2.enc == null ? 60 + 付城の締め(sg2) * 100 : sg2.enc) / 100;
         if (enc > 0.75) continue;                       // 固く囲まれていれば入れない
-        if (Math.random() > 0.55 * (1 - enc)) continue;
+        if (Math.random() > 刻みの目(s, 0.55 * (1 - enc))) continue;
         const from = s.castles.filter((c2) => c2.faction === cs.faction && c2.id !== cs.id && !風雲の主の城か(s, c2))
           .map((c2) => ({ c2, p: 軍の道(s, c2.faction, c2.id, cs.id) })).filter((x) => x.p)
           .sort((a, b) => a.p.length - b.p.length)[0];
@@ -1592,16 +1701,22 @@ export function advanceMonth(prev, g) {
         from.c2.local -= send;
         for (const t of take) t.at = null;
         const rid = 軍の名(s, "f");
-        s.armies.push({
+        const 後 = 支度を付ける(s, {
           id: rid, faction: cs.faction, from: from.c2.id, gens: take.map((x) => x.id),
           local: send, localTrain: from.c2.localTrain,
           rost: (() => { const tk = rosterTake(from.c2.rost || newRoster(from.c2.local + send, `loc-${from.c2.id}`), send); from.c2.rost = tk.rest; return tk.taken; })(),
           men: send + take.reduce((a, x) => a + x.retinue, 0), at: from.c2.id,
           path: from.p, prog: 0, food: Math.round(send * 0.6), target: cs.id, relief: cs.id,
         });
+        s.armies.push(後);
         sg2.relief = rid;
-        events.push(`${s.factions[cs.faction].name}が${cs.name}へ後詰を差し向けた（${from.c2.name}より${fmt(send)}人）。`);
+        /* キャンペーンの他家の後詰は、発ったときに伝える（上の 発つ軍） */
+        if (十日 && auto(cs.faction)) 後.後詰の陣 = "二陣";
+        else events.push(`${s.factions[cs.faction].name}が${cs.name}へ後詰を差し向けた（${from.c2.name}より${fmt(send)}人`
+          + `${十日 ? `・${着く見込み(後)}` : ""}）。`);
       }
+      /* ---------------- 政務の段（他家の内政・預けた城の内政・惣無事令・天下分け目）。月が替わるときだけ ---------------- */
+      if (月替) {
       /* 他家も国を治める。捨て置くと兵も石高も増えず、天下の形がいつまでも動かない。
 
          遊ぶ側の城のうち、差配を寄親に預けたものも同じ手で治める（GDD 6.4）。
@@ -1870,6 +1985,8 @@ export function advanceMonth(prev, g) {
           if (s.分け目 && (s.分け目.挑 === s.player || s.分け目.受 === s.player)) events.push(t);
         } });
       }
+      }
+      /* ---------------- 政務の段ここまで ---------------- */
       /* 済んだ号令を片づける。的が落ちたか、参陣の軍が尽きれば終わりである。 */
       for (const q of 済んだ号令を片づける(s)) {
         if (q.主 !== s.player) continue;
@@ -1918,7 +2035,12 @@ export function advanceMonth(prev, g) {
         return v;
       };
       const 天下の道 = new Map();
+      /* 新しい戦を考えるのは、キャンペーンでは家ごとに月に一度、一日・十日・二十日のうちの決まった日（core/toki.js 考える旬）。
+         どの家も同じ日に兵を立てると、急報が月の初めに重なる。攻められたときの手当て（援軍・後詰）は、どの家も十日ごと */
+      const 次の旬 = (始旬 + 1) % 月の旬数;
+      const 考える日か = (id) => !十日 || 考える旬(id) === 次の旬;
       for (const fid2 of Object.keys(s.factions)) {
+        if (!考える日か(fid2)) continue;
         if (!s.castles.some((c) => c.faction === fid2)) continue;
         const 状 = いまの段(s, fid2, { 旗の下か: 旗の下判じ });
         if (状 && !状.志なし) 天下の道.set(fid2, 状);
@@ -1932,7 +2054,7 @@ export function advanceMonth(prev, g) {
         return n <= 2 ? 12 : n <= 4 ? 8 : n <= 8 ? 3 : 0;
       };
       for (const fid of Object.keys(s.factions)) {
-        if (!auto(fid)) continue;
+        if (!auto(fid) || !考える日か(fid)) continue;
         /* 一度に出せる軍の数は、家の大きさで決まる（GDD 7.2）。
 
            もとは「軍が一つでも出ていれば次は出さない」であった。十六城の大身も
@@ -2192,6 +2314,7 @@ export function advanceMonth(prev, g) {
             men: localSend + take.reduce((a, x) => a + x.retinue, 0),
             at: c.id, path: 攻め道, prog: 0, food: 糧, target: cand.id,
           };
+          支度を付ける(s, 軍);                                // キャンペーンは十日の支度のうえで発つ（遠い城の兵を待つなら、下でさらに延びる）
           for (const t of take) t.at = null;
           c.food = Math.max(0, c.food - 糧);
           /* 近隣の城から兵を寄せ、一手にまとめて出す（各個撃破を避ける）。
@@ -2252,9 +2375,8 @@ export function advanceMonth(prev, g) {
           if (先に出た > 0) 軍.本隊 = true;            // 先手の後を追う本隊
           軍.要り = 要る; 軍.的の守 = foeMen2;          // 発ったときの見立て（報せと検めのため）
           s.armies.push(軍);
-          events.push(`${s.factions[fid].name}が${c.name}より出陣。${cand.name}を目指す`
-            + `${先手 ? "（先手。城に陣を張る軍を野で削り、本隊を待つ）" : ""}。`
-            + (寄.length ? `（${寄.map((q) => q.城.name).join("・")}より${fmt(寄.reduce((a2, q) => a2 + q.兵, 0))}人が加わる）` : ""));
+          /* キャンペーンでは、支度のあいだは狙われた家にだけ急報が届く（下の 危急の報せ）。発ったことは、発つ日に伝える（上の 発つ軍） */
+          if (!十日) events.push(出陣の文(軍));
           /* 出せる軍の数に届くまで、次の城から別の城へ向ける軍を立てる */
           if (s.armies.filter((a2) => a2.faction === fid && !a2.aid).length >= 出せる軍の数(s, fid)) break;
           continue;
@@ -2300,8 +2422,8 @@ export function advanceMonth(prev, g) {
         /* 城を救いに来た後詰（城を救う援軍を出す）は、その城が危ういあいだは陣を払わない。
            敵がまだ向かっているのに解いては、集めた意味が無い */
         if (城が危ういか(s, a.faction, 陣.id)) { a.在陣待ち = 0; continue; }
-        a.在陣待ち = (a.在陣待ち || 0) + 1;
-        if (a.在陣待ち < 2) continue;                 // 落とした月に発つのは慌ただしい
+        a.在陣待ち = (a.在陣待ち || 0) + 1;                // 待った刻みの数
+        if (a.在陣待ち <= 月の刻み(s)) continue;      // 落としてひと月のうちに発つのは慌ただしい
         const 将 = (a.gens || []).map((id) => s.generals.find((x) => x.id === id)).filter(Boolean);
         // 一　手近な敵城。落とせる見込みがあれば攻め寄せる
         let 次 = null;
@@ -2319,8 +2441,8 @@ export function advanceMonth(prev, g) {
         if (次) {
           a.在陣 = null; a.在陣待ち = 0; a.relief = null; a.target = 次.x.id; a.path = 次.道; a.prog = 0;
           a.at = 次.道[0]; a.sieging = false; a.reinforced = false;
-          s.chronicle.push({ y: s.year, m: s.month,
-            text: `${陣.name}の在陣を払い、${s.factions[a.faction].name}の軍が${次.x.name}へ向かう。` });
+          支度を付ける(s, a);
+          if (!十日) s.chronicle.push({ y: s.year, m: s.month, text: 陣を払う文(a) });
           continue;
         }
         // 二　足下の守りが薄ければ、そのまま城に入る
@@ -2367,8 +2489,11 @@ export function advanceMonth(prev, g) {
           events.push(u.fid === s.player ? "天下が定まった。この地に並ぶ者はない。" : `${nm}がこの地を統べた。`);
         }
       }
-      s.month++;
-      if (s.month > 12) {
+      /* 時を進める。キャンペーンは十日（一日→十日→二十日→翌月一日）、風雲モードはひと月 */
+      改めた = true;
+      if (十日) s.旬 = 次の旬;
+      if (月替) s.month++;
+      if (月替 && s.month > 12) {
         s.month = 1; s.year++;
         // 元服。幼き当主が十五に達すれば、後見が解ける（GDD 6.6）
         for (const q of s.generals) {
@@ -2465,7 +2590,7 @@ export function advanceMonth(prev, g) {
          寄騎を多く預けた寄親ほど危うい。忠誠七十を保てば起きないので、
          褒賞・加増・寄騎を減らす、という手が効く。段を踏ませ、いきなりは
          起こさない――手が打てたのに打たなかった不幸だけが物語になる。 */
-      for (const fid2 of Object.keys(s.factions)) {
+      for (const fid2 of 月替 ? Object.keys(s.factions) : []) {
         const 起 = 謀反の見回り(s, fid2, {
           告げる: (t) => {
             s.chronicle.push({ y: s.year, m: s.month, text: t });
@@ -2534,12 +2659,13 @@ export function advanceMonth(prev, g) {
             && !underMyBanner(s, a.faction, s.player) && !atPeace(s, s.player, a.faction));
           if (!囲 && !迫.length) continue;
           const 寄せ手 = 囲 ? (s.armies.find((a) => a.id === 囲.armyId) || null) : null;
-          const 月 = 囲 ? 0
-            : Math.min(...迫.map((a) => Math.max(1, marchMonthsOf(a.path || []) || 1)));
-          危うい城.push({ c: c2, 囲, 寄せ手, 迫, 月,
+          /* 着くまでの刻み（キャンペーンは十日ごと、支度の残りも数える。風雲モードは月ごと） */
+          const 刻数 = 囲 ? 0
+            : Math.min(...迫.map((a) => (十日 ? 着くまでの刻み(s, a) : Math.max(1, marchMonthsOf(a.path || []) || 1))));
+          危うい城.push({ c: c2, 囲, 寄せ手, 迫, 刻: 刻数,
             敵兵: (寄せ手 ? 寄せ手.men : 0) + 迫.reduce((t, a) => t + a.men, 0) });
         }
-        危うい城.sort((a, b) => a.月 - b.月 || b.敵兵 - a.敵兵);
+        危うい城.sort((a, b) => a.刻 - b.刻 || b.敵兵 - a.敵兵);
         /* 後詰を一手立てる。立てられたら真を返す。 */
         const 後詰を立てる = (危) => {
           const 要 = Math.max(700, Math.round(危.敵兵 * 0.8));
@@ -2566,25 +2692,27 @@ export function advanceMonth(prev, g) {
               men: loc + take.reduce((t, x) => t + x.retinue, 0), at: c2.id,
               path: 道, prog: 0, food: 糧, target: 危.c.id, relief: 危.c.id, 旗頭: 旗.id };
             for (const t of take) t.at = null;
-            /* 一城だけでは後詰にならない。近隣の受け持ちからも寄せる。 */
-            const 寄 = 近隣から兵を寄せる(s, s.player, c2, a2, { 道: 軍の道, 限り: 3, 歩: 4, 要る: 要,
+            支度を付ける(s, a2);
+            /* 一城だけでは後詰にならない。近隣の受け持ちからも寄せる。まだ囲まれていない城なら、敵が着くまでに
+               間に合う支度で済む城から寄せる（間に合わぬときも、十日の支度で済む城からは寄せる） */
+            const 支度の限り = 危.囲 ? Infinity : Math.max(1, 危.刻 - 道の刻み(s, 道, s.player));
+            const 寄 = 近隣から兵を寄せる(s, s.player, c2, a2, { 道: 軍の道, 限り: 3, 歩: 4, 要る: 要, 支度の限り,
               選べる: (x) => 受けの城.has(x.id) && x.id !== 危.c.id });
             s.armies.push(a2);
             if (危.囲) 危.囲.relief = a2.id;
-            const 月 = Math.max(1, marchMonthsOf(道) || 1);
             const 敵名 = 危.寄せ手 ? (s.factions[危.寄せ手.faction] || {}).name
               : (s.factions[(危.迫[0] || {}).faction] || {}).name || "寄せ手";
             events.push(`【方面軍】${旗.name}が${危.c.name}へ後詰を差し向けた`
               + `（${c2.name}より${fmt(a2.men)}人`
               + `${寄.length ? `・${寄.map((q) => q.城.name).join("・")}より加勢` : ""}`
-              + `／およそ${月}ヶ月）。${危.c.name}は${敵名}の`
+              + `／${着く見込み(a2)}）。${危.c.name}は${敵名}の`
               + `${fmt(危.敵兵)}人に${危.囲 ? "囲まれている" : "迫られている"}。`);
             return true;
           }
           return false;
         };
         for (const 危 of 危うい城) {
-          if (危.月 > 2) continue;                        // まだ遠い。手を割かない
+          if (危.刻 > 2 * 月の刻み(s)) continue;          // まだ遠い（二月より先）。手を割かない
           /* すでに救いの手が向かっているなら、重ねて出さない。 */
           if ((s.armies || []).some((a) => a.faction === s.player && a.relief === 危.c.id)) continue;
           if (危.囲 && 危.囲.relief) continue;
@@ -2603,8 +2731,8 @@ export function advanceMonth(prev, g) {
         for (const a of 手勢()) {
           if (!a.在陣 || a.sieging || a.target) continue;
           if (a.relief && 危うい城.some((x) => x.c.id === a.relief)) { a.在陣待ち = 0; continue; }
-          a.在陣待ち = (a.在陣待ち || 0) + 1;
-          if (a.在陣待ち <= 3) continue;
+          a.在陣待ち = (a.在陣待ち || 0) + 1;              // 待った刻みの数
+          if (a.在陣待ち <= 3 * 月の刻み(s)) continue;
           const 陣 = s.castles.find((c2) => c2.id === a.在陣);
           const 兵 = a.men, 帰 = withdrawArmy(s, a);
           if (帰) events.push(`【方面軍】${陣 ? 陣.name : "陣"}の在陣が長く、用も無いので${旗.name}は陣を払った`
@@ -2621,7 +2749,10 @@ export function advanceMonth(prev, g) {
 
            預かる国の数で手数を決める。一国二国なら一手、三国四国で二手、五国から
            三手までとする。後詰は手数のうちに数えない――守りは攻めの都合で止める
-           ものではないからである。 */
+           ものではないからである。
+
+           キャンペーンでは、攻めを考えるのは旗頭ごとに月に一度（core/toki.js 考える旬）。守りは上のとおり十日ごと */
+        if (!考える日か(旗.id)) continue;
         const 手数 = Math.min(3, 1 + Math.floor(Math.max(0, 受.length - 1) / 2));
         const 任せ = 旗頭に任せきりか(s, 旗, 旗頭の的家);
         /* いま攻めに出ている手。後詰（relief）と、在陣して次を待つ手は数えない。 */
@@ -2675,7 +2806,7 @@ export function advanceMonth(prev, g) {
                  軍も寄せる前に戻す（寄せを返す は城の側だけを戻す）。戻さねば、揃わぬ月に寄せた兵と
                  将が、そのあと陣を払うときに在陣の軍の帰り先へまとめて入ってしまう */
               const 寄せる前 = { local: 在.local, men: 在.men, food: 在.food, rost: 在.rost, gens: 在.gens,
-                出どころ: 在.出どころ ? [...在.出どころ] : undefined };
+                支度: 在.支度, 出どころ: 在.出どころ ? [...在.出どころ] : undefined };
               const 寄 = 在.men < 望む兵
                 ? 近隣から兵を寄せる(s, s.player, 陣城, 在, { 道: 軍の道, 限り: 寄せ限り, 歩: 寄せ歩,
                   要る: 望む兵, 選べる: (x) => 受けの城.has(x.id) })
@@ -2689,18 +2820,19 @@ export function advanceMonth(prev, g) {
                 在.food = (在.food || 0) + 積;
                 在.在陣 = null; 在.在陣待ち = 0; 在.target = 的.id; 在.path = 道; 在.prog = 0;
                 在.sieging = false; 在.reinforced = false; 在.seaDone = false;
-                在.from = 陣城.id;
-                const 月 = Math.max(1, marchMonthsOf(道) || 1);
+                在.from = 陣城.id; 在.at = 陣城.id;
+                支度を付ける(s, 在);
                 events.push(`【方面軍】${旗.name}が${陣城.name}の陣を進め、${的.name}`
                   + `（${s.factions[的.faction].name}）へ向かう`
                   + `${寄.length ? `。${寄.map((q) => q.城.name).join("・")}より加勢` : ""}`
-                  + `／兵${fmt(在.men)}人・要り${fmt(要る兵)}人・およそ${月}ヶ月。`);
+                  + `／兵${fmt(在.men)}人・要り${fmt(要る兵)}人・${着く見込み(在)}。`);
                 return true;
               }
               if (寄.length) {
                 寄せを返す(寄);
                 Object.assign(在, 寄せる前);
                 if (!在.出どころ) delete 在.出どころ;
+                if (在.支度 == null) delete 在.支度;
               }
               if (!待ちを報せた) {
                 待ちを報せた = true;
@@ -2744,6 +2876,7 @@ export function advanceMonth(prev, g) {
             men: loc3 + take3.reduce((a, x) => a + x.retinue, 0), at: c2.id,
             path: 道, prog: 0, food: 糧3, target: 的.id, 旗頭: 旗.id,
           };
+          支度を付ける(s, 軍2);
           for (const t3 of take3) t3.at = null;
           const 蔵3 = c2.food;
           c2.food = Math.max(0, c2.food - 糧3);
@@ -2777,12 +2910,11 @@ export function advanceMonth(prev, g) {
           if (先手) 軍2.先手 = true;
           軍2.要り = 要る兵; 軍2.的の守 = 見2.守;
           s.armies.push(軍2);
-          const 月2 = Math.max(1, marchMonthsOf(道) || 1);
-          events.push(`【方面軍】${旗.name}が${c2.name}より出陣。${的.name}`
+          events.push(`【方面軍】${旗.name}が${c2.name}${十日 ? "で出陣の支度にかかった" : "より出陣"}。${的.name}`
             + `（${s.factions[的.faction].name}）を目指す`
             + `${先手 ? "（先手。城に陣を張る軍を野で削り、本隊を待つ）" : ""}`
             + `${寄.length ? `。${寄.map((q) => q.城.name).join("・")}より加勢` : ""}`
-            + `／兵${fmt(軍2.men)}人・要り${fmt(要る兵)}人・およそ${月2}ヶ月。`);
+            + `／兵${fmt(軍2.men)}人・要り${fmt(要る兵)}人・${着く見込み(軍2)}。`);
           return true;
           }
           return false;
@@ -2827,9 +2959,9 @@ export function advanceMonth(prev, g) {
           }
         }
       }
-      /* 旗頭は調略も差配する（GDD 6.4 / 11.2）。
+      /* 旗頭は調略も差配する（GDD 6.4 / 11.2）。月に一度。
          金は旗頭に預けた高から出る。方面の実入りに目盛りを掛けたものである。 */
-      for (const 旗 of s.generals.filter((g) => g.faction === s.player && g.役 === "旗頭" && !g.captive && !g.風雲の主)) {
+      for (const 旗 of s.generals.filter((g) => 月替 && g.faction === s.player && g.役 === "旗頭" && !g.captive && !g.風雲の主)) {
         const 高 = 旗頭の預け高(s, 旗, { 受け持ち: 旗頭の受け持ち });
         const 使 = (s.plots || []).filter((p) => p.旗頭 === 旗.id).length;
         if (使) continue;                                  // 一人一つ
@@ -2856,11 +2988,15 @@ export function advanceMonth(prev, g) {
       }
       /* 危急の報せ（GDD 7.4 / 9.2）。
 
-         自家の城へ敵の軍が向かっているなら、着く前に告げる。行軍はどれも
-         一月はかかるのだから、着いてから援軍を出しても間に合わない。
+         自家の城へ敵の軍が向かっているなら、着く前に告げる。着いてから援軍を出しても間に合わない。
          出すか出さぬかを決められるのは、いましかない。
 
-         着いた月に味方の援軍も着けば、城下の野戦になる（MapScreen の後詰の野戦）。 */
+         着いた月送りに味方の援軍も着けば、城下の野戦になる（MapScreen の後詰の野戦）。
+
+         キャンペーンでは、敵が支度を始めたときに告げる（遊ぶ側の申し出：「対象の家には準備の段階で急報として報告させる
+         ほうがいいですよね」）。敵の支度も援軍の支度も十日かかるので、発ってからの急報では、援軍が敵より十日遅れる。
+         兵の数は、発つ城を偵察してあるときだけ分かる（そうでなければ、発ったときに分かる）。告げるのは、支度を始めたときと
+         発ったときの二度。十日ごとに同じことを繰り返さない */
       if (!s.autoPlay) {
         s.危急 = [];
         for (const a of s.armies) {
@@ -2869,6 +3005,14 @@ export function advanceMonth(prev, g) {
           const c = s.castles.find((x) => x.id === a.target);
           if (!c || !underMyBanner(s, s.player, c.faction)) continue;
           if (援けに着く(s, a, c)) continue;                        // 援けに来る軍（従属・同盟の家や、主家の援軍）
+          if (十日) {
+            const 刻数 = 着くまでの刻み(s, a), 支度中 = 支度中か(a);
+            s.危急.push({ castleId: c.id, armyId: a.id, 家: a.faction, men: 敵の兵が分かるか(s, a) ? a.men : null,
+              月: Math.max(1, Math.ceil(刻数 / 月の刻み(s))), 刻: 刻数, 支度中, 元: a.at });
+            const 文 = 急報の文(s, a, c);
+            if (文) events.push(文);
+            continue;
+          }
           const 月 = Math.max(1, marchMonthsOf(a.path || []) || 1);
           s.危急.push({ castleId: c.id, armyId: a.id, 家: a.faction, men: a.men, 月 });
           events.push(`【急報】${c.name}へ${s.factions[a.faction].name}の軍${fmt(a.men)}人が向かっている`
@@ -2902,7 +3046,7 @@ export function advanceMonth(prev, g) {
             text: `${r.旗.name}が${r.城.name}に${r.将.name}を入れた。` });
         }
       }
-      s.orders = {};
+      if (月替) s.orders = {};
       使者を留める(s);                            // 水軍衆を誘っている使者は、成るまでその務めにかかりきりになる
       // 行き合いの野戦を控えている軍は、決着がつくまで城攻めに進ませない。
       // 退いた軍もここで落ちる。
@@ -2958,7 +3102,7 @@ export function advanceMonth(prev, g) {
            禄高は本領から出る。他家のものとなった城から己の身代が出てはならない。 */
         /* 旗の下が保てるか、月ごとに検め直す（GDD 12.1）。
            石高の比は結ぶ瞬間にしか見ていなかった。主が力を失えば旗は保てない。 */
-        for (const q of 旗の下を検め直す(s)) {
+        for (const q of 月替 ? 旗の下を検め直す(s) : []) {
           const 主名 = (s.factions[q.主] || {}).name, 下名 = (s.factions[q.下] || {}).name;
           const 文 = q.後 === "中立"
             ? `${下名}が${主名}の旗の下を離れ、自立した（${主名}の石高は${下名}の${q.比.toFixed(1)}倍に落ちていた）。`
@@ -2991,16 +3135,16 @@ export function advanceMonth(prev, g) {
         /* 年が改まれば、城の名も改まる（GDD 4.7）。稲葉山が岐阜に、黒川が若松に。 */
         /* 報せは events に積むだけでよい。月送りの締めで年代記へ流し込まれるので、
            ここで s.chronicle にも積むと同じ一行が二度並ぶ（実測：一五六七年の岐阜）。 */
-        for (const q of 城の名を改める(s, { 告げる: (t) => events.push(t) })) {
+        for (const q of 月替 ? 城の名を改める(s, { 告げる: (t) => events.push(t) }) : []) {
           /* 本拠や名指しの控えは id で持つので、名が変わっても壊れない。 */
           void q;
         }
         /* 人の名も年につれて改まる（GDD 4.7）。藤吉郎が秀吉に、元康が家康に。 */
-        武将の名を改める(s, { 告げる: (t) => events.push(t) });
+        if (月替) 武将の名を改める(s, { 告げる: (t) => events.push(t) });
         /* 家の尺（core/rank.js）。この月に上がった身分を控えてから、家の石高で尺を
            量り直す。城を取り、また失ったぶんは、ここで次の月の境に映る。役の繕いは
            改めた境で測るが、古参の身分は控えで据え置かれる。 */
-        for (const r of 家の尺を改める(s, { 恩賞: auto })) {
+        for (const r of 月替 ? 家の尺を改める(s, { 恩賞: auto }) : []) {
           /* 遊ぶ側の家の尺が一割上がるごとに知らせる。望む知行も身分の境も上がる。 */
           if (r.fid !== s.player) continue;
           const f = s.factions[r.fid];
@@ -3026,12 +3170,13 @@ export function advanceMonth(prev, g) {
            国主・旗頭に預けた城の空いた郡を埋める。遊ぶ側の直轄の城は遊ぶ側が任じる。
            寄親が任じたときだけ、遊ぶ側に知らせる。 */
         郡代を整える(s);
-        for (const r of 郡代を任ずる差配(s)) {
+        for (const r of 月替 ? 郡代を任ずる差配(s) : []) {
           if (r.寄親) events.push(`${r.x.name}が${r.郡.名}の郡代に任じられた（${r.寄親.name}の差配）。`);
         }
       }
       s.代替わり = [];
-      s.monthEvents = events;
+      s.monthEvents = 月替 ? [...(s.よその報せ || []), ...events] : events;
+      if (月替) delete s.よその報せ;
       /* 締めで年代記へ流す。ただし、すでにこの月の年代記に載っている一行は重ねない。
 
          報せの積み方は場所によって二通りある。年代記へ直に積んでから、遊ぶ側の
@@ -3055,4 +3200,19 @@ export function advanceMonth(prev, g) {
       }
       if (s.chronicle.length > 400) s.chronicle = s.chronicle.slice(-400);   // 古い記録は流す
       return s;
+}
+
+/* ひと月をまとめて送る。試験と、試走の道具（tools/）が使う。ゲームの画面は 時を進める を一度ずつ呼ぶ。
+
+   月が替わるまで進め、途中の報せもつなげて返す。遊ぶ人の返事を待つこと（街道での行き合い・船戦）が起きたら、
+   そこで止めて返す（もう一度呼べば、続きから月の終わりまで進む）。風雲モードは、もとより一度でひと月進む */
+export function advanceMonth(prev, g) {
+  let s = 時を進める(prev, g);
+  const 報せ = [...(s.monthEvents || [])];
+  while (いまの旬(s) !== 0 && !(s.clashes || []).length && !s.seaCall) {
+    s = 時を進める(s, g);
+    報せ.push(...(s.monthEvents || []));
+  }
+  s.monthEvents = 報せ;
+  return s;
 }

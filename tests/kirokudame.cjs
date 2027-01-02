@@ -50,6 +50,7 @@ const btn = (t) => [...document.querySelectorAll('button,.mbtn')]
   .find((b) => b.textContent.trim().includes(t) && !b.disabled);
 const click = async (el) => { await act(async () => { el.click(); }); await flush(); };
 const rc = async (t) => { const el = btn(t); if (!el) return false; await click(el); return true; };
+const { 送りの字, 送る } = require('./okuri.cjs');
 
 (async () => {
   const root = createRoot(document.getElementById('r'));
@@ -66,10 +67,10 @@ const rc = async (t) => { const el = btn(t); if (!el) return false; await click(
     await flush();
   }
   await rc('この勢力で開始'); await flush(); await flush();
-  確('盤に入れた', /次月へ/.test(txt()), txt().slice(0, 60));
+  確('盤に入れた', 送りの字(txt()), txt().slice(0, 60));
 
   /* 月を送る。自動の記録は収まらない。 */
-  await rc('次月へ'); await flush(); await flush(); await flush();
+  await 送る(rc); await flush(); await flush(); await flush();
   for (let i = 0; i < 20 && !/記録が収まらなかった/.test(txt()); i++) await flush();
 
   console.log('    ◇釦:', [...document.querySelectorAll('button,.mbtn')].filter(b=>!b.disabled).map(b=>b.textContent.trim()).slice(0,12).join(' / '));
