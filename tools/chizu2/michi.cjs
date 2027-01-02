@@ -4,6 +4,7 @@
    名を渡せばその街道だけ、渡さなければ、まだ無いものをすべて作る（途中で止めても、同じ命令で続きから）。
    名のある古戦場は koko.json に場所を書く（"城id--城id": { 経: 経度, 緯: 緯度, 名: "…", 出典: "…" }）。そのあたりを戦場にする
    （道筋が古戦場のそばを通れば、古戦場にいちばん近い道の上。離れていれば、古戦場を通る道筋に引き直す。michi.py）。
+   地図の道が決まった峠を通るのに、坂の安さだけで選んだ道筋がよそへ回るときは、"経由": [[経度, 緯度], …] で通す所を指す（戦場の所は、いつもの決まりで選ぶ）。
    環境 PY … numpy・scipy・Pillow・rasterio の入った python、HIKAE … 取り寄せたタイルの控えの置き場、DOUJI … 同時に走らせる数（既定 2） */
 const fs = require('fs'), os = require('os'), path = require('path'), { execFile } = require('child_process'), esbuild = require('esbuild');
 const 根 = path.join(__dirname, '../..'), 出 = path.resolve(process.argv[2] || ''), 名ら = process.argv.slice(3);
@@ -21,7 +22,7 @@ const 走る = (命, 引, 環) => new Promise((済) => execFile(命, 引, { env:
 let 番 = 0, 済数 = 0, 失数 = 0; const t0 = Date.now();
 async function 手() {
   for (;;) { const r = 的[番++]; if (!r) return; const 指 = 此処[r.名];
-    const A = await 走る(PY, [path.join(__dirname, 'michi.py'), 城道, 控, path.join(出, 'kaki'), r.a, r.b, r.名, ...(指 ? [String(指.経), String(指.緯)] : [])], {});
+    const A = await 走る(PY, [path.join(__dirname, 'michi.py'), 城道, 控, path.join(出, 'kaki'), r.a, r.b, r.名, ...(指 && 指.経 ? [String(指.経), String(指.緯)] : [])], { KEIYU: ((指 && 指.経由) || []).map((p) => p.join(',')).join(' ') });
     let 文 = A.文, 失 = A.失;
     if (!失) { const p = path.join(出, 'kaki', r.名 + '.kaki.json'), K = JSON.parse(fs.readFileSync(p, 'utf8')); K.水 = 1; if (指 && 指.名) K.所 = 指.名; fs.writeFileSync(p, JSON.stringify(K, null, 1));
       const B = await 走る(process.execPath, [path.join(__dirname, 'moto.cjs'), r.名], { TOKORO: path.join(出, 'kaki'), DESAKI: 出, HIKAE: 控, PY }); 文 += B.文; 失 = B.失; }

@@ -129,6 +129,20 @@ const 走らせる = async (s, 月数) => {
   return { st: JSON.parse(解す(raw)).state, 詰まり, 戦 };
 };
 
+/* 城下の野戦の勝ち負けは、賽の目で振れる。寄せ手の二倍の援軍でも、たまに負けて退く。
+   見たいのは勝ったあとの囲みの扱いなので、勝つまで賽を替える（四度まで）。負けた回は、囲みが続くことを見る。 */
+const 勝つまで = async (型, 月数) => {
+  const 負け = [];
+  for (let 回 = 1; ; 回++) {
+    const { s, 的 } = 盤を立てる(型);
+    const 果 = await 走らせる(s, 月数);
+    const 勝 = 果.st.chronicle.some((e) => e.text.includes(`${的.name}の囲みで`) && e.text.includes(`${s.factions[s.player].name}が勝った`));
+    if (勝 || 回 >= 4) return { 的, 負け, ...果 };
+    負け.push(果.詰まり === false && 果.st.sieges.some((x) => x.castleId === 的.id && x.armyId === '寄せ手')
+      && 果.st.chronicle.some((e) => e.text.includes(`${的.name}の囲みは続いている`)));
+  }
+};
+
 (async () => {
   let 咎 = 0;
   const 確 = (名, 可, 添 = '') => { console.log(`  ${可 ? '○' : '★'} ${名}${添 ? '　' + 添 : ''}`); if (!可) 咎++; };
@@ -151,8 +165,8 @@ const 走らせる = async (s, 月数) => {
 
   console.log('\n── 二　印の無い援軍が、囲まれた自家の城へ着く');
   {
-    const { s, 的 } = 盤を立てる('道中');
-    const { st, 詰まり, 戦 } = await 走らせる(s, 4);
+    const { 的, 負け, st, 詰まり, 戦 } = await 勝つまで('道中', 4);
+    if (負け.length) 確('援軍が負けた回は、囲みが続き、画面も詰まらない', 負け.every(Boolean), `${負け.length}回`);
     確('画面が詰まらない', !詰まり);
     確('囲みを衝く合戦が開いた', 戦);
     確('援軍が囲む敵と当たった', st.chronicle.some((e) => e.text.includes(`${的.name}の囲みで`)),
@@ -164,8 +178,8 @@ const 走らせる = async (s, 月数) => {
 
   console.log('\n── 三　すでに在陣している軍が、囲まれた城の後詰に立つ');
   {
-    const { s, 的 } = 盤を立てる('在陣');
-    const { st, 詰まり, 戦 } = await 走らせる(s, 4);
+    const { 的, 負け, st, 詰まり, 戦 } = await 勝つまで('在陣', 4);
+    if (負け.length) 確('援軍が負けた回は、囲みが続き、画面も詰まらない', 負け.every(Boolean), `${負け.length}回`);
     確('画面が詰まらない', !詰まり);
     確('在陣のまま眺めず、囲みを衝く合戦が開いた', 戦 && st.chronicle.some((e) => e.text.includes(`${的.name}の囲みで`)));
     確('寄せ手の囲みは解けた', !st.sieges.some((x) => x.castleId === 的.id && x.armyId === '寄せ手'));

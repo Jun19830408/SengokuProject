@@ -25,8 +25,11 @@ hamanoyakata funai funai oka 75 100 68 0
 hamanoyakata funai oka kumamoto 24 58 63 14
 hamanoyakata kumamoto hamanoyakata funai 0 23 0 7
 hikuma nagashino okazaki nagashino 83 100 85 100
+hikuma nagashino yoshida iinoya 39 52 72 56
 hikuma nagashino yoshida nagashino 83 100 75 100
-hikuma yoshida hikuma nagashino 0 64 0 66
+hikuma yoshida hikuma nagashino 0 63 0 65
+hikuma yoshida yoshida iinoya 38 51 72 56
+hirai hachigata fukaya hirai 0 30 100 72
 hirai kanayama maebashi fukaya 33 49 52 67
 hirai maebashi maebashi fukaya 63 100 22 0
 hitoyoshi izumi yatsushiro izumi 49 100 47 100
@@ -67,6 +70,8 @@ kagomori itajima kagomori jizogatake 0 23 0 9
 kakegawa futamata kakegawa hikuma 0 23 0 19
 kameyama_t yagami yagi yagami 31 100 25 100
 kamihirai odani kamihirai sawayama 0 34 0 31
+kamihirai odani yamamotoyama kamihirai 0 54 100 50
+kamihirai sawayama yamamotoyama kamihirai 0 31 100 68
 kanayama oshi kanayama fukaya 0 17 0 23
 kanazawa komatsu kanazawa torigoe 0 24 0 20
 kanazawa torigoe torigoe matsukura_h 76 100 9 0
@@ -151,8 +156,11 @@ odawara tamanawa tamanawa tsukui 55 100 31 0
 odawara tsukui tamanawa tsukui 40 100 43 100
 odawara tsukui tsukui iwadono 86 100 19 0
 ogaki odani kamihirai odani 70 100 41 100
+ogaki odani ogaki kamihirai 0 33 0 72
 ogaki odani ogaki sawayama 0 56 0 66
+ogaki odani yamamotoyama kamihirai 70 77 61 50
 ogaki sawayama kamihirai sawayama 92 100 87 100
+ogaki sawayama ogaki kamihirai 0 39 0 72
 ogaki sawayama sawayama yamamotoyama 92 100 15 0
 ojio wakasa ojio tenjinyama 0 28 0 28
 okazaki iwamura inuyama iwamura 82 100 79 100

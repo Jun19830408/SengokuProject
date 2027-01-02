@@ -32,7 +32,7 @@
         「木とか山とか、川、集落など大丈夫でしょうか？？」であった
 
    見本の元は tests/ba/（近江の湖岸 観音寺〜坂本、相模の海沿い 小田原〜玉縄、土佐の海沿い 香宗我部〜安芸、肥後の海沿い
-   八代〜出水、丹後の入り海 建部山〜宮津、尾張の平野 勝幡〜長島・勝幡〜那古野、周防の川岸 大内〜高嶺、安芸の山 桜尾〜鞍掛）。tools/chizu2/michi.cjs が作ったもの */
+   八代〜出水、丹後の入り海 建部山〜宮津、尾張の平野 勝幡〜長島・勝幡〜那古野、三河の峠の口 吉田〜井伊谷、周防の川岸 大内〜高嶺、安芸の山 桜尾〜鞍掛）。tools/chizu2/michi.cjs が作ったもの */
 const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
@@ -373,7 +373,7 @@ console.log('■ 十四、道と川のつながり');
 {
   const 近い = (P, x, y) => { let d = 1e9, 向 = 0; for (let i = 0; i + 1 < P.length; i++) { const [ax, ay] = P[i], dx = P[i + 1][0] - ax, dy = P[i + 1][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), e = Math.hypot(x - ax - dx * t, y - ay - dy * t); if (e < d) { d = e; 向 = Math.atan2(dy, dx); } } return [d, 向]; };
   const 揃う = (a, b, 差) => Math.abs(Math.sin(a - b)) < 差;
-  for (const [名, 元] of [['近江の湖岸', 湖], ['相模の海沿い', 海], ['尾張の平野', 元を読む('shobata--nagashima')], ['尾張の平野（勝幡から那古野）', 元を読む('shobata--nagoya')], ['丹後の入り海', 元を読む('takebeyama--miyazu')], ['土佐の海沿い', 元を読む('kosokabe--aki')], ['肥後の海沿い', 元を読む('yatsushiro--izumi')], ['周防の川岸', 元を読む('ouchi--takamine')], ['安芸の山', 元を読む('sakurao--kuragake')], ['山城の川向こう', 元を読む('shoryuji--tamonyama')], ['上野の合流', 元を読む('maebashi--fukaya')]]) {
+  for (const [名, 元] of [['近江の湖岸', 湖], ['相模の海沿い', 海], ['尾張の平野', 元を読む('shobata--nagashima')], ['尾張の平野（勝幡から那古野）', 元を読む('shobata--nagoya')], ['三河の峠の口（吉田から井伊谷）', 元を読む('yoshida--iinoya')], ['丹後の入り海', 元を読む('takebeyama--miyazu')], ['土佐の海沿い', 元を読む('kosokabe--aki')], ['肥後の海沿い', 元を読む('yatsushiro--izumi')], ['周防の川岸', 元を読む('ouchi--takamine')], ['安芸の山', 元を読む('sakurao--kuragake')], ['山城の川向こう', 元を読む('shoryuji--tamonyama')], ['上野の合流', 元を読む('maebashi--fukaya')]]) {
     const V = 組む(元, 9000, 8).場.実, 川 = V.川, 街道 = V.道, 小道 = V.野道 || [], 皆 = [...街道, ...小道], 内か = (x, y, 余) => x > 余 && y > 余 && x < V.FW - 余 && y < V.FH - 余, 端ら = (r) => [r.節[0], r.節[r.節.length - 1]];
     const 水辺 = (x, y) => [0, 1, 2, 3, 4, 5, 6, 7].filter((k) => { const X = x + Math.cos(k * Math.PI / 4) * 60, Y = y + Math.sin(k * Math.PI / 4) * 60; return 内か(X, Y, 1) && A.terrainAt(X, Y) === 'deep'; }).length >= 2;
     const 川尻 = 川.filter((r) => { const [x, y] = 端ら(r)[1]; return 内か(x, y, 40) && !川.some((o) => o !== r && 近い(o.節, x, y)[0] < o.幅 / 2 + 24) && !水辺(x, y); }).length;

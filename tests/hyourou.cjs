@@ -100,8 +100,10 @@ console.log('\n── 四　集結を待てば、同じ月に着く');
     let s = initState('oda');
     const 的 = s.castles.find((c) => c.faction === 'oda');
     const 出す城 = s.castles.filter((c) => c.faction === 'oda' && c.id !== 的.id).slice(0, 2);
+    /* 待つのは半年まで（三の「半年待ったら、もう待たない」）なので、待って揃うのは、七か月で着く城まで。
+       道を足すと、いちばん節の多い城が十二か月の中城城（琉球）に替わった。揃うはずの範囲から、いちばん遠い城を選ぶ。 */
     const 遠 = s.castles.filter((c) => c.faction !== 'oda')
-      .map((c) => ({ c, p: findPath(c.id, 的.id) })).filter((x) => x.p)
+      .map((c) => ({ c, p: findPath(c.id, 的.id) })).filter((x) => x.p && marchMonthsOf(x.p) <= 7)
       .sort((a, b) => b.p.length - a.p.length)[0];
     if (遠) { 遠.c.faction = 'oda'; 出す城.push(遠.c); }
     const 敵城 = s.castles.find((c) => c.faction !== 'oda');
