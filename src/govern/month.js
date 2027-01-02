@@ -1,5 +1,5 @@
 import { ambushChance } from "../core/ambush.js";
-import { 城を押す比, 強攻に出るか, 強攻の見込み, 囲みの食い, 攻めに積む糧, 蔵の限り } from "../core/kakomi.js";
+import { 城を押す比, 強攻に出るか, 強攻の見込み, 囲みの食い, 蔵の限り } from "../core/kakomi.js";
 import { 売値 } from "../data/market.js";
 import { 自立に入る城, 自立する } from "../core/jiritsu.js";
 import { 城の上がり, 大身の割, 蔵の目減り } from "../core/keizai.js";
@@ -35,6 +35,7 @@ import { 囲みの加勢ら, 急報の文, 援軍の求めを立てる, 援け�
 import { 支度を解いて守る, 囲みに加わる, 後続を引き揚げる, 攻めを控えるか, 集結を待つか, 側の名, 道を検め直す, resolveClash, restoreStrays, sackCastle, withdrawArmy, 将の無い軍を解く, 盤の乱れを繕う, 城なき家を片づける, 城に合流する, 軍を解く, 将を除く, 旗頭の陣を払う } from "./war.js";
 /* 道の上の軍と、支度中の軍への下知（キャンペーン。govern/gunrei.js） */
 import { 帰り先を検める, 帰陣させる } from "./gunrei.js";
+import { 小荷駄を進める, 小荷駄の采配 } from "./konida.js";
 import { 旗の下を狙う戦役を落とす } from "../core/state.js";
 import { houseAlive } from "../core/state.js";
 import { 忠誠 } from "../core/rank.js";
@@ -135,8 +136,7 @@ export function 近隣から兵を寄せる(s, fid, 発つ城, 軍, { 道, 限�
     const tk = rosterTake(x.rost || newRoster(x.local, `loc-${x.id}`), 地);
     x.rost = tk.rest;
     x.local -= 地;
-    /* 攻めの軍に加わる兵は、半年分の兵糧を持って来る（core/kakomi.js 攻めに積む糧）。後詰に加わる兵はもとのまま */
-    const 糧 = Math.max(0, Math.min(Math.round(x.food), Math.round((地 + (将 ? 将.retinue : 0)) * (軍.relief ? 0.6 : 攻めに積む糧(s)))));
+    const 糧 = Math.max(0, Math.min(Math.round(x.food), Math.round((地 + (将 ? 将.retinue : 0)) * 0.6)));
     x.food = Math.max(0, x.food - 糧);
     /* どの城から何人来たかを控える。解くときはその割で返す（GDD 7.3）。
        控えねば、寄せ集めた兵がことごとく本隊の出陣元に入り、呼ばれた城が
@@ -1514,6 +1514,8 @@ export function 時を進める(prev, g) {
         if (sent > 0) s.chronicle.push({ y: s.year, m: s.month,
           text: `${s.factions[a.faction].name}が${tgt.name}攻めへ寄騎${fmt(sent)}人を向かわせた。` });
       }
+      /* 小荷駄を進める（govern/konida.js。キャンペーンだけ）。着いた米で、この回の囲みをつなげるように、囲みより先に動かす */
+      if (十日) for (const 文 of 小荷駄を進める(s, 足取り)) events.push(文);
       // 他家の包囲を進める。放っておくと囲んだまま何年も動かない。
       for (const sg2 of [...s.sieges]) {
         const bes = s.armies.find((x) => x.id === sg2.armyId);
@@ -1678,6 +1680,8 @@ export function 時を進める(prev, g) {
           }
         }
       }
+      /* 兵糧の細った寄せ手（他家と旗頭）が、小荷駄を頼む（govern/konida.js） */
+      if (十日) for (const 文 of 小荷駄の采配(s, (_, a) => auto(a.faction) || !!a.旗頭)) events.push(文);
       // 後詰。囲みが緩ければ、城方の勢力が救援を差し向ける（GDD 9.2）
       for (const sg2 of s.sieges) {
         const cs = s.castles.find((x) => x.id === sg2.castleId);
@@ -2301,10 +2305,9 @@ export function 時を進める(prev, g) {
              かつては欲しいだけ引いていたので、城の兵糧が負に落ちた（巡検が
              鳥羽城で −491 石を拾った）。蔵にない米は持ち出せない。
              足りなければ、持てるだけ持って出る。 */
-          /* 攻めの軍には半年分を積む（core/kakomi.js 攻めに積む糧）。出すか出さないかの目安は、もとの量のまま
-             （一人あたり〇.六石の三割五分） */
-          const 糧 = Math.max(0, Math.min(Math.round(c.food), Math.round(send * 攻めに積む糧(s))));
-          if (糧 < Math.round(send * 0.6) * 0.35) continue;   // 兵糧の当てが無ければ、この城からは出さない
+          const 欲 = Math.round(send * 0.6);                  // およそ三か月分。長い囲みは小荷駄でつなぐ（govern/konida.js）
+          const 糧 = Math.max(0, Math.min(Math.round(c.food), 欲));
+          if (糧 < 欲 * 0.35) continue;               // 兵糧の当てが無ければ、この城からは出さない
           c.local -= localSend;
           const tkA = rosterTake(c.rost || newRoster(c.local + localSend, `loc-${c.id}`), localSend);
           c.rost = tkA.rest;
@@ -2812,10 +2815,7 @@ export function 時を進める(prev, g) {
                   要る: 望む兵, 選べる: (x) => 受けの城.has(x.id) })
                 : [];
               if (在.men >= 要る兵) {
-                /* 在陣の軍が次の城へ向かうときも、合わせて半年分になるまで積む（core/kakomi.js 攻めに積む糧。もとの
-                   〇.六石を下回らせない） */
-                const 積 = Math.max(0, Math.min(Math.round(陣城.food),
-                  Math.max(Math.round(在.men * 0.6), Math.round(在.men * 攻めに積む糧(s) - (在.food || 0)))));
+                const 積 = Math.max(0, Math.min(Math.round(陣城.food), Math.round(在.men * 0.6)));
                 陣城.food = Math.max(0, 陣城.food - 積);
                 在.food = (在.food || 0) + 積;
                 在.在陣 = null; 在.在陣待ち = 0; 在.target = 的.id; 在.path = 道; 在.prog = 0;
@@ -2868,18 +2868,16 @@ export function 時を進める(prev, g) {
           c2.local -= loc3;
           const tk3 = rosterTake(c2.rost || newRoster(c2.local + loc3, `loc-${c2.id}`), loc3);
           c2.rost = tk3.rest;
-          /* 攻めの軍には、蔵にあるだけ半年分までを積む（core/kakomi.js 攻めに積む糧）。蔵が乏しくても、もとの〇.六石は持たせる */
-          const 糧3 = Math.max(Math.round(send3 * 0.6), Math.min(Math.round(c2.food || 0), Math.round(send3 * 攻めに積む糧(s))));
           const 軍2 = {
             id: 軍の名(s, "h"), faction: s.player, from: c2.id, gens: take3.map((x) => x.id),
             local: loc3, localTrain: c2.localTrain, rost: tk3.taken,
             men: loc3 + take3.reduce((a, x) => a + x.retinue, 0), at: c2.id,
-            path: 道, prog: 0, food: 糧3, target: 的.id, 旗頭: 旗.id,
+            path: 道, prog: 0, food: Math.round(send3 * 0.6), target: 的.id, 旗頭: 旗.id,
           };
           支度を付ける(s, 軍2);
           for (const t3 of take3) t3.at = null;
           const 蔵3 = c2.food;
-          c2.food = Math.max(0, c2.food - 糧3);
+          c2.food = Math.max(0, c2.food - Math.round(send3 * 0.6));
           /* 方面軍も、別の敵と境を接する城からは根こそぎ引かない（GDD 6.4）。
              受け持ちの守りを空けて出れば、留守を突かれる。 */
           const 旗の境 = (x) => (s.castles || []).some((y) => {
@@ -2902,7 +2900,7 @@ export function 時を進める(prev, g) {
             && 軍2.men >= Math.max(旗の底, 見2.野の敵 * 見2.野, 見2.守 * 1.5);
           if ((軍2.men < 要る兵 && !先手) || 軍2.men < 旗の底) {
             c2.local += loc3; c2.rost = [...(c2.rost || []), ...tk3.taken];
-            c2.food = s.風雲 ? c2.food + 糧3 : 蔵3;
+            c2.food = s.風雲 ? c2.food + Math.round(send3 * 0.6) : 蔵3;
             for (const t3 of take3) t3.at = c2.id;
             寄せを返す(寄);
             continue;

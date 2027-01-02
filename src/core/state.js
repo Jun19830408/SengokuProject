@@ -1774,8 +1774,9 @@ export const 通れる城 = (s, fid) => (id) => {
 export const 水軍の家 = (s, fid) => !!(s.factions[fid] || {}).水軍;
 const 山越えの道 = new Set(["山道", "難所"]);
 
-export function 軍の道(s, fid, from, to) {
+/* 残す を渡せば、通れる城のうちでそれに適うものだけを通る（小荷駄は、敵に囲まれた味方の城を避ける。govern/konida.js） */
+export function 軍の道(s, fid, from, to, 残す = null) {
   if (from === to) return [from];
-  const 道の可否 = 水軍の家(s, fid) ? (r) => !r || !山越えの道.has(r[3]) : null;
-  return findPathVia(from, to, 通れる城(s, fid), 道の可否);
+  const 道の可否 = 水軍の家(s, fid) ? (r) => !r || !山越えの道.has(r[3]) : null, 通 = 通れる城(s, fid);
+  return findPathVia(from, to, 残す ? (id) => 通(id) && 残す(id) : 通, 道の可否);
 }

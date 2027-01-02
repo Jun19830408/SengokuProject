@@ -49,7 +49,7 @@ export const 一足 = (u, v, 前, 後, 始, 終, 発 = false) => ({ u, v, 前, �
 /* 敵どうしか。約束のある家・同じ旗の下の家とは当たらない。間柄が中立のままでも、次のどちらかなら敵である。
      一、どちらかが、相手の身内（自家・臣従・従属の家）の城へ寄せている
      二、同じ城へ、片方は寄せに、片方は援けに行く（同盟の家の求めに応じて出した加勢と、その城を攻める軍） */
-function 敵どうしか(s, a, b) {
+export function 敵どうしか(s, a, b) {
   const fa = a.faction, fb = b.faction;
   if (fa === fb || 同じ旗の下(s, fa, fb) || atPeace(s, fa, fb) || atPeace(s, fb, fa)) return false;
   if (relOf(s, fa, fb).state === "敵対") return true;
@@ -107,6 +107,15 @@ function 待つ所を通るか(待, 行) {
   return null;
 }
 
+const 海か = (p) => { const r = 道の番.get(`${p.u}|${p.v}`); return !!r && ROADS[r[0]][3] === "海路"; };
+/* 二つの一足の当たる所。どちらかが足を止めていれば、その所を相手が通るか */
+function 当たる所(p, q) {
+  const 待 = 止まっている(p) ? p : 止まっている(q) ? q : null;
+  return { 待, r: 待 ? 待つ所を通るか(待, 待 === p ? q : p) : 一足の行き合い(p, q) };
+}
+/* 小荷駄（govern/konida.js）の一足が、敵の軍の一足に当たるか。海の上では当たらない */
+export const 一足が当たるか = (p, q) => !海か(p) && !海か(q) && !!当たる所(p, q).r;
+
 const 地名 = (id) => { const n = nodeById(id); return n ? n.name : ""; };
 
 /* この月に行き合う戦を、早い順に拾う。足取り は軍の id から一足の控えの並びを引く表（月送りの行軍が書いたもの）。
@@ -114,7 +123,6 @@ const 地名 = (id) => { const n = nodeById(id); return n ? n.name : ""; };
    u から v は aId の軍が進んでいた向き。遊ぶ側の軍がいれば、その側をいつも甲にする */
 export function 行き合いを拾う(s, 足取り) {
   const 軍 = (id) => s.armies.find((a) => a.id === id);
-  const 海か = (p) => { const r = 道の番.get(`${p.u}|${p.v}`); return !!r && ROADS[r[0]][3] === "海路"; };
   const 行 = s.armies.filter((a) => !a.dead && a.from && a.target && !a.sieging && (足取り.get(a.id) || []).length)
     .map((a) => ({ a, 足: 足取り.get(a.id) }));
   const 当 = [];
@@ -126,8 +134,7 @@ export function 行き合いを拾う(s, 足取り) {
     let 良 = null;
     for (const p of A.足) for (const q of B.足) {
       if ((海か(p) || 海か(q)) && !互いに) continue;                     // 海の上は船戦（naval.js）。互いに攻め合う軍だけは、これまでどおり
-      const 待 = 止まっている(p) ? p : 止まっている(q) ? q : null;
-      const r = 待 ? 待つ所を通るか(待, 待 === p ? q : p) : 一足の行き合い(p, q);
+      const { 待, r } = 当たる所(p, q);
       if (r && (!良 || r.間 < 良.r.間 || (r.間 === 良.r.間 && r.刻 < 良.r.刻))) 良 = { p, q, r, 待 };
     }
     if (良) 記す(A.a, B.a, 良.p, 良.q, 良.r, 良.待 && 良.待.前 === 0 && s.castles.some((c) => c.id === 良.待.u) ? 良.待.u : null);

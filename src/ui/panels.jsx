@@ -2500,7 +2500,8 @@ export function CampaignPanel({ g, camp, onAct }) {
    囲みの札・攻め寄せる先の一覧・号令の城の一覧は、もとは城の兵だけを出していた（葛尾城なら、千二百五十人の城が百二十人と出た） */
 const 城方の数 = 見せる城兵;                       // core/kakomi.js。支度のさなかで、まだ城を出ていない軍も数える
 
-export function SiegePanel({ g, sg, onChoose }) {
+/* 荷の段(城, 寄せ手) … 自らの囲みに、小荷駄の段を添える（ui/Konida.jsx。キャンペーンだけ） */
+export function SiegePanel({ g, sg, onChoose, 荷の段 = null }) {
   const [gate, setGate] = useState(false);
   const [kits, setKits] = useState({});
   const c = g.castles.find((x) => x.id === sg.castleId);
@@ -2585,6 +2586,7 @@ export function SiegePanel({ g, sg, onChoose }) {
                 </div>
               ) : null;
             })()}
+            {荷の段 && 荷の段(c, a)}
             <div className="g2">
               <button className="btn" onClick={() => onChoose("兵糧攻め")}>兵糧攻め</button>
               <button className="btn" disabled={(sg.付城 || 0) >= 付城の限り || !付城を築けるか(g, sg, a).ok}

@@ -4,7 +4,7 @@ import { 落とす損, 落とせる橋 } from "../data/otosu.js";
 import * as 政務 from "../govern/commands.js";
 import * as 月送り from "../govern/month.js";
 import * as 合戦裁定 from "../govern/war.js";
-import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { flushSync } from "react-dom";
 import { SIEGE_CORPS_CAP, SIEGE_KIT, axisOf, buildCastleMap, fromUV, gateOpenU, layoutCastleField, setBattleMap, 寄せ口, 寄せ手の陣, 寄せる道のり, 付城を据える, 後詰の口, 前構えの所 } from "../battle/castleMap.js";
 import { corpsMax, corpsMen, makeCorps, notify, placeSquads, 寄せ手の隊数, 盤に収める, 陸に置く } from "../battle/corps.js";
@@ -13,6 +13,9 @@ import { drawMon, sideHue } from "../battle/draw.js";
 import { createBattle, 城攻めの日数, 日の名 } from "../battle/engine.js";
 import { 盤に来る後詰, 方の名 } from "../core/gotsume.js";
 import { 行き合う軍ら } from "../core/ikiai.js";
+/* 小荷駄（囲む軍へ兵糧を運ぶ荷。キャンペーンだけ。govern/konida.js） */
+import { 小荷駄ら, 小荷駄を出す, 荷の印ら, 襲いを下知する, 襲うか問う荷 } from "../govern/konida.js";
+import { 小荷駄の段, 小荷駄の帳, 小荷駄を送る } from "./Konida.jsx";
 import { 囲みの加勢ら, 城方の後詰ら, 野戦の後の後詰, 寄せる軍ら, 援けの要る城か, 城下で迎え撃つ援軍, 他家の城に留まるか, 援軍の求めを立てる, 使者の文か, 敵の兵が分かるか } from "../core/engun.js";
 import { 支度が知れるか, 城の保ち, 城の兵, 城を押す比, 囲みの食い, 強攻に出るか, 籠るか, 籠れるか } from "../core/kakomi.js";
 import { 付城の普請, 付城の締め, 付城を築けるか, 付城の手間, 付城の限り } from "../core/tsukejiro.js";
@@ -297,6 +300,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
   /* 地図で押した軍（GDD 7.3）。印を押せば中身が読める。 */
   const [軍sel, set軍sel] = useState(null);
   const [callAid, setCallAid] = useState(null);  // 援軍を呼ぶ画面（攻められた城）
+  const [荷の囲み, set荷の囲み] = useState(null);   // 小荷駄を送る窓を開いている囲みの城
   const 終幕を見た = !!g.終幕を見た;
   const [rotate, setRotate] = useState(true);
   const [savedMsg, setSavedMsg] = useState("");
@@ -508,9 +512,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     /* まだ城で出陣の支度をしている軍（キャンペーン。core/toki.js）は「支度」と書く。よその家の支度は城の内のことで、外からは
        見えない。急報が届くまでは印を出さず、その兵は城の兵の数に入れておく（数が急に減って、支度と知れてしまわないように） */
     const 伏せた兵 = new Map();
-    for (const a of g.armies) {
+    for (const a of [...g.armies, ...荷の印ら(g)]) {
       if (!支度が知れるか(g, a)) { 伏せた兵.set(a.at, (伏せた兵.get(a.at) || 0) + a.men); continue; }
-      const 支度 = 支度中か(a), 数 = !支度 || 敵の兵が分かるか(g, a) || 同じ旗の下(g, g.player, a.faction) ? fmt(a.men) : "";
+      const 支度 = 支度中か(a), 数 = a.荷 ? `${fmt(a.荷)}石` : !支度 || 敵の兵が分かるか(g, a) || 同じ旗の下(g, g.player, a.faction) ? fmt(a.men) : "";
       const n0 = nodeById(a.path[0]), n1 = a.path.length > 1 ? nodeById(a.path[1]) : n0;
       const 所 = 新 && a.path.length > 1 ? 道の上(a.path[0], a.path[1], a.prog) : null;
       const p0 = 印所(n0), p1 = 印所(n1), [ax, ay] = 所 ? S(所.x, 所.y) : S(p0.x + (p1.x - p0.x) * a.prog, p0.y + (p1.y - p0.y) * a.prog);
@@ -529,18 +533,19 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         else ctx.lineTo(dx2, dy2);
         ctx.stroke(); ctx.setLineDash([]);
       }
-      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ax, ay, 11, 0, 7); ctx.fill();
-      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(ax, ay, 8.5, 0, 7); ctx.fill();
+      /* 軍は丸、小荷駄は四角の印 */
+      const 形 = (r) => { ctx.beginPath(); if (a.荷) ctx.rect(ax - r + 1, ay - r + 1, r * 2 - 2, r * 2 - 2); else ctx.arc(ax, ay, r, 0, 7); ctx.fill(); };
+      ctx.fillStyle = "#fff"; 形(11); ctx.fillStyle = col; 形(8.5);
       ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
       ctx.fillStyle = "#fff"; ctx.font = "600 10px sans-serif";
-      ctx.fillText(a.在陣 ? "陣" : 支度 ? "支" : "軍", ax - 5, ay + 3.5);
+      ctx.fillText(a.荷 ? "荷" : a.在陣 ? "陣" : 支度 ? "支" : "軍", ax - 5, ay + 3.5);
       ctx.font = "11px sans-serif";
       /* 城を出たばかり・着いたところ・在陣の軍は、印が城の印の下に隠れ、兵数の字も城の兵数に重なって読めなかった。
          新しい地図では、城の名を置いたあとの空きに書く（下の 名ら）。城に重なる軍には「軍」「陣」の字を添える */
       if (!新) { 名札(支度 ? `支度 ${数}` : 数, ax + 14, ay + 4, "#33332F", 2.6, "left"); continue; }
       const 城で = [n0, n1].find((n) => { const [nx, ny] = 城へ(n); return Math.hypot(nx - ax, ny - ay) < 15; });
       const 城 = 城で && g.castles.find((c) => c.id === 城で.id), [nx, ny] = 城 ? 城へ(城) : [ax, ay];
-      軍ら.push({ 番: a.id, x: nx, y: ny, 大: 城 ? 城の丸(城, s) : 11, 城: 城 && s > 0.5 ? 城.id : null, 自: a.faction === g.player, 字: 城 ? `${a.在陣 ? "陣" : 支度 ? "支度" : "軍"} ${数}` : 数 });
+      軍ら.push({ 番: a.id, x: nx, y: ny, 大: 城 ? 城の丸(城, s) : 11, 城: 城 && s > 0.5 ? 城.id : null, 自: a.faction === g.player, 字: 城 ? `${a.荷 ? "荷" : a.在陣 ? "陣" : 支度 ? "支度" : "軍"} ${数}` : 数 });
     }
     /* 名を、重ならない空きへ少しずらして書く。国の名はその国の内、海の名は海の上にしか置かない（どこも塞がっていれば出さない） */
     const 置いて書く = (q, 国, 字, 大, 隙, 色, 縁, 空くか, 取る) => {
@@ -831,7 +836,7 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
        受け持つ。キャンペーンでは、街道の軍へ下知を出せるので（govern/gunrei.js）、城の印のそばを行く軍も押せるよう、押した所に
        近いほうを開く（城の上の軍は城の印と同じ所にあるので、城の帳が開く） */
     let ha = null, ba = 18 / view.s;
-    for (const a of g.armies) {
+    for (const a of [...g.armies, ...荷の印ら(g)]) {
       if (!支度が知れるか(g, a)) continue;            // 地図に出していない軍
       const n0 = nodeById(a.path[0]);
       const n1 = a.path.length > 1 ? nodeById(a.path[1]) : n0;
@@ -3861,6 +3866,9 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
     }
     return s;
   });
+  /* 敵の小荷駄を襲うかの問いと、その下知（小荷駄の帳 ui/Konida.jsx。govern/konida.js）。城と将を渡さなければ、見送り */
+  const 襲う荷 = useMemo(() => 襲うか問う荷(g), [g]);
+  const 荷を襲わせる = (id, 城, 将) => { set軍sel(null); setG((p) => 襲いを下知する(structuredClone(p), id, 城, 将)); };
   /* 政務の下知を出す窓の釦。十日と二十日は薄くして、押せば断りを出す（キャンペーン。core/toki.js 政務の日か） */
   const 月初めの釦 = (窓, 色) => ({ className: "mbtn", onClick: () => setModal(政務の日か(g) ? 窓 : "月初めに"),
     style: { width: 66, ...(色 ? { color: 色 } : {}), ...(政務の日か(g) ? {} : { opacity: 0.5 }) } });
@@ -4541,9 +4549,16 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         )}
         {modal === "chronicle" && <Chronicle g={g} onClose={() => setModal(null)} />}
         {modal === "factions" && <FactionInfo g={g} onClose={() => setModal(null)} />}
-        {軍sel && !battle && (
+        {軍sel && !battle && (小荷駄ら(g).some((k) => k.id === 軍sel) ? (
+          <小荷駄の帳 g={g} 荷={小荷駄ら(g).find((k) => k.id === 軍sel)} on襲う={荷を襲わせる} onClose={() => set軍sel(null)} />
+        ) : (
           <軍の帳 g={g} 軍={(g.armies || []).find((a) => a.id === 軍sel)}
             on下知={軍に命じる} onClose={() => set軍sel(null)} />
+        ))}
+        {/* 敵の小荷駄が、こちらの城から襲える所へ来たとき（一つの小荷駄につき一度だけ尋ねる）。ほかの窓がみな済んでから開く */}
+        {襲う荷 && !modal && !軍sel && !battle && !sea && !openCamp && !openSiege && !callAid && !raid && !sally && !門の帳 && !場の支度
+          && !g.aidCall && !g.救援の問い && !(g.pendingArrivals || []).length && !(g.clashes || []).length && (
+          <小荷駄の帳 key={襲う荷.id} g={g} 荷={襲う荷} 問い on襲う={荷を襲わせる} onClose={() => 荷を襲わせる(襲う荷.id)} />
         )}
         {modal === "gun" && <郡の帳 g={g} onClose={() => setModal(null)}
           onGundai={政務の日か(g) ? (郡id, genId) => setG((p) => 政務.郡代に任ずる(p, 郡id, genId)) : null}
@@ -4985,7 +5000,12 @@ export function MapScreen({ g, setG, land, onSave, saves, onTitle }) {
         )}
         {modal === "goal" && <GoalPanel g={g} onClose={() => setModal(null)} />}
         {openCamp && !battle && <CampaignPanel g={g} camp={openCamp} onAct={campaignAct} />}
-        {openSiege && !battle && !openCamp && <SiegePanel g={g} sg={openSiege} onChoose={onSiegeChoice} />}
+        {openSiege && !battle && !openCamp && <SiegePanel g={g} sg={openSiege} onChoose={onSiegeChoice}
+          荷の段={十日刻みか(g) ? (c2, a2) => <小荷駄の段 g={g} 軍={a2} 城={c2} onOpen={() => set荷の囲み(c2.id)} /> : null} />}
+        {荷の囲み && openSiege && openSiege.castleId === 荷の囲み && !battle && (
+          <小荷駄を送る g={g} sg={openSiege} onClose={() => set荷の囲み(null)} onGo={(x) => { set荷の囲み(null);
+            setG((p) => { const s = structuredClone(p); 小荷駄を出す(s, { ...x, 家: s.player, 払う: true }); return s; }); }} />
+        )}
         {門の帳 && !battle && (
           <GateDeployDialog g={g} castle={門の帳.castle} gates={門の帳.gates}
             寄せ手={g.armies.find((x) => x.id === 門の帳.sg.armyId)}
